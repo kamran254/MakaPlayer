@@ -1,3 +1,630 @@
-//! موتور پخش Maka Player مبتنی بر libmpv و FFmpeg
+//! موتور پخش Maka Player مبتنی بر libmpv و FFmpeg.
 //!
-//! وضعیت: اسکلت — پیاده‌سازی در گام بعدی فاز ۱
+//! - [`Player`] فایل را باز می‌کند، فرمان می‌فرستد و رویدادها را به [`Status`] تبدیل می‌کند.
+//! - [`VideoRenderer`] فریم‌ها را در یک FBO می‌کشد و باید در نخ OpenGL استفاده شود.
+//!
+//! همهٔ فرمان‌ها ناهمگام‌اند تا نخ رابط کاربری هیچ‌وقت منتظر mpv نماند.
+
+mod sys;
+
+use std::cell::RefCell;
+use std::ffi::{CStr, CString, c_char, c_int, c_void};
+use std::fmt;
+use std::path::Path;
+use std::ptr;
+use std::sync::Arc;
+
+use maka_core::PlaybackState;
+use sys::Api;
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum PlayerError {
+    /// libmpv پیدا یا بارگذاری نشد.
+    LibraryMissing(String),
+    /// خود mpv خطا داد.
+    Mpv(String),
+    /// مسیر فایل به UTF-8 تبدیل نمی‌شود.
+    InvalidPath,
+}
+
+impl fmt::Display for PlayerError {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self {
+            PlayerError::LibraryMissing(_) if cfg!(windows) => write!(
+                f,
+                "موتور پخش پیدا نشد. فایل \u{2066}libmpv-2.dll\u{2069} باید کنار برنامه باشد."
+            ),
+            PlayerError::LibraryMissing(_) => {
+                write!(f, "موتور پخش پیدا نشد. کتابخانهٔ libmpv را نصب کنید.")
+            }
+            PlayerError::Mpv(e) => write!(f, "خطای موتور پخش: {e}"),
+            PlayerError::InvalidPath => write!(f, "نام این فایل قابل خواندن نیست"),
+        }
+    }
+}
+
+impl std::error::Error for PlayerError {}
+
+type Notify = Box<dyn Fn() + Send + Sync>;
+
+unsafe extern "C" fn call_notify(ctx: *mut c_void) {
+    // ctx همان Notify جعبه‌شده است و پس از بسته شدن mpv آزاد می‌شود.
+    unsafe { (*ctx.cast::<Notify>())() }
+}
+
+/// مالک mpv_handle؛ با آخرین `Arc` بسته می‌شود.
+struct Handle {
+    api: Api,
+    raw: *mut sys::MpvHandle,
+    wakeup: *mut Notify,
+}
+
+// mpv_handle طبق مستندات mpv از چند نخ قابل استفاده است.
+unsafe impl Send for Handle {}
+unsafe impl Sync for Handle {}
+
+impl Drop for Handle {
+    fn drop(&mut self) {
+        unsafe {
+            (self.api.terminate_destroy)(self.raw);
+            drop(Box::from_raw(self.wakeup));
+        }
+    }
+}
+
+impl Handle {
+    fn check(&self, code: c_int) -> Result<(), PlayerError> {
+        if code >= 0 {
+            Ok(())
+        } else {
+            Err(PlayerError::Mpv(self.error_text(code)))
+        }
+    }
+
+    fn error_text(&self, code: c_int) -> String {
+        unsafe { CStr::from_ptr((self.api.error_string)(code)) }
+            .to_string_lossy()
+            .into_owned()
+    }
+}
+
+const OPTIONS: &[(&str, &str)] = &[
+    ("vo", "libmpv"),
+    ("hwdec", "auto-safe"),
+    // مقیاس‌گذاری سبک؛ کیفیت بالاتر در فاز «بهبود تصویر» قابل انتخاب می‌شود.
+    ("profile", "fast"),
+    // زمان نمایش را رابط تعیین می‌کند؛ mpv نباید نخ رابط را معطل کند.
+    ("video-timing-offset", "0"),
+    ("keep-open", "yes"),
+    ("sub-auto", "fuzzy"),
+    ("volume-max", "100"),
+    // رفتار برنامه نباید به تنظیمات یا اسکریپت‌های mpv نصب‌شده وابسته باشد.
+    ("config", "no"),
+    ("load-scripts", "no"),
+    ("ytdl", "no"),
+    ("osc", "no"),
+    ("terminal", "no"),
+    ("input-default-bindings", "no"),
+    ("input-vo-keyboard", "no"),
+];
+
+const OBSERVED: &[(&CStr, c_int)] = &[
+    (c"pause", sys::FORMAT_FLAG),
+    (c"eof-reached", sys::FORMAT_FLAG),
+    (c"mute", sys::FORMAT_FLAG),
+    (c"time-pos", sys::FORMAT_DOUBLE),
+    (c"duration", sys::FORMAT_DOUBLE),
+    (c"volume", sys::FORMAT_DOUBLE),
+    (c"frame-drop-count", sys::FORMAT_DOUBLE),
+];
+
+/// آخرین وضعیت شناخته‌شدهٔ پخش.
+#[derive(Debug, Clone, PartialEq)]
+pub struct Status {
+    pub state: PlaybackState,
+    pub position: f64,
+    pub duration: f64,
+    pub volume: f64,
+    pub muted: bool,
+    pub dropped_frames: u64,
+    /// علت پخش نشدن فایل، اگر `state` برابر `Stopped` باشد.
+    pub error: Option<String>,
+}
+
+/// وضعیت خام که از رویدادهای mpv ساخته می‌شود.
+#[derive(Debug, Clone, PartialEq)]
+struct Model {
+    loaded: bool,
+    /// از باز شدن فایل تا نمایش اولین فریم؛ mpv در این مدت مکث است.
+    starting: bool,
+    /// کاربر پخش می‌خواهد (در زمان `starting` با مکث واقعی mpv فرق دارد).
+    wants_play: bool,
+    paused: bool,
+    ended: bool,
+    position: f64,
+    duration: f64,
+    volume: f64,
+    muted: bool,
+    dropped: f64,
+    error: Option<String>,
+}
+
+impl Default for Model {
+    fn default() -> Self {
+        Self {
+            loaded: false,
+            starting: false,
+            wants_play: false,
+            paused: false,
+            ended: false,
+            position: 0.0,
+            duration: 0.0,
+            volume: 100.0,
+            muted: false,
+            dropped: 0.0,
+            error: None,
+        }
+    }
+}
+
+impl Model {
+    fn opening(&mut self) {
+        *self = Self {
+            starting: true,
+            wants_play: true,
+            volume: self.volume,
+            muted: self.muted,
+            ..Self::default()
+        };
+    }
+
+    fn state(&self) -> PlaybackState {
+        if self.error.is_some() {
+            PlaybackState::Stopped
+        } else if self.starting {
+            if self.wants_play {
+                PlaybackState::Playing
+            } else {
+                PlaybackState::Paused
+            }
+        } else if !self.loaded {
+            PlaybackState::Idle
+        } else if self.ended {
+            PlaybackState::Ended
+        } else if self.paused {
+            PlaybackState::Paused
+        } else {
+            PlaybackState::Playing
+        }
+    }
+
+    fn flag(&mut self, name: &str, value: Option<bool>) {
+        match name {
+            "pause" => self.paused = value.unwrap_or(self.paused),
+            "eof-reached" => self.ended = value.unwrap_or(false),
+            "mute" => self.muted = value.unwrap_or(self.muted),
+            _ => {}
+        }
+    }
+
+    fn number(&mut self, name: &str, value: Option<f64>) {
+        match name {
+            "time-pos" => self.position = value.unwrap_or(0.0),
+            "duration" => self.duration = value.unwrap_or(0.0),
+            "volume" => self.volume = value.unwrap_or(self.volume),
+            "frame-drop-count" => self.dropped = value.unwrap_or(0.0),
+            _ => {}
+        }
+    }
+}
+
+/// آنچه لایهٔ رابط باید پس از [`Player::poll`] انجام دهد.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub struct Poll {
+    /// فایل آمادهٔ نمایش است؛ پس از کشیدن اولین فریم [`Player::begin`] صدا زده شود.
+    pub ready: bool,
+}
+
+/// یک پخش‌کنندهٔ مستقل؛ هر پنجره یکی دارد.
+pub struct Player {
+    handle: Arc<Handle>,
+    model: RefCell<Model>,
+}
+
+impl Player {
+    /// `wakeup` از نخ mpv صدا زده می‌شود و فقط باید نخ رابط را برای [`Player::poll`] بیدار کند.
+    pub fn new(wakeup: impl Fn() + Send + Sync + 'static) -> Result<Self, PlayerError> {
+        let api = Api::load().map_err(|reason| {
+            eprintln!("libmpv: {reason}");
+            PlayerError::LibraryMissing(reason)
+        })?;
+        let raw = unsafe { (api.create)() };
+        if raw.is_null() {
+            return Err(PlayerError::Mpv("mpv_create".into()));
+        }
+        let wakeup: Notify = Box::new(wakeup);
+        let handle = Arc::new(Handle {
+            api,
+            raw,
+            wakeup: Box::into_raw(Box::new(wakeup)),
+        });
+        for (name, value) in OPTIONS {
+            let (name, value) = (c_string(name)?, c_string(value)?);
+            let code =
+                unsafe { (handle.api.set_option_string)(raw, name.as_ptr(), value.as_ptr()) };
+            // نسخه‌های libmpv ممکن است بدون بعضی قابلیت‌ها (مثل Lua) ساخته شده باشند.
+            if code < 0 && name.as_c_str() == c"vo" {
+                handle.check(code)?;
+            }
+        }
+        unsafe {
+            handle.check((handle.api.initialize)(raw))?;
+            for (name, format) in OBSERVED {
+                handle.check((handle.api.observe_property)(
+                    raw,
+                    0,
+                    name.as_ptr(),
+                    *format,
+                ))?;
+            }
+            (handle.api.set_wakeup_callback)(raw, Some(call_notify), handle.wakeup.cast());
+        }
+        Ok(Self {
+            handle,
+            model: RefCell::default(),
+        })
+    }
+
+    /// باز کردن فایل و شروع پخش پس از آماده شدن اولین فریم.
+    ///
+    /// باید پس از ساخت [`VideoRenderer`] صدا زده شود، وگرنه mpv تصویر را کنار می‌گذارد.
+    pub fn open(&self, file: &Path) -> Result<(), PlayerError> {
+        let file = file.to_str().ok_or(PlayerError::InvalidPath)?;
+        self.model.borrow_mut().opening();
+        // با مکث باز می‌شود تا آماده شدن پردازندهٔ گرافیک فریم‌های اول را نیندازد.
+        self.set_flag("pause", true)?;
+        self.command(&["loadfile", file, "replace"])
+    }
+
+    /// شروع واقعی پخش پس از نمایش اولین فریم.
+    pub fn begin(&self) -> Result<(), PlayerError> {
+        let play = {
+            let mut model = self.model.borrow_mut();
+            if !model.starting {
+                return Ok(());
+            }
+            model.starting = false;
+            model.paused = !model.wants_play;
+            model.wants_play
+        };
+        self.set_flag("pause", !play)
+    }
+
+    pub fn toggle_pause(&self) -> Result<(), PlayerError> {
+        let state = self.status().state;
+        match state {
+            PlaybackState::Idle | PlaybackState::Stopped => Ok(()),
+            PlaybackState::Ended => {
+                self.seek_to(0.0)?;
+                self.set_flag("pause", false)
+            }
+            PlaybackState::Playing | PlaybackState::Paused => {
+                let pause = state == PlaybackState::Playing;
+                let starting = {
+                    let mut model = self.model.borrow_mut();
+                    model.wants_play = !pause;
+                    model.starting
+                };
+                if starting {
+                    Ok(())
+                } else {
+                    self.set_flag("pause", pause)
+                }
+            }
+        }
+    }
+
+    pub fn seek_to(&self, seconds: f64) -> Result<(), PlayerError> {
+        if !self.model.borrow().loaded {
+            return Ok(());
+        }
+        self.command(&["seek", &seconds.max(0.0).to_string(), "absolute"])
+    }
+
+    pub fn seek_by(&self, seconds: f64) -> Result<(), PlayerError> {
+        if !self.model.borrow().loaded {
+            return Ok(());
+        }
+        self.command(&["seek", &seconds.to_string(), "relative"])
+    }
+
+    pub fn set_volume(&self, volume: f64) -> Result<(), PlayerError> {
+        self.set_number("volume", volume.clamp(0.0, 100.0))
+    }
+
+    pub fn set_muted(&self, muted: bool) -> Result<(), PlayerError> {
+        self.set_flag("mute", muted)
+    }
+
+    /// جای عمودی زیرنویس بر حسب درصد ارتفاع تصویر؛ ۱۰۰ پایین‌ترین جاست.
+    pub fn set_subtitle_position(&self, percent: f64) -> Result<(), PlayerError> {
+        self.set_number("sub-pos", percent.clamp(0.0, 100.0).round())
+    }
+
+    pub fn status(&self) -> Status {
+        let model = self.model.borrow();
+        Status {
+            state: model.state(),
+            position: model.position,
+            duration: model.duration,
+            volume: model.volume,
+            muted: model.muted,
+            dropped_frames: model.dropped as u64,
+            error: model.error.clone(),
+        }
+    }
+
+    /// خواندن همهٔ رویدادهای منتظر؛ هرگز معطل نمی‌ماند.
+    pub fn poll(&self) -> Poll {
+        let mut poll = Poll::default();
+        let mut model = self.model.borrow_mut();
+        loop {
+            // رویداد تا فراخوانی بعدی wait_event معتبر است.
+            let event = unsafe { &*(self.handle.api.wait_event)(self.handle.raw, 0.0) };
+            match event.event_id {
+                sys::EVENT_NONE => return poll,
+                sys::EVENT_START_FILE => model.error = None,
+                sys::EVENT_FILE_LOADED => model.loaded = true,
+                sys::EVENT_PLAYBACK_RESTART => poll.ready |= model.starting,
+                sys::EVENT_END_FILE => {
+                    let end = unsafe { &*event.data.cast::<sys::MpvEventEndFile>() };
+                    if end.reason == sys::END_FILE_ERROR {
+                        model.loaded = false;
+                        model.starting = false;
+                        model.error = Some(self.handle.error_text(end.error));
+                    }
+                }
+                sys::EVENT_COMMAND_REPLY if event.error < 0 => {
+                    // مثلاً seek در فایلی که قابل جابه‌جایی نیست؛ پخش ادامه دارد.
+                    eprintln!("mpv: {}", self.handle.error_text(event.error));
+                }
+                sys::EVENT_PROPERTY_CHANGE => {
+                    let property = unsafe { &*event.data.cast::<sys::MpvEventProperty>() };
+                    let name = unsafe { CStr::from_ptr(property.name) }.to_string_lossy();
+                    // format وقتی مقدار در دسترس نیست NONE است و data خالی می‌ماند.
+                    match property.format {
+                        sys::FORMAT_FLAG => {
+                            let value = unsafe { *property.data.cast::<c_int>() } != 0;
+                            model.flag(&name, Some(value));
+                        }
+                        sys::FORMAT_DOUBLE => {
+                            let value = unsafe { *property.data.cast::<f64>() };
+                            model.number(&name, Some(value));
+                        }
+                        _ => {
+                            model.flag(&name, None);
+                            model.number(&name, None);
+                        }
+                    }
+                }
+                _ => {}
+            }
+        }
+    }
+
+    fn command(&self, args: &[&str]) -> Result<(), PlayerError> {
+        let args = args
+            .iter()
+            .map(|a| c_string(a))
+            .collect::<Result<Vec<_>, _>>()?;
+        let mut pointers: Vec<*const c_char> = args.iter().map(|a| a.as_ptr()).collect();
+        pointers.push(ptr::null());
+        // mpv آرگومان‌ها را پیش از برگشت کپی می‌کند.
+        let code =
+            unsafe { (self.handle.api.command_async)(self.handle.raw, 0, pointers.as_ptr()) };
+        self.handle.check(code)
+    }
+
+    fn set_flag(&self, name: &str, value: bool) -> Result<(), PlayerError> {
+        let mut value = c_int::from(value);
+        self.set_property(name, sys::FORMAT_FLAG, (&raw mut value).cast())
+    }
+
+    fn set_number(&self, name: &str, mut value: f64) -> Result<(), PlayerError> {
+        self.set_property(name, sys::FORMAT_DOUBLE, (&raw mut value).cast())
+    }
+
+    fn set_property(
+        &self,
+        name: &str,
+        format: c_int,
+        data: *mut c_void,
+    ) -> Result<(), PlayerError> {
+        let name = c_string(name)?;
+        // mpv مقدار را پیش از برگشت کپی می‌کند.
+        let code = unsafe {
+            (self.handle.api.set_property_async)(self.handle.raw, 0, name.as_ptr(), format, data)
+        };
+        self.handle.check(code)
+    }
+}
+
+fn c_string(text: &str) -> Result<CString, PlayerError> {
+    CString::new(text).map_err(|_| PlayerError::InvalidPath)
+}
+
+type Loader<'a> = &'a dyn Fn(&CStr) -> *const c_void;
+
+unsafe extern "C" fn load_gl(ctx: *mut c_void, name: *const c_char) -> *mut c_void {
+    // ctx فقط در طول render_context_create استفاده می‌شود و تا آن زمان زنده است.
+    unsafe { (*ctx.cast::<Loader>())(CStr::from_ptr(name)).cast_mut() }
+}
+
+/// کشیدن ویدئو با OpenGL. ساخت، استفاده و حذف آن باید با همان زمینهٔ OpenGL فعال باشد.
+pub struct VideoRenderer {
+    raw: *mut sys::MpvRenderContext,
+    on_frame: *mut Notify,
+    handle: Arc<Handle>,
+}
+
+impl VideoRenderer {
+    /// `on_frame` از نخ mpv صدا زده می‌شود و فقط باید درخواست بازترسیم بفرستد.
+    ///
+    /// # Safety
+    /// زمینهٔ OpenGL باید در نخ جاری فعال باشد و `loader` نشانی تابع‌های همان زمینه را بدهد.
+    pub unsafe fn new(
+        player: &Player,
+        loader: &dyn Fn(&CStr) -> *const c_void,
+        on_frame: impl Fn() + Send + Sync + 'static,
+    ) -> Result<Self, PlayerError> {
+        let handle = player.handle.clone();
+        let mut loader: Loader = loader;
+        let mut gl = sys::MpvOpenGLInitParams {
+            get_proc_address: load_gl,
+            get_proc_address_ctx: (&raw mut loader).cast(),
+        };
+        let mut params = [
+            param(
+                sys::RENDER_PARAM_API_TYPE,
+                c"opengl".as_ptr().cast_mut().cast(),
+            ),
+            param(sys::RENDER_PARAM_OPENGL_INIT_PARAMS, (&raw mut gl).cast()),
+            param(sys::RENDER_PARAM_INVALID, ptr::null_mut()),
+        ];
+        let mut raw = ptr::null_mut();
+        unsafe {
+            handle.check((handle.api.render_context_create)(
+                &mut raw,
+                handle.raw,
+                params.as_mut_ptr(),
+            ))?;
+            let on_frame: Notify = Box::new(on_frame);
+            let on_frame = Box::into_raw(Box::new(on_frame));
+            (handle.api.render_context_set_update_callback)(
+                raw,
+                Some(call_notify),
+                on_frame.cast(),
+            );
+            Ok(Self {
+                raw,
+                on_frame,
+                handle,
+            })
+        }
+    }
+
+    /// آیا فریم تازه‌ای برای کشیدن هست؟
+    pub fn has_new_frame(&self) -> bool {
+        const FRAME: u64 = 1;
+        unsafe { (self.handle.api.render_context_update)(self.raw) & FRAME != 0 }
+    }
+
+    /// کشیدن فریم جاری در FBO. حالت OpenGL (از جمله FBO و viewport) تغییر می‌کند.
+    pub fn render(&self, fbo: u32, width: u32, height: u32) -> Result<(), PlayerError> {
+        let mut fbo = sys::MpvOpenGLFbo {
+            fbo: fbo as c_int,
+            w: width as c_int,
+            h: height as c_int,
+            internal_format: 0,
+        };
+        let mut flip: c_int = 0;
+        let mut params = [
+            param(sys::RENDER_PARAM_OPENGL_FBO, (&raw mut fbo).cast()),
+            param(sys::RENDER_PARAM_FLIP_Y, (&raw mut flip).cast()),
+            param(sys::RENDER_PARAM_INVALID, ptr::null_mut()),
+        ];
+        let code =
+            unsafe { (self.handle.api.render_context_render)(self.raw, params.as_mut_ptr()) };
+        self.handle.check(code)
+    }
+
+    /// خبر دادن نمایش فریم به mpv برای زمان‌بندی دقیق‌تر.
+    pub fn report_swap(&self) {
+        unsafe { (self.handle.api.render_context_report_swap)(self.raw) }
+    }
+}
+
+impl Drop for VideoRenderer {
+    fn drop(&mut self) {
+        unsafe {
+            (self.handle.api.render_context_free)(self.raw);
+            drop(Box::from_raw(self.on_frame));
+        }
+    }
+}
+
+fn param(kind: c_int, data: *mut c_void) -> sys::MpvRenderParam {
+    sys::MpvRenderParam { kind, data }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn playing() -> Model {
+        let mut m = Model::default();
+        m.opening();
+        m.loaded = true;
+        m.starting = false;
+        m
+    }
+
+    #[test]
+    fn nothing_loaded_is_idle() {
+        assert_eq!(Model::default().state(), PlaybackState::Idle);
+    }
+
+    #[test]
+    fn opening_counts_as_playing_even_though_mpv_is_paused() {
+        let mut m = Model::default();
+        m.opening();
+        m.flag("pause", Some(true));
+        assert_eq!(m.state(), PlaybackState::Playing);
+        m.wants_play = false;
+        assert_eq!(m.state(), PlaybackState::Paused);
+    }
+
+    #[test]
+    fn pause_resume_and_end_are_reported() {
+        let mut m = playing();
+        assert_eq!(m.state(), PlaybackState::Playing);
+        m.flag("pause", Some(true));
+        assert_eq!(m.state(), PlaybackState::Paused);
+        // در پایان فایل، keep-open هم‌زمان مکث را هم روشن می‌کند.
+        m.flag("eof-reached", Some(true));
+        assert_eq!(m.state(), PlaybackState::Ended);
+        m.flag("eof-reached", Some(false));
+        m.flag("pause", Some(false));
+        assert_eq!(m.state(), PlaybackState::Playing);
+    }
+
+    #[test]
+    fn a_failed_file_is_stopped_and_the_next_one_clears_the_error() {
+        let mut m = playing();
+        m.error = Some("bad file".into());
+        assert_eq!(m.state(), PlaybackState::Stopped);
+        m.opening();
+        assert_eq!(m.state(), PlaybackState::Playing);
+        assert_eq!(m.error, None);
+    }
+
+    #[test]
+    fn opening_another_file_keeps_volume_and_mute() {
+        let mut m = playing();
+        m.number("volume", Some(35.0));
+        m.flag("mute", Some(true));
+        m.number("time-pos", Some(12.0));
+        m.opening();
+        assert_eq!((m.volume, m.muted, m.position), (35.0, true, 0.0));
+    }
+
+    #[test]
+    fn unavailable_values_reset_time_but_not_volume() {
+        let mut m = playing();
+        m.number("time-pos", Some(12.0));
+        m.number("volume", Some(40.0));
+        m.number("time-pos", None);
+        m.number("volume", None);
+        assert_eq!((m.position, m.volume), (0.0, 40.0));
+    }
+}

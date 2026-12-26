@@ -4,9 +4,9 @@
 
 An open source, customizable video player for Windows 10 and 11, written in Rust.
 
-> **وضعیت:** در مراحل اولیه. هنوز ویدئو پخش نمی‌کند. فعلاً تنظیمات، فهرست پخش و منطق پنجره‌ها آماده است و با ابزار خط فرمان آزموده می‌شود.
+> **وضعیت:** در مراحل اولیه. ویدئو را پخش می‌کند و فهرست پخش، زیرنویس کنار فایل و سه تنظیم [REQUIREMENTS.md](REQUIREMENTS.md) را دارد. هنوز نصب‌کننده و انتخاب ترک ندارد.
 >
-> **Status:** early development. It does not play video yet. Settings, playlists and window rules work and can be tried from the command line.
+> **Status:** early development. It plays video, with a playlist, sidecar subtitles and the three settings in [REQUIREMENTS.md](REQUIREMENTS.md). There is no installer or track selection yet.
 
 ## ساخت و اجرا / Build and run
 
@@ -14,9 +14,26 @@ An open source, customizable video player for Windows 10 and 11, written in Rust
 
 ```sh
 cargo test --workspace
-cargo run -p maka-cli -- --help
-cargo run -p maka-cli -- "D:\Series\ep 2.mp4"
+cargo run --release -p maka-ui -- "D:\Series\ep 2.mp4"
 ```
+
+برای پخش، `libmpv-2.dll` باید کنار `MakaPlayer.exe` باشد (در زمان اجرا بارگذاری می‌شود و برای ساخت لازم نیست). آن را از بستهٔ `mpv-dev-x86_64` در [mpv-player-windows](https://sourceforge.net/projects/mpv-player-windows/files/libmpv/) بردارید. روی لینوکس بستهٔ `libmpv2` کافی است.
+
+Playback needs `libmpv-2.dll` next to `MakaPlayer.exe`. It is loaded at run time and is not needed to build. Take it from the `mpv-dev-x86_64` package linked above. On Linux, install `libmpv2`.
+
+### کلیدها / Keys
+
+| کلید / Key | کار / Action |
+| --- | --- |
+| Space | پخش و مکث / Play, pause |
+| ← → | ۵ ثانیه عقب و جلو / Seek 5 s |
+| ↑ ↓ | صدا / Volume |
+| M | بی‌صدا / Mute |
+| Page Up, Page Down | ویدئوی قبلی و بعدی / Previous, next |
+| F, F11 | تمام‌صفحه / Full screen |
+| L | فهرست پخش / Playlist |
+| Ctrl+O | باز کردن فایل / Open file |
+| Esc | بستن پنل یا خروج از تمام‌صفحه / Close panel, leave full screen |
 
 ## مستندات / Documentation
 

@@ -6,3 +6,7 @@ license.workspace = true
 authors.workspace = true
 repository.workspace = true
 description = "موتور پخش Maka Player مبتنی بر libmpv و FFmpeg"
+
+[dependencies]
+libloading = "0.9"
+maka-core = { path = "../maka-core" }
