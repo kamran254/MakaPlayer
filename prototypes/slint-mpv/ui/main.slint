@@ -1,0 +1,66 @@
+import { Button, Slider, CheckBox, Palette } from "std-widgets.slint";
+
+export component Main inherits Window {
+    title: "Maka Player - Slint";
+    preferred-width: 960px;
+    preferred-height: 600px;
+    background: black;
+
+    in property <image> frame;
+    in property <bool> paused;
+    in property <float> position;
+    in property <float> duration;
+    in property <string> file-name;
+    in property <string> time-text;
+    out property <int> video-width: video.width / 1phx;
+    out property <int> video-height: video.height / 1phx;
+
+    callback toggle-pause();
+    callback seek(float);
+
+    always-on-top: topmost.checked;
+    init => { Palette.color-scheme = ColorScheme.dark; }
+
+    video := Image {
+        width: 100%;
+        height: 100%;
+        source: root.frame;
+    }
+
+    Rectangle {
+        y: parent.height - self.height;
+        height: 96px;
+        background: #101018d0;
+
+        VerticalLayout {
+            padding: 10px;
+            spacing: 6px;
+
+            Text {
+                text: root.file-name;
+                color: white;
+                horizontal-alignment: right;
+                overflow: elide;
+            }
+            HorizontalLayout {
+                spacing: 12px;
+                Button {
+                    text: root.paused ? "پخش" : "مکث";
+                    clicked => { root.toggle-pause(); }
+                }
+                Slider {
+                    horizontal-stretch: 1;
+                    maximum: max(root.duration, 0.1);
+                    value: root.position;
+                    released(value) => { root.seek(value); }
+                }
+                Text {
+                    text: root.time-text;
+                    color: white;
+                    vertical-alignment: center;
+                }
+                topmost := CheckBox { text: "روی سایر پنجره‌ها"; }
+            }
+        }
+    }
+}
