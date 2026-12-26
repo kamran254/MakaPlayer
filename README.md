@@ -23,6 +23,7 @@ cargo run -p maka-cli -- "D:\Series\ep 2.mp4"
 - [نیازمندی‌ها](REQUIREMENTS.md)
 - [معماری](docs/ARCHITECTURE.md)
 - [نقشهٔ راه](docs/PHASES.md)
+- [تصمیم‌های معماری](docs/adr/0001-ui-framework.md)
 - [سند طراحی نرم‌افزار](docs/Maka_Player_Software_Design_Document_FA.docx)
 
 ## مجوز / License
