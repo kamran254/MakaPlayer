@@ -1,0 +1,12 @@
+[package]
+name = "maka-core"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+description = "هستهٔ سیاست‌های پنجره و پخش Maka Player"
+
+[dependencies]
+maka-settings = { path = "../maka-settings" }
+
+[dev-dependencies]
+tempfile = { workspace = true }

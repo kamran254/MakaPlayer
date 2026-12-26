@@ -1,0 +1,6 @@
+[package]
+name = "maka-audio"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+description = "پردازش حرفه‌ای صدا و اکولایزر"

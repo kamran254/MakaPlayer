@@ -1,0 +1,9 @@
+[package]
+name = "maka-library"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+description = "فهرست پخش Maka Player: مرتب‌سازی طبیعی، پیمایش پوشه و ساخت پلی‌لیست"
+
+[dev-dependencies]
+tempfile = { workspace = true }

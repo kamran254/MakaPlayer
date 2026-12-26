@@ -1,0 +1,18 @@
+[package]
+name = "maka-cli"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+description = "ابزار خط فرمان Maka Player برای آزمودن هستهٔ تنظیمات، پلی‌لیست و سیاست پنجره"
+
+[[bin]]
+name = "maka"
+path = "src/main.rs"
+
+[dependencies]
+maka-core = { path = "../maka-core" }
+maka-library = { path = "../maka-library" }
+maka-settings = { path = "../maka-settings" }
+
+[dev-dependencies]
+tempfile = { workspace = true }

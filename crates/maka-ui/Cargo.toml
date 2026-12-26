@@ -1,0 +1,6 @@
+[package]
+name = "maka-ui"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+description = "رابط کاربری Qt 6 / QML (CXX-Qt)"

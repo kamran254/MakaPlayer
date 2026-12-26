@@ -1,0 +1,329 @@
+//! مدل و ذخیره‌سازی پایدار تنظیمات Maka Player.
+//!
+//! سه تنظیم مستقل این crate اینجا تعریف و روی دیسک (TOML) نگه‌داری می‌شوند:
+//!
+//! 1. [`Settings::always_on_top`] — نمایش روی سایر پنجره‌ها: خاموش / فقط هنگام پخش / همیشه
+//! 2. [`Settings::open_mode`] — باز کردن فایل جدید: جایگزینی در پنجرهٔ فعلی / پنجرهٔ مستقل
+//! 3. [`Settings::auto_add_folder_videos`] — افزودن خودکار ویدئوهای همان پوشه به فهرست پخش
+//!
+//! مقادیر نامعتبر در فایل تنظیمات نادیده گرفته می‌شوند و فقط همان فیلد به
+//! پیش‌فرض برمی‌گردد؛ بقیهٔ تنظیمات سالم می‌مانند.
+
+use serde::{Deserialize, Serialize};
+use std::fs;
+use std::io;
+use std::path::{Path, PathBuf};
+
+/// حالت «نمایش روی سایر پنجره‌ها».
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, Default)]
+#[serde(rename_all = "kebab-case")]
+pub enum AlwaysOnTop {
+    /// خاموش
+    #[default]
+    Off,
+    /// فقط هنگام پخش؛ با مکث یا پایان پخش به حالت عادی برمی‌گردد.
+    Playing,
+    /// همیشه
+    Always,
+}
+
+impl AlwaysOnTop {
+    pub const ALL: [AlwaysOnTop; 3] = [AlwaysOnTop::Off, AlwaysOnTop::Playing, AlwaysOnTop::Always];
+
+    pub fn as_str(self) -> &'static str {
+        match self {
+            AlwaysOnTop::Off => "off",
+            AlwaysOnTop::Playing => "playing",
+            AlwaysOnTop::Always => "always",
+        }
+    }
+
+    pub fn from_str(value: &str) -> Option<Self> {
+        match value {
+            "off" => Some(AlwaysOnTop::Off),
+            "playing" => Some(AlwaysOnTop::Playing),
+            "always" => Some(AlwaysOnTop::Always),
+            _ => None,
+        }
+    }
+}
+
+/// نحوهٔ باز شدن فایل جدید.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, Default)]
+#[serde(rename_all = "kebab-case")]
+pub enum OpenMode {
+    /// جایگزینی فایل در پنجرهٔ فعلی
+    #[default]
+    Replace,
+    /// باز کردن در پنجرهٔ مستقل
+    NewWindow,
+}
+
+impl OpenMode {
+    pub const ALL: [OpenMode; 2] = [OpenMode::Replace, OpenMode::NewWindow];
+
+    pub fn as_str(self) -> &'static str {
+        match self {
+            OpenMode::Replace => "replace",
+            OpenMode::NewWindow => "new-window",
+        }
+    }
+
+    pub fn from_str(value: &str) -> Option<Self> {
+        match value {
+            "replace" => Some(OpenMode::Replace),
+            "new-window" => Some(OpenMode::NewWindow),
+            _ => None,
+        }
+    }
+}
+
+/// تنظیمات برنامه.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct Settings {
+    pub always_on_top: AlwaysOnTop,
+    pub open_mode: OpenMode,
+    pub auto_add_folder_videos: bool,
+}
+
+impl Default for Settings {
+    fn default() -> Self {
+        Self {
+            always_on_top: AlwaysOnTop::Off,
+            open_mode: OpenMode::Replace,
+            auto_add_folder_videos: true,
+        }
+    }
+}
+
+impl Settings {
+    /// خواندن تنظیمات از متن TOML با تحمل خطای فیلدبه‌فیلد.
+    ///
+    /// هر فیلدی که نبود یا نامعتبر بود، پیش‌فرض خودش را می‌گیرد.
+    pub fn from_toml(text: &str) -> Settings {
+        let mut settings = Settings::default();
+        let Ok(table) = text.parse::<toml::Table>() else {
+            return settings;
+        };
+
+        if let Some(value) = table.get("always_on_top").and_then(|v| v.as_str()) {
+            if let Some(mode) = AlwaysOnTop::from_str(value) {
+                settings.always_on_top = mode;
+            }
+        }
+        if let Some(value) = table.get("open_mode").and_then(|v| v.as_str()) {
+            if let Some(mode) = OpenMode::from_str(value) {
+                settings.open_mode = mode;
+            }
+        }
+        if let Some(value) = table.get("auto_add_folder_videos").and_then(|v| v.as_bool()) {
+            settings.auto_add_folder_videos = value;
+        }
+
+        settings
+    }
+
+    pub fn to_toml(&self) -> String {
+        toml::to_string_pretty(self).expect("settings are always serializable")
+    }
+}
+
+/// مسیر پیش‌فرض فایل تنظیمات:
+/// `%APPDATA%\MakaPlayer\settings.toml` در ویندوز و مسیرهای متعارف در سایر سیستم‌ها.
+pub fn default_settings_path() -> PathBuf {
+    let base = std::env::var_os("APPDATA")
+        .map(PathBuf::from)
+        .or_else(|| std::env::var_os("XDG_CONFIG_HOME").map(PathBuf::from))
+        .or_else(|| std::env::var_os("HOME").map(|home| PathBuf::from(home).join(".config")))
+        .unwrap_or_else(|| PathBuf::from("."));
+    base.join("MakaPlayer").join("settings.toml")
+}
+
+/// ذخیره‌گاه تنظیمات روی دیسک.
+#[derive(Debug, Clone)]
+pub struct SettingsStore {
+    path: PathBuf,
+    settings: Settings,
+}
+
+impl SettingsStore {
+    /// باز کردن ذخیره‌گاه؛ فایل ناموجود یا خراب به تنظیمات پیش‌فرض برمی‌گردد.
+    pub fn open(path: impl Into<PathBuf>) -> Self {
+        let path = path.into();
+        let settings = fs::read_to_string(&path)
+            .map(|text| Settings::from_toml(&text))
+            .unwrap_or_default();
+        Self { path, settings }
+    }
+
+    pub fn path(&self) -> &Path {
+        &self.path
+    }
+
+    pub fn get(&self) -> &Settings {
+        &self.settings
+    }
+
+    /// جایگزینی کل تنظیمات و ذخیرهٔ فوری روی دیسک.
+    pub fn set(&mut self, settings: Settings) -> io::Result<()> {
+        self.settings = settings;
+        self.save()
+    }
+
+    /// تغییر جزئی تنظیمات و ذخیرهٔ فوری روی دیسک.
+    pub fn update(&mut self, change: impl FnOnce(&mut Settings)) -> io::Result<()> {
+        change(&mut self.settings);
+        self.save()
+    }
+
+    /// نوشتن اتمیک: ابتدا فایل موقت کنار فایل اصلی، سپس جایگزینی.
+    pub fn save(&self) -> io::Result<()> {
+        if let Some(parent) = self.path.parent() {
+            fs::create_dir_all(parent)?;
+        }
+        let tmp = self.path.with_extension("toml.tmp");
+        fs::write(&tmp, self.settings.to_toml())?;
+        fs::rename(&tmp, &self.path)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn defaults_are_off_replace_and_auto_add_on() {
+        let s = Settings::default();
+        assert_eq!(s.always_on_top, AlwaysOnTop::Off);
+        assert_eq!(s.open_mode, OpenMode::Replace);
+        assert!(s.auto_add_folder_videos);
+    }
+
+    #[test]
+    fn every_always_on_top_value_round_trips_through_toml() {
+        for mode in AlwaysOnTop::ALL {
+            let mut s = Settings::default();
+            s.always_on_top = mode;
+            let parsed = Settings::from_toml(&s.to_toml());
+            assert_eq!(parsed.always_on_top, mode);
+        }
+    }
+
+    #[test]
+    fn every_open_mode_value_round_trips_through_toml() {
+        for mode in OpenMode::ALL {
+            let mut s = Settings::default();
+            s.open_mode = mode;
+            let parsed = Settings::from_toml(&s.to_toml());
+            assert_eq!(parsed.open_mode, mode);
+        }
+    }
+
+    #[test]
+    fn auto_add_round_trips_both_ways() {
+        for flag in [true, false] {
+            let mut s = Settings::default();
+            s.auto_add_folder_videos = flag;
+            assert_eq!(Settings::from_toml(&s.to_toml()).auto_add_folder_videos, flag);
+        }
+    }
+
+    #[test]
+    fn missing_file_gives_defaults() {
+        let dir = tempfile::tempdir().unwrap();
+        let store = SettingsStore::open(dir.path().join("does-not-exist.toml"));
+        assert_eq!(store.get(), &Settings::default());
+    }
+
+    #[test]
+    fn corrupt_file_gives_defaults() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("settings.toml");
+        fs::write(&path, "this is [[[ not toml").unwrap();
+        let store = SettingsStore::open(&path);
+        assert_eq!(store.get(), &Settings::default());
+    }
+
+    #[test]
+    fn invalid_field_falls_back_only_for_that_field() {
+        let text = r#"
+            always_on_top = "sometimes"
+            open_mode = "new-window"
+            auto_add_folder_videos = false
+        "#;
+        let s = Settings::from_toml(text);
+        assert_eq!(s.always_on_top, AlwaysOnTop::Off, "invalid value falls back to default");
+        assert_eq!(s.open_mode, OpenMode::NewWindow, "valid fields are kept");
+        assert!(!s.auto_add_folder_videos);
+    }
+
+    #[test]
+    fn wrong_type_field_is_ignored() {
+        let text = r#"
+            always_on_top = "always"
+            open_mode = 42
+            auto_add_folder_videos = "yes"
+        "#;
+        let s = Settings::from_toml(text);
+        assert_eq!(s.always_on_top, AlwaysOnTop::Always);
+        assert_eq!(s.open_mode, OpenMode::Replace);
+        assert!(s.auto_add_folder_videos);
+    }
+
+    #[test]
+    fn unknown_keys_are_ignored() {
+        let s = Settings::from_toml("future_option = true\nalways_on_top = \"playing\"\n");
+        assert_eq!(s.always_on_top, AlwaysOnTop::Playing);
+        assert_eq!(s.open_mode, OpenMode::Replace);
+    }
+
+    #[test]
+    fn settings_survive_reopen() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("nested").join("settings.toml");
+
+        let mut store = SettingsStore::open(&path);
+        store
+            .set(Settings {
+                always_on_top: AlwaysOnTop::Playing,
+                open_mode: OpenMode::NewWindow,
+                auto_add_folder_videos: false,
+            })
+            .unwrap();
+        drop(store);
+
+        let reopened = SettingsStore::open(&path);
+        assert_eq!(reopened.get().always_on_top, AlwaysOnTop::Playing);
+        assert_eq!(reopened.get().open_mode, OpenMode::NewWindow);
+        assert!(!reopened.get().auto_add_folder_videos);
+    }
+
+    #[test]
+    fn update_changes_only_requested_fields_and_persists() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("settings.toml");
+        let mut store = SettingsStore::open(&path);
+        store.update(|s| s.always_on_top = AlwaysOnTop::Always).unwrap();
+        store.update(|s| s.open_mode = OpenMode::NewWindow).unwrap();
+
+        let reopened = SettingsStore::open(&path);
+        assert_eq!(reopened.get().always_on_top, AlwaysOnTop::Always);
+        assert_eq!(reopened.get().open_mode, OpenMode::NewWindow);
+        assert!(reopened.get().auto_add_folder_videos);
+    }
+
+    #[test]
+    fn save_leaves_no_temp_file_behind() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("settings.toml");
+        let mut store = SettingsStore::open(&path);
+        store.update(|s| s.auto_add_folder_videos = false).unwrap();
+
+        let names: Vec<String> = fs::read_dir(dir.path())
+            .unwrap()
+            .map(|e| e.unwrap().file_name().to_string_lossy().into_owned())
+            .collect();
+        assert_eq!(names, vec!["settings.toml".to_string()]);
+    }
+}

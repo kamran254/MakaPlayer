@@ -1,0 +1,6 @@
+[package]
+name = "maka-input"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+description = "شخصی‌سازی میان‌برهای موس و کیبورد"

@@ -1,0 +1,6 @@
+[package]
+name = "maka-subtitle"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+description = "مدیریت زیرنویس (SRT، ASS، SSA، VTT، SUB، PGS)"

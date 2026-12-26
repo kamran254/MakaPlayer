@@ -1,0 +1,6 @@
+[package]
+name = "maka-video"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+description = "بهبود و پردازش تصویر (Nova Enhance)"
