@@ -1,6 +1,7 @@
-/target
+target/
 *.log
 .vs/
 .idea/
 .vscode/
 Thumbs.db
+.qmlls.ini
