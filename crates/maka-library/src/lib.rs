@@ -99,9 +99,7 @@ pub fn natural_compare(a: &str, b: &str) -> Ordering {
     }
 
     // یکی از دو رشته تکه‌های بیشتری دارد (مثلاً «file» و «file.mp4»)
-    ta.len()
-        .cmp(&tb.len())
-        .then_with(|| a.cmp(b)) // تساوی عددی مثل «01» و «1»: مقایسهٔ قطعی
+    ta.len().cmp(&tb.len()).then_with(|| a.cmp(b)) // تساوی عددی مثل «01» و «1»: مقایسهٔ قطعی
 }
 
 /// آیا پسوند فایل از پسوندهای ویدئویی شناخته‌شده است؟
@@ -136,14 +134,16 @@ pub fn dedupe_paths(paths: impl IntoIterator<Item = PathBuf>) -> Vec<PathBuf> {
 /// مرتب‌سازی طبیعی بر اساس نام فایل (و سپس مسیر کامل به عنوان مرجع قطعی).
 pub fn sort_paths_naturally(paths: &mut [PathBuf]) {
     paths.sort_by(|a, b| {
-        let na = a.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default();
-        let nb = b.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default();
-        natural_compare(&na, &nb).then_with(|| {
-            natural_compare(
-                &a.to_string_lossy(),
-                &b.to_string_lossy(),
-            )
-        })
+        let na = a
+            .file_name()
+            .map(|n| n.to_string_lossy().into_owned())
+            .unwrap_or_default();
+        let nb = b
+            .file_name()
+            .map(|n| n.to_string_lossy().into_owned())
+            .unwrap_or_default();
+        natural_compare(&na, &nb)
+            .then_with(|| natural_compare(&a.to_string_lossy(), &b.to_string_lossy()))
     });
 }
 
@@ -276,11 +276,21 @@ mod tests {
 
     #[test]
     fn natural_order_leading_zeros_and_case() {
-        let mut v = vec!["Episode 10.mkv", "episode 02.mkv", "Episode 1.mkv", "episode 2.mkv"];
+        let mut v = vec![
+            "Episode 10.mkv",
+            "episode 02.mkv",
+            "Episode 1.mkv",
+            "episode 2.mkv",
+        ];
         v.sort_by(|a, b| natural_compare(a, b));
         assert_eq!(
             v,
-            vec!["Episode 1.mkv", "episode 02.mkv", "episode 2.mkv", "Episode 10.mkv"]
+            vec![
+                "Episode 1.mkv",
+                "episode 02.mkv",
+                "episode 2.mkv",
+                "Episode 10.mkv"
+            ]
         );
     }
 
@@ -325,7 +335,10 @@ mod tests {
         let selected = dir.path().join("قسمت ۲.mp4");
         let list = build_playlist(&selected, true);
 
-        assert_eq!(names(&list), vec!["قسمت ۱.mp4", "قسمت ۲.mp4", "قسمت ۱۰.mp4"]);
+        assert_eq!(
+            names(&list),
+            vec!["قسمت ۱.mp4", "قسمت ۲.mp4", "قسمت ۱۰.mp4"]
+        );
         assert_eq!(list.start_index, 1);
         assert_eq!(list.items[1].path, std::path::absolute(&selected).unwrap());
     }

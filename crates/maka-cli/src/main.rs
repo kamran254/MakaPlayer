@@ -12,10 +12,10 @@ use std::path::{Path, PathBuf};
 use std::process::ExitCode;
 
 use maka_core::{
-    always_on_top, decide_open, OpenDecision, OpenSource, PlaybackState, WindowContext,
+    OpenDecision, OpenSource, PlaybackState, WindowContext, always_on_top, decide_open,
 };
-use maka_library::{build_playlist, BuiltPlaylist};
-use maka_settings::{default_settings_path, AlwaysOnTop, OpenMode, Settings, SettingsStore};
+use maka_library::{BuiltPlaylist, build_playlist};
+use maka_settings::{AlwaysOnTop, OpenMode, Settings, SettingsStore, default_settings_path};
 
 const HELP: &str = "\
 Maka Player — ابزار خط فرمان (فاز ۱)
@@ -68,7 +68,10 @@ fn main() -> ExitCode {
         return ExitCode::SUCCESS;
     }
 
-    let path = cli.settings_path.clone().unwrap_or_else(default_settings_path);
+    let path = cli
+        .settings_path
+        .clone()
+        .unwrap_or_else(default_settings_path);
     let mut store = SettingsStore::open(&path);
 
     for change in &cli.changes {
@@ -139,14 +142,14 @@ fn parse_args(args: &[String]) -> Result<Cli, String> {
             "--settings" => cli.settings_path = Some(PathBuf::from(next_value("--settings")?)),
             "--set-always-on-top" => {
                 let value = next_value("--set-always-on-top")?;
-                let mode = AlwaysOnTop::from_str(&value).ok_or_else(|| {
+                let mode = AlwaysOnTop::parse(&value).ok_or_else(|| {
                     format!("مقدار نامعتبر برای always-on-top: {value} (off | playing | always)")
                 })?;
                 cli.changes.push(Change::AlwaysOnTop(mode));
             }
             "--set-open-mode" => {
                 let value = next_value("--set-open-mode")?;
-                let mode = OpenMode::from_str(&value).ok_or_else(|| {
+                let mode = OpenMode::parse(&value).ok_or_else(|| {
                     format!("مقدار نامعتبر برای open-mode: {value} (replace | new-window)")
                 })?;
                 cli.changes.push(Change::OpenMode(mode));
@@ -177,11 +180,18 @@ fn parse_args(args: &[String]) -> Result<Cli, String> {
 
 fn print_settings(settings: &Settings, path: &Path) {
     println!("تنظیمات ({}):", path.display());
-    println!("  نمایش روی سایر پنجره‌ها: {}", settings.always_on_top.as_str());
+    println!(
+        "  نمایش روی سایر پنجره‌ها: {}",
+        settings.always_on_top.as_str()
+    );
     println!("  باز کردن فایل جدید: {}", settings.open_mode.as_str());
     println!(
         "  افزودن خودکار ویدئوهای پوشه: {}",
-        if settings.auto_add_folder_videos { "روشن" } else { "خاموش" }
+        if settings.auto_add_folder_videos {
+            "روشن"
+        } else {
+            "خاموش"
+        }
     );
 }
 
@@ -198,7 +208,11 @@ fn simulate_playback(mode: AlwaysOnTop) {
         let on_top = always_on_top(mode, state);
         println!(
             "  {label}: {}",
-            if on_top { "روی سایر پنجره‌ها" } else { "حالت عادی" }
+            if on_top {
+                "روی سایر پنجره‌ها"
+            } else {
+                "حالت عادی"
+            }
         );
     }
 }
@@ -212,11 +226,18 @@ fn print_playlist(file: &Path, playlist: &BuiltPlaylist) {
         playlist.start_index + 1
     );
     for (index, item) in playlist.items.iter().enumerate() {
-        let marker = if index == playlist.start_index { "▶" } else { " " };
+        let marker = if index == playlist.start_index {
+            "▶"
+        } else {
+            " "
+        };
         println!("  {marker} {}. {}", index + 1, item.name);
     }
 
-    let prev = playlist.start_index.checked_sub(1).and_then(|i| playlist.items.get(i));
+    let prev = playlist
+        .start_index
+        .checked_sub(1)
+        .and_then(|i| playlist.items.get(i));
     let next = playlist.items.get(playlist.start_index + 1);
     println!(
         "  قسمت قبلی: {} | قسمت بعدی: {}",
@@ -226,21 +247,24 @@ fn print_playlist(file: &Path, playlist: &BuiltPlaylist) {
 }
 
 fn print_open_decision(file: &Path, settings: &Settings) {
-    let ctx = WindowContext { focused: Some(1), last_active: Some(1) };
-    let from_window = decide_open(
-        settings.open_mode,
-        OpenSource::Window { sender: 1 },
-        ctx,
-    );
+    let ctx = WindowContext {
+        focused: Some(1),
+        last_active: Some(1),
+    };
+    let from_window = decide_open(settings.open_mode, OpenSource::Window { sender: 1 }, ctx);
     let from_os = decide_open(settings.open_mode, OpenSource::Os, ctx);
     println!(
         "  باز کردن «{}» از داخل برنامه: {}",
-        file.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default(),
+        file.file_name()
+            .map(|n| n.to_string_lossy().into_owned())
+            .unwrap_or_default(),
         describe_decision(from_window)
     );
     println!(
         "  باز کردن «{}» از ویندوز (دابل‌کلیک): {}",
-        file.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default(),
+        file.file_name()
+            .map(|n| n.to_string_lossy().into_owned())
+            .unwrap_or_default(),
         describe_decision(from_os)
     );
 }

@@ -33,24 +33,41 @@ fn cli_builds_natural_playlist_and_remembers_settings() {
         ])
         .output()
         .unwrap();
-    assert!(out.status.success(), "stderr: {}", String::from_utf8_lossy(&out.stderr));
+    assert!(
+        out.status.success(),
+        "stderr: {}",
+        String::from_utf8_lossy(&out.stderr)
+    );
     let text = stdout_of(&out);
     let i1 = text.find("1. ep 1.mp4").expect("ep 1 in playlist");
     let i2 = text.find("2. ep 2.mp4").expect("ep 2 in playlist");
     let i10 = text.find("3. ep 10.mp4").expect("ep 10 in playlist");
     assert!(i1 < i2 && i2 < i10, "natural order expected, got:\n{text}");
     assert!(!text.contains("cover.jpg"), "non-video must not be listed");
-    assert!(text.contains("▶ 2. ep 2.mp4"), "playback starts at selected file:\n{text}");
-    assert!(text.contains("قسمت قبلی: ep 1.mp4 | قسمت بعدی: ep 10.mp4"), "{text}");
+    assert!(
+        text.contains("▶ 2. ep 2.mp4"),
+        "playback starts at selected file:\n{text}"
+    );
+    assert!(
+        text.contains("قسمت قبلی: ep 1.mp4 | قسمت بعدی: ep 10.mp4"),
+        "{text}"
+    );
 
     // اجرای دوم (شبیه‌سازی اجرای مجدد برنامه): تنظیم باید حفظ شده باشد
     let out2 = maka()
-        .args(["--settings", settings_path.to_str().unwrap(), "--show-settings"])
+        .args([
+            "--settings",
+            settings_path.to_str().unwrap(),
+            "--show-settings",
+        ])
         .output()
         .unwrap();
     assert!(out2.status.success());
     let text2 = stdout_of(&out2);
-    assert!(text2.contains("افزودن خودکار ویدئوهای پوشه: روشن"), "{text2}");
+    assert!(
+        text2.contains("افزودن خودکار ویدئوهای پوشه: روشن"),
+        "{text2}"
+    );
     assert!(text2.contains("نمایش روی سایر پنجره‌ها: off"), "{text2}");
 
     // خاموش کردن افزودن خودکار: فقط فایل انتخابی در فهرست می‌آید
@@ -87,8 +104,14 @@ fn cli_open_mode_changes_window_decision() {
         .output()
         .unwrap();
     let text = stdout_of(&out);
-    assert!(text.contains("از داخل برنامه: جایگزینی در پنجرهٔ 1"), "{text}");
-    assert!(text.contains("از ویندوز (دابل‌کلیک): جایگزینی در پنجرهٔ 1"), "{text}");
+    assert!(
+        text.contains("از داخل برنامه: جایگزینی در پنجرهٔ 1"),
+        "{text}"
+    );
+    assert!(
+        text.contains("از ویندوز (دابل‌کلیک): جایگزینی در پنجرهٔ 1"),
+        "{text}"
+    );
 
     let out = maka()
         .args([
@@ -102,7 +125,10 @@ fn cli_open_mode_changes_window_decision() {
         .unwrap();
     let text = stdout_of(&out);
     assert!(text.contains("از داخل برنامه: پنجرهٔ مستقل جدید"), "{text}");
-    assert!(text.contains("از ویندوز (دابل‌کلیک): پنجرهٔ مستقل جدید"), "{text}");
+    assert!(
+        text.contains("از ویندوز (دابل‌کلیک): پنجرهٔ مستقل جدید"),
+        "{text}"
+    );
 }
 
 #[test]
@@ -124,7 +150,12 @@ fn cli_playing_mode_toggles_on_top_through_pause_resume_end() {
     let text = stdout_of(&out);
     let lines: Vec<&str> = text
         .lines()
-        .filter(|l| l.contains("شروع پخش") || l.contains("مکث") || l.contains("ادامه") || l.contains("پایان پخش"))
+        .filter(|l| {
+            l.contains("شروع پخش")
+                || l.contains("مکث")
+                || l.contains("ادامه")
+                || l.contains("پایان پخش")
+        })
         .collect();
     assert_eq!(lines.len(), 4, "{text}");
     assert!(lines[0].contains("روی سایر پنجره‌ها"), "{lines:?}");

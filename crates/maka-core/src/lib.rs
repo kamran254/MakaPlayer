@@ -105,11 +105,7 @@ fn same_path(a: &Path, b: &Path) -> bool {
 /// `argv[0]` مسیر خود فایل اجرایی است و نادیده گرفته می‌شود. آرگومان‌های
 /// سوییچ‌مانند (با `-` شروع شوند)، مسیر خود برنامه (`app_path`)، مسیرهای
 /// ناموجود و پوشه‌ها هم حذف می‌شوند.
-pub fn extract_file_args<I, S>(
-    argv: I,
-    app_path: Option<&Path>,
-    cwd: &Path,
-) -> Vec<PathBuf>
+pub fn extract_file_args<I, S>(argv: I, app_path: Option<&Path>, cwd: &Path) -> Vec<PathBuf>
 where
     I: IntoIterator<Item = S>,
     S: Into<OsString>,
@@ -207,21 +203,34 @@ mod tests {
 
     #[test]
     fn new_window_mode_always_opens_independent_window() {
-        let ctx = WindowContext { focused: Some(1), last_active: Some(1) };
+        let ctx = WindowContext {
+            focused: Some(1),
+            last_active: Some(1),
+        };
         assert_eq!(
             decide_open(OpenMode::NewWindow, OpenSource::Window { sender: 1 }, ctx),
             OpenDecision::NewWindow
         );
-        assert_eq!(decide_open(OpenMode::NewWindow, OpenSource::Os, ctx), OpenDecision::NewWindow);
         assert_eq!(
-            decide_open(OpenMode::NewWindow, OpenSource::Os, WindowContext::default()),
+            decide_open(OpenMode::NewWindow, OpenSource::Os, ctx),
+            OpenDecision::NewWindow
+        );
+        assert_eq!(
+            decide_open(
+                OpenMode::NewWindow,
+                OpenSource::Os,
+                WindowContext::default()
+            ),
             OpenDecision::NewWindow
         );
     }
 
     #[test]
     fn replace_mode_from_window_replaces_in_sender_window() {
-        let ctx = WindowContext { focused: Some(7), last_active: Some(3) };
+        let ctx = WindowContext {
+            focused: Some(7),
+            last_active: Some(3),
+        };
         assert_eq!(
             decide_open(OpenMode::Replace, OpenSource::Window { sender: 4 }, ctx),
             OpenDecision::Replace { target: 4 }
@@ -230,7 +239,10 @@ mod tests {
 
     #[test]
     fn replace_mode_from_os_targets_focused_window() {
-        let ctx = WindowContext { focused: Some(2), last_active: Some(5) };
+        let ctx = WindowContext {
+            focused: Some(2),
+            last_active: Some(5),
+        };
         assert_eq!(
             decide_open(OpenMode::Replace, OpenSource::Os, ctx),
             OpenDecision::Replace { target: 2 }
@@ -239,7 +251,10 @@ mod tests {
 
     #[test]
     fn replace_mode_from_os_falls_back_to_last_active_window() {
-        let ctx = WindowContext { focused: None, last_active: Some(5) };
+        let ctx = WindowContext {
+            focused: None,
+            last_active: Some(5),
+        };
         assert_eq!(
             decide_open(OpenMode::Replace, OpenSource::Os, ctx),
             OpenDecision::Replace { target: 5 }
@@ -291,7 +306,10 @@ mod tests {
 
         let argv = vec![
             "maka.exe".to_string(),
-            dir.path().join("missing.mp4").to_string_lossy().into_owned(),
+            dir.path()
+                .join("missing.mp4")
+                .to_string_lossy()
+                .into_owned(),
             sub.to_string_lossy().into_owned(),
         ];
         let files = extract_file_args(argv, None, dir.path());

@@ -38,7 +38,7 @@ impl AlwaysOnTop {
         }
     }
 
-    pub fn from_str(value: &str) -> Option<Self> {
+    pub fn parse(value: &str) -> Option<Self> {
         match value {
             "off" => Some(AlwaysOnTop::Off),
             "playing" => Some(AlwaysOnTop::Playing),
@@ -69,7 +69,7 @@ impl OpenMode {
         }
     }
 
-    pub fn from_str(value: &str) -> Option<Self> {
+    pub fn parse(value: &str) -> Option<Self> {
         match value {
             "replace" => Some(OpenMode::Replace),
             "new-window" => Some(OpenMode::NewWindow),
@@ -107,17 +107,20 @@ impl Settings {
             return settings;
         };
 
-        if let Some(value) = table.get("always_on_top").and_then(|v| v.as_str()) {
-            if let Some(mode) = AlwaysOnTop::from_str(value) {
-                settings.always_on_top = mode;
-            }
+        if let Some(value) = table.get("always_on_top").and_then(|v| v.as_str())
+            && let Some(mode) = AlwaysOnTop::parse(value)
+        {
+            settings.always_on_top = mode;
         }
-        if let Some(value) = table.get("open_mode").and_then(|v| v.as_str()) {
-            if let Some(mode) = OpenMode::from_str(value) {
-                settings.open_mode = mode;
-            }
+        if let Some(value) = table.get("open_mode").and_then(|v| v.as_str())
+            && let Some(mode) = OpenMode::parse(value)
+        {
+            settings.open_mode = mode;
         }
-        if let Some(value) = table.get("auto_add_folder_videos").and_then(|v| v.as_bool()) {
+        if let Some(value) = table
+            .get("auto_add_folder_videos")
+            .and_then(|v| v.as_bool())
+        {
             settings.auto_add_folder_videos = value;
         }
 
@@ -203,8 +206,10 @@ mod tests {
     #[test]
     fn every_always_on_top_value_round_trips_through_toml() {
         for mode in AlwaysOnTop::ALL {
-            let mut s = Settings::default();
-            s.always_on_top = mode;
+            let s = Settings {
+                always_on_top: mode,
+                ..Settings::default()
+            };
             let parsed = Settings::from_toml(&s.to_toml());
             assert_eq!(parsed.always_on_top, mode);
         }
@@ -213,8 +218,10 @@ mod tests {
     #[test]
     fn every_open_mode_value_round_trips_through_toml() {
         for mode in OpenMode::ALL {
-            let mut s = Settings::default();
-            s.open_mode = mode;
+            let s = Settings {
+                open_mode: mode,
+                ..Settings::default()
+            };
             let parsed = Settings::from_toml(&s.to_toml());
             assert_eq!(parsed.open_mode, mode);
         }
@@ -223,9 +230,14 @@ mod tests {
     #[test]
     fn auto_add_round_trips_both_ways() {
         for flag in [true, false] {
-            let mut s = Settings::default();
-            s.auto_add_folder_videos = flag;
-            assert_eq!(Settings::from_toml(&s.to_toml()).auto_add_folder_videos, flag);
+            let s = Settings {
+                auto_add_folder_videos: flag,
+                ..Settings::default()
+            };
+            assert_eq!(
+                Settings::from_toml(&s.to_toml()).auto_add_folder_videos,
+                flag
+            );
         }
     }
 
@@ -253,7 +265,11 @@ mod tests {
             auto_add_folder_videos = false
         "#;
         let s = Settings::from_toml(text);
-        assert_eq!(s.always_on_top, AlwaysOnTop::Off, "invalid value falls back to default");
+        assert_eq!(
+            s.always_on_top,
+            AlwaysOnTop::Off,
+            "invalid value falls back to default"
+        );
         assert_eq!(s.open_mode, OpenMode::NewWindow, "valid fields are kept");
         assert!(!s.auto_add_folder_videos);
     }
@@ -304,7 +320,9 @@ mod tests {
         let dir = tempfile::tempdir().unwrap();
         let path = dir.path().join("settings.toml");
         let mut store = SettingsStore::open(&path);
-        store.update(|s| s.always_on_top = AlwaysOnTop::Always).unwrap();
+        store
+            .update(|s| s.always_on_top = AlwaysOnTop::Always)
+            .unwrap();
         store.update(|s| s.open_mode = OpenMode::NewWindow).unwrap();
 
         let reopened = SettingsStore::open(&path);
