@@ -39,6 +39,7 @@ export global Player {
     in property <[FilmEntry]> films;
     in property <[TrackEntry]> subtitles;
     in property <[TrackEntry]> audios;
+    in property <[TrackEntry]> qualities;
     in property <bool> subtitle-shown;
     in property <string> subtitle-delay;
     in property <string> audio-delay;
@@ -67,6 +68,9 @@ export global Player {
     in property <int> recording-slot;
     in property <string> keys-note;
     in property <string> web-note;
+    in property <bool> sites;
+    in property <bool> sites-ready;
+    in property <string> sites-note;
 
     // نام کار در maka-input
     callback run(string);
@@ -98,5 +102,8 @@ export global Player {
     callback toggle-auto-add();
     callback toggle-fine-scaling();
     callback toggle-debanding();
+    callback toggle-sites();
+    callback refresh-sites();
+    callback choose-quality(int);
     callback record(int, int);
 }

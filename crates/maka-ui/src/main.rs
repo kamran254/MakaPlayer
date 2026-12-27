@@ -8,6 +8,7 @@ mod labels;
 mod single;
 mod tuning;
 mod video;
+mod web;
 mod window;
 
 use std::error::Error;

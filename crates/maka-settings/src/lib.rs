@@ -98,6 +98,8 @@ pub struct Settings {
     pub fine_scaling: bool,
     /// صاف کردن پله‌های رنگ
     pub debanding: bool,
+    /// پخش از سایت‌هایی مثل یوتیوب با افزونهٔ yt-dlp
+    pub sites: bool,
     /// ورودی هر کار، فقط آن‌ها که با حالت اولیه فرق دارند.
     pub keys: BTreeMap<String, Vec<String>>,
 }
@@ -115,6 +117,7 @@ impl Default for Settings {
             volume: 90,
             fine_scaling: false,
             debanding: false,
+            sites: false,
             keys: BTreeMap::new(),
         }
     }
@@ -160,6 +163,7 @@ impl Settings {
         for (name, field) in [
             ("fine_scaling", &mut settings.fine_scaling),
             ("debanding", &mut settings.debanding),
+            ("sites", &mut settings.sites),
         ] {
             if let Some(value) = table.get(name).and_then(|v| v.as_bool()) {
                 *field = value;

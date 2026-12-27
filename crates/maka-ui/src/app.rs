@@ -66,6 +66,10 @@ pub fn window(id: WindowId) -> Option<Rc<PlayerWindow>> {
     with_app(|app| app.windows.get(&id).cloned())
 }
 
+pub fn windows() -> Vec<Rc<PlayerWindow>> {
+    with_app(|app| app.windows.values().cloned().collect())
+}
+
 /// برنامه در حال پایان است و فایل تازه را باید نسخهٔ بعدی باز کند.
 pub fn is_quitting() -> bool {
     with_app(|app| app.quitting)

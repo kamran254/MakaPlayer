@@ -223,6 +223,8 @@ export component Main inherits Window {
         }
 
         if !Player.has-file || root.message != "": Rectangle {
+            // آخرین فریم فیلم قبلی زیر نوشته نماند.
+            background: black;
             property <length> side: min(64px * Theme.k, parent.width * 0.06);
             VerticalLayout {
                 x: parent.side;

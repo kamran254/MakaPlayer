@@ -21,6 +21,7 @@ maka-input = { path = "../maka-input" }
 maka-library = { path = "../maka-library" }
 maka-player = { path = "../maka-player" }
 maka-settings = { path = "../maka-settings" }
+maka-stream = { path = "../maka-stream" }
 maka-subtitle = { path = "../maka-subtitle" }
 maka-video = { path = "../maka-video" }
 png = "0.18"

@@ -368,6 +368,34 @@ impl Player {
         self.command(&["loadfile", address, "replace"])
     }
 
+    /// بستن فیلم باز، تا وقتی نشانی فیلم بعدی آماده شود.
+    pub fn stop(&self) -> Result<(), PlayerError> {
+        self.model.borrow_mut().opening();
+        self.command(&["stop"])
+    }
+
+    /// روشن یا خاموش کردن پخش از سایت‌ها با برنامهٔ yt-dlp؛ `script_runner` موتور
+    /// جاوااسکریپتی است که yt-dlp برای یوتیوب لازم دارد.
+    pub fn set_sites(&self, tool: Option<(&Path, &Path)>) -> Result<(), PlayerError> {
+        if let Some((tool, script_runner)) = tool {
+            // %n% یعنی n بایت بعدی عیناً مقدار است، حتی اگر ویرگول داشته باشد.
+            let quoted = |text: String| format!("%{}%{text}", text.len());
+            let text = |path: &Path| {
+                path.to_str()
+                    .map(str::to_owned)
+                    .ok_or(PlayerError::InvalidPath)
+            };
+            self.set_text(
+                "script-opts",
+                &format!("ytdl_hook-ytdl_path={}", quoted(text(tool)?)),
+            )?;
+            let runner = quoted(format!("quickjs:{}", text(script_runner)?));
+            self.set_text("ytdl-raw-options", &format!("js-runtimes={runner}"))?;
+            self.set_text("ytdl-format", "bestvideo[height<=?1080]+bestaudio/best")?;
+        }
+        self.set_flag("ytdl", tool.is_some())
+    }
+
     /// شروع واقعی پخش پس از نمایش اولین فریم.
     pub fn begin(&self) -> Result<(), PlayerError> {
         let play = {
@@ -931,7 +959,7 @@ mod tests {
         drop(player);
 
         let heard = std::fs::read(&output).unwrap();
-        let peak = heard[heard.len() * 9 / 10 & !1..]
+        let peak = heard[(heard.len() * 9 / 10) & !1..]
             .as_chunks::<2>()
             .0
             .iter()

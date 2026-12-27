@@ -124,7 +124,10 @@ impl Bindings {
         let previous = self.action(input).filter(|a| *a != action);
         for inputs in self.0.values_mut() {
             // جای همین ورودی در کار خودش حفظ شود تا شمارهٔ `slot` جابه‌جا نشود.
-            inputs.iter_mut().filter(|i| *i == input).for_each(String::clear);
+            inputs
+                .iter_mut()
+                .filter(|i| *i == input)
+                .for_each(String::clear);
         }
         let inputs = self.0.entry(action).or_default();
         if slot < inputs.len() {
@@ -203,7 +206,14 @@ pub fn input_label(input: &str) -> String {
         };
         name.to_owned()
     };
-    input.split('+').map(part).collect::<Vec<_>>().join(" و ")
+    let parts: Vec<_> = input.split('+').map(part).collect();
+    // کلیدها در متن راست‌به‌چپ هم مثل روی صفحه‌کلید از چپ خوانده شوند.
+    let persian = |text: &String| text.chars().any(|c| ('\u{600}'..='\u{6ff}').contains(&c));
+    if parts.len() > 1 && !parts.iter().any(persian) {
+        format!("\u{2066}{}\u{2069}", parts.join(" + "))
+    } else {
+        parts.join(" و ")
+    }
 }
 
 #[cfg(test)]
@@ -254,6 +264,6 @@ mod tests {
     #[test]
     fn labels_are_readable() {
         assert_eq!(input_label("Right+WheelUp"), "راست‌کلیک نگه‌دار و چرخ بالا");
-        assert_eq!(input_label("Ctrl+KeyO"), "Ctrl و O");
+        assert_eq!(input_label("Ctrl+KeyO"), "\u{2066}Ctrl + O\u{2069}");
     }
 }

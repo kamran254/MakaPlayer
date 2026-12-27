@@ -6,3 +6,7 @@ license.workspace = true
 authors.workspace = true
 repository.workspace = true
 description = "استریم آنلاین و مدیریت شبکه"
+
+[dependencies]
+ureq = { version = "3.3", features = ["platform-verifier"] }
+url = "2"

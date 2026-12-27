@@ -31,6 +31,7 @@ use crate::input::Input;
 use crate::labels::{clock, delay_label, persian, signed, speed_label, track_label};
 use crate::tuning::{Tuning, curve, mood_name};
 use crate::video::{Video, View};
+use crate::web::{self, Web, is_web, playback_error};
 
 mod ui {
     slint::include_modules!();
@@ -83,11 +84,11 @@ pub struct PlayerWindow {
     pub ui: Main,
     player: Option<Player>,
     video: RefCell<Option<Video>>,
-    playlist: RefCell<Playlist>,
+    pub playlist: RefCell<Playlist>,
     /// فیلمی که پیش از آماده شدن OpenGL خواسته شده است.
     pending: RefCell<Option<PathBuf>>,
     /// نشانی فیلمی که اکنون باز است.
-    address: RefCell<String>,
+    pub address: RefCell<String>,
     subtitle_position: Cell<f64>,
     /// ترک‌هایی که اکنون در منو نشان داده شده‌اند.
     tracks: RefCell<Vec<Track>>,
@@ -95,7 +96,7 @@ pub struct PlayerWindow {
     film: RefCell<Film>,
     analysis: RefCell<Option<Analysis>>,
     /// با باز شدن فیلم بعدی، یافته‌های فیلم قبلی دور ریخته می‌شود.
-    generation: Cell<u64>,
+    pub generation: Cell<u64>,
     reading: RefCell<Arc<AtomicBool>>,
     /// ترک‌هایی که جمله‌هایشان خوانده شده یا در حال خواندن است.
     dialogue_tracks: Cell<(Option<i64>, Option<i64>)>,
@@ -116,6 +117,7 @@ pub struct PlayerWindow {
     want_histogram: Cell<bool>,
 
     pub input: Input,
+    pub web: Web,
     remembered: Cell<Instant>,
     was_ended: Cell<bool>,
     hide_timer: Timer,
@@ -135,10 +137,6 @@ struct MapKey {
     level: u32,
     vivid: u32,
     delay: i64,
-}
-
-fn is_web(address: &str) -> bool {
-    address.contains("://")
 }
 
 impl PlayerWindow {
@@ -181,6 +179,7 @@ impl PlayerWindow {
             speed: Cell::new(1.0),
             want_histogram: Cell::new(false),
             input: Input::default(),
+            web: Web::default(),
             remembered: Cell::new(Instant::now()),
             was_ended: Cell::new(false),
             hide_timer: Timer::default(),
@@ -215,8 +214,12 @@ impl PlayerWindow {
         Ok(this)
     }
 
+    pub fn id(&self) -> WindowId {
+        self.id
+    }
+
     /// داده‌های مشترک منوها و کنترل‌ها در رابط.
-    fn model(&self) -> PlayerUi<'_> {
+    pub fn model(&self) -> PlayerUi<'_> {
         PlayerUi::get(&self.ui)
     }
 
@@ -294,7 +297,10 @@ impl PlayerWindow {
 
     /// جای فیلم در صحنه؛ بقیه نوار سیاه است.
     fn film_frame(&self, stage: (u32, u32)) -> [f32; 4] {
-        let (w, h) = self.player.as_ref().map_or((0.0, 0.0), |p| p.status().picture);
+        let (w, h) = self
+            .player
+            .as_ref()
+            .map_or((0.0, 0.0), |p| p.status().picture);
         if w <= 0.0 || h <= 0.0 || stage.0 == 0 || stage.1 == 0 {
             return [0.0, 0.0, 1.0, 1.0];
         }
@@ -336,7 +342,8 @@ impl PlayerWindow {
             },
             frame,
             dot: if source > 0.0 {
-                (film_width / source).max(1.0) as f32 * if magnified { 1.0 / MAGNIFIER } else { 1.0 }
+                (film_width / source).max(1.0) as f32
+                    * if magnified { 1.0 / MAGNIFIER } else { 1.0 }
             } else {
                 1.0
             },
@@ -395,9 +402,11 @@ impl PlayerWindow {
             }};
         }
         let model = self.model();
-        on!(self.ui, on_stage_pressed, |this, button| this.stage_pressed(button));
+        on!(self.ui, on_stage_pressed, |this, button| this
+            .stage_pressed(button));
         on!(self.ui, on_stage_clicked, |this| this.stage_clicked());
-        on!(self.ui, on_stage_double_clicked, |this| this.stage_double_clicked());
+        on!(self.ui, on_stage_double_clicked, |this| this
+            .stage_double_clicked());
         on!(self.ui, on_ring_clicked, |this| this.ring_chosen());
         on!(self.ui, on_move_split, |this, at| {
             this.split.set(at.clamp(0.02, 0.98));
@@ -406,7 +415,9 @@ impl PlayerWindow {
         on!(model, on_run, |this, name| match Action::from_key(&name) {
             Some(action) => this.act(action),
             None if name == "next-speed" => {
-                let next = SPEEDS.iter().find(|s| f64::from(**s) > this.speed.get() + 0.01);
+                let next = SPEEDS
+                    .iter()
+                    .find(|s| f64::from(**s) > this.speed.get() + 0.01);
                 this.set_speed(f64::from(*next.unwrap_or(&SPEEDS[0])));
             }
             None => {}
@@ -420,7 +431,8 @@ impl PlayerWindow {
             this.show_preview();
             this.show_map();
         });
-        on!(model, on_set_volume, |this, volume| this.set_volume(volume.into()));
+        on!(model, on_set_volume, |this, volume| this
+            .set_volume(volume.into()));
         on!(model, on_select, |this, index| {
             this.go(|list| usize::try_from(index).is_ok_and(|i| list.select(i).is_some()))
         });
@@ -432,8 +444,10 @@ impl PlayerWindow {
         on!(model, on_choose_audio, |this, id| {
             this.run(|p| p.select_track(TrackKind::Audio, Some(id.into())))
         });
-        on!(model, on_add_subtitle, |this| this.ask_for_track(TrackKind::Subtitle));
-        on!(model, on_add_audio, |this| this.ask_for_track(TrackKind::Audio));
+        on!(model, on_add_subtitle, |this| this
+            .ask_for_track(TrackKind::Subtitle));
+        on!(model, on_add_audio, |this| this
+            .ask_for_track(TrackKind::Audio));
         on!(model, on_step_subtitle_delay, |this, step| {
             this.run(|p| p.set_subtitle_delay(next_delay(p.status().subtitle_delay, step)))
         });
@@ -461,7 +475,8 @@ impl PlayerWindow {
                 });
             }};
         }
-        on!(on_tune, |this, name, value| this.tune(|t| t.set(&name, value)));
+        on!(on_tune, |this, name, value| this
+            .tune(|t| t.set(&name, value)));
         on!(on_set_band, |this, band, gain| {
             this.tune(|t| t.set_band(usize::try_from(band).unwrap_or(usize::MAX), gain))
         });
@@ -521,7 +536,8 @@ impl PlayerWindow {
             let _ = std::fs::remove_dir_all(frames_folder());
             this.show_films();
         });
-        on!(on_record, |this, action, slot| this.start_recording(action, slot));
+        on!(on_record, |this, action, slot| this
+            .start_recording(action, slot));
 
         let model = self.model();
         model.on_step_subtitle_size(|step| {
@@ -551,6 +567,9 @@ impl PlayerWindow {
             change_settings(|s| s.fine_scaling = !s.fine_scaling);
         });
         model.on_toggle_debanding(|| change_settings(|s| s.debanding = !s.debanding));
+        model.on_toggle_sites(web::toggle_sites);
+        model.on_refresh_sites(web::get_sites);
+        on!(on_choose_quality, |this, i| this.choose_quality(i));
     }
 
     fn connect_window_events(self: &Rc<Self>) {
@@ -609,7 +628,11 @@ impl PlayerWindow {
             Action::PlayPause if has_file => {
                 let playing = !self.model().get_playing();
                 self.run(Player::toggle_pause);
-                let (icon, text) = if playing { ("play", "پخش") } else { ("pause", "توقف") };
+                let (icon, text) = if playing {
+                    ("play", "پخش")
+                } else {
+                    ("pause", "توقف")
+                };
                 self.osd(icon, text, None);
             }
             Action::Back => self.jump(-5.0),
@@ -690,6 +713,13 @@ impl PlayerWindow {
             self.map_key.take();
         }
         self.ui.window().request_redraw();
+    }
+
+    /// پرش به کسری از فیلم با کلیدهای عددی.
+    pub fn jump_to_part(self: &Rc<Self>, part: f64) {
+        let Some(player) = &self.player else { return };
+        let status = player.status();
+        self.jump(part * status.duration - status.position);
     }
 
     fn jump(self: &Rc<Self>, by: f64) {
@@ -785,7 +815,9 @@ impl PlayerWindow {
     }
 
     fn subtitle_delay(&self) -> f64 {
-        self.player.as_ref().map_or(0.0, |p| p.status().subtitle_delay)
+        self.player
+            .as_ref()
+            .map_or(0.0, |p| p.status().subtitle_delay)
     }
 
     fn position(&self) -> f64 {
@@ -848,11 +880,7 @@ impl PlayerWindow {
             Some(replay) => replay.peeked,
             None => !shown,
         };
-        self.replay.replace(Some(Replay {
-            start,
-            end,
-            peeked,
-        }));
+        self.replay.replace(Some(Replay { start, end, peeked }));
         self.model().set_replaying(true);
         self.build_sound();
         self.run(|p| {
@@ -1046,7 +1074,7 @@ impl PlayerWindow {
         }
     }
 
-    fn open_address(&self, address: &str) {
+    pub fn open_address(&self, address: &str) {
         if is_web(address) {
             self.load(Playlist::address(address));
             if self.ui.get_panel() == Panel::Open {
@@ -1055,22 +1083,6 @@ impl PlayerWindow {
         } else {
             self.open_here(&[PathBuf::from(address)]);
         }
-    }
-
-    fn open_web(&self, text: &str) {
-        let address = text.trim();
-        const KINDS: [&str; 7] = [
-            "http://", "https://", "rtsp://", "rtsps://", "rtmp://", "rtmps://", "srt://",
-        ];
-        let lower = address.to_ascii_lowercase();
-        let known = KINDS.iter().any(|k| lower.starts_with(k) && lower.len() > k.len() + 3);
-        if !known || address.contains(char::is_whitespace) {
-            self.model()
-                .set_web_note("نشانی کامل را بچسبانید؛ با https:// یا rtsp:// شروع می‌شود.".into());
-            return;
-        }
-        self.model().set_web_note("".into());
-        self.open_address(address);
     }
 
     /// فایل زیرنویس به ویدئوی باز افزوده می‌شود و بقیه باز می‌شوند.
@@ -1105,9 +1117,13 @@ impl PlayerWindow {
     }
 
     fn ask_for_files(self: &Rc<Self>) {
-        self.pick_files("باز کردن ویدئو", VIDEO_EXTENSIONS, |this, files| {
-            this.open_here(&files);
-        });
+        self.pick_files(
+            "باز کردن ویدئو",
+            VIDEO_EXTENSIONS,
+            |this, files| {
+                this.open_here(&files);
+            },
+        );
     }
 
     fn pick_files(
@@ -1190,7 +1206,13 @@ impl PlayerWindow {
         }
         let start = memory.and_then(|m| m.resume_at()).unwrap_or(0.0);
         self.build_sound();
-        self.run(|p| p.open_address(address, start));
+        if is_web(address) {
+            self.open_from_web(address, start);
+        } else {
+            self.web.leave();
+            self.show_qualities();
+            self.run(|p| p.open_address(address, start));
+        }
         if start > 0.0 {
             let from_start = self
                 .input
@@ -1323,7 +1345,10 @@ impl PlayerWindow {
         let (level, vivid) = if self.holding.get() {
             (0.0, 0.0)
         } else {
-            (tuning.sound.level, tuning.look.vivid + tuning.look.saturation)
+            (
+                tuning.sound.level,
+                tuning.look.vivid + tuning.look.saturation,
+            )
         };
         let key = MapKey {
             size: (width, (92.0 * scale) as u32),
@@ -1378,7 +1403,11 @@ impl PlayerWindow {
             app::save_quietly(|s| s.volume = volume);
         }
         let address = self.address.borrow().clone();
-        if address.is_empty() || status.duration <= 0.0 || status.error.is_some() {
+        if self.web.is_live()
+            || address.is_empty()
+            || status.duration <= 0.0
+            || status.error.is_some()
+        {
             return;
         }
         let at = status.position / status.duration;
@@ -1417,13 +1446,14 @@ impl PlayerWindow {
                 }
             })
             .collect();
-        self.model().set_films(ModelRc::new(VecModel::from(entries)));
+        self.model()
+            .set_films(ModelRc::new(VecModel::from(entries)));
     }
 
     // --- وضعیت پخش ---
 
     /// اجرای یک فرمان پخش و نشان دادن نتیجه یا خطای آن.
-    fn run(&self, command: impl FnOnce(&Player) -> Result<(), PlayerError>) {
+    pub fn run(&self, command: impl FnOnce(&Player) -> Result<(), PlayerError>) {
         let Some(player) = &self.player else { return };
         if let Err(e) = command(player) {
             self.notify(&e.to_string());
@@ -1474,15 +1504,16 @@ impl PlayerWindow {
         model.set_subtitle_delay(delay_label(status.subtitle_delay).into());
         model.set_audio_delay(delay_label(status.audio_delay).into());
         self.show_tracks(player.tracks());
-        let web = is_web(&self.address.borrow());
-        self.ui.set_message(
-            status
-                .error
-                .as_deref()
-                .map(|e| playback_error(e, web))
+        let message = if self.reconnect(&status) {
+            String::new()
+        } else {
+            let address = self.address.borrow();
+            let error = status.error.as_deref();
+            error
+                .map(|e| playback_error(e, &address))
                 .unwrap_or_default()
-                .into(),
-        );
+        };
+        self.ui.set_message(message.into());
         self.ui
             .set_on_top(always_on_top(settings().always_on_top, status.state));
         self.place_subtitles();
@@ -1536,6 +1567,7 @@ impl PlayerWindow {
         if self.remembered.get().elapsed() > REMEMBER_EVERY && model.get_playing() {
             self.remember();
         }
+        self.web.playing(&status);
         if status.buffering {
             self.notify("در حال گرفتن فیلم از وب");
         }
@@ -1630,6 +1662,7 @@ impl PlayerWindow {
             subtitle_size,
             fine_scaling,
             debanding,
+            sites,
             ..
         } = settings();
         let model = self.model();
@@ -1641,6 +1674,7 @@ impl PlayerWindow {
         model.set_fine_scaling(fine_scaling);
         model.set_debanding(debanding);
         self.show_keys();
+        self.show_sites(sites);
         self.run(|p| {
             p.set_subtitle_size(subtitle_size.into())?;
             p.set_fine_scaling(fine_scaling)?;
@@ -1723,7 +1757,9 @@ impl Source {
     fn read(self, cancel: &AtomicBool) -> Dialogue {
         let read = match &self {
             Self::File(file) => Dialogue::from_file(file),
-            Self::Inside(video, _) if is_web(&video.to_string_lossy()) => return Dialogue::default(),
+            Self::Inside(video, _) if is_web(&video.to_string_lossy()) => {
+                return Dialogue::default();
+            }
             Self::Inside(video, number) => {
                 Dialogue::from_video(video, *number, &|| cancel.load(Ordering::Relaxed))
             }
@@ -1863,22 +1899,6 @@ fn initial_place((width, height): (f64, f64), id: WindowId) -> (f64, f64, f64, f
     let x = ((width - w) / 2.0).max(0.0) + offset;
     let y = ((room - h) / 2.0).max(0.0) + offset;
     (x, y, w, h)
-}
-
-/// علت پخش نشدن، با زبانی که بیننده بتواند کاری برایش بکند.
-fn playback_error(reason: &str, web: bool) -> String {
-    match reason {
-        "loading failed" if web => {
-            "این نشانی باز نشد. اینترنت و درستی نشانی را بررسی کنید.".into()
-        }
-        "unrecognized file format" if web => {
-            "در این نشانی ویدئو نیست. لینک مستقیم فیلم یا پخش زنده لازم است.".into()
-        }
-        "unrecognized file format" => "این فایل ویدئو نیست یا قالب آن شناخته نشد.".into(),
-        "no audio or video data played" => "در این فایل صدا یا تصویر قابل پخشی پیدا نشد.".into(),
-        "loading failed" => "این فایل باز نشد. شاید جابه‌جا یا حذف شده باشد.".into(),
-        other => format!("این فایل پخش نشد: {other}"),
-    }
 }
 
 #[cfg(test)]

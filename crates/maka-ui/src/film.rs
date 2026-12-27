@@ -108,7 +108,12 @@ impl Film {
             return vec![None; bars];
         }
         // بازهٔ بلندی هر فیلم فرق دارد؛ نقشه نسبت به همان فیلم کشیده می‌شود.
-        let mut sorted: Vec<f32> = self.loudness.iter().copied().filter(|d| *d > -80.0).collect();
+        let mut sorted: Vec<f32> = self
+            .loudness
+            .iter()
+            .copied()
+            .filter(|d| *d > -80.0)
+            .collect();
         sorted.sort_by(f32::total_cmp);
         let pick = |part: f32| sorted.get((sorted.len() as f32 * part) as usize).copied();
         let (low, high) = (pick(0.04).unwrap_or(-60.0), pick(0.995).unwrap_or(-10.0));
@@ -133,26 +138,28 @@ impl Film {
         if view.duration <= 0.0 || self.is_unknown() {
             return buffer;
         }
-        let mut fill = |x: u32, y: f32, w: u32, h: f32, color: [f32; 3], alpha: f32, round: bool| {
-            let (top, bottom) = (y.max(0.0), (y + h).min(height as f32));
-            for row in top.floor() as u32..bottom.ceil() as u32 {
-                // لبهٔ بالا و پایین با شفافیت نرم می‌شود.
-                let cover = (bottom.min(row as f32 + 1.0) - top.max(row as f32)).clamp(0.0, 1.0);
-                for column in x..(x + w).min(width) {
-                    let corner = round
-                        && w > 2
-                        && (column == x || column + 1 == x + w)
-                        && (row as f32 - top < 1.0 || bottom - row as f32 <= 1.0);
-                    let alpha = alpha * cover * if corner { 0.35 } else { 1.0 };
-                    pixels[(row * width + column) as usize] = Rgba8Pixel::new(
-                        color[0] as u8,
-                        color[1] as u8,
-                        color[2] as u8,
-                        (alpha * 255.0) as u8,
-                    );
+        let mut fill =
+            |x: u32, y: f32, w: u32, h: f32, color: [f32; 3], alpha: f32, round: bool| {
+                let (top, bottom) = (y.max(0.0), (y + h).min(height as f32));
+                for row in top.floor() as u32..bottom.ceil() as u32 {
+                    // لبهٔ بالا و پایین با شفافیت نرم می‌شود.
+                    let cover =
+                        (bottom.min(row as f32 + 1.0) - top.max(row as f32)).clamp(0.0, 1.0);
+                    for column in x..(x + w).min(width) {
+                        let corner = round
+                            && w > 2
+                            && (column == x || column + 1 == x + w)
+                            && (row as f32 - top < 1.0 || bottom - row as f32 <= 1.0);
+                        let alpha = alpha * cover * if corner { 0.35 } else { 1.0 };
+                        pixels[(row * width + column) as usize] = Rgba8Pixel::new(
+                            color[0] as u8,
+                            color[1] as u8,
+                            color[2] as u8,
+                            (alpha * 255.0) as u8,
+                        );
+                    }
                 }
-            }
-        };
+            };
 
         let pitch = (PITCH * view.scale).round().max(3.0) as u32;
         let gap = (GAP * view.scale).round().max(1.0) as u32;
@@ -178,9 +185,10 @@ impl Film {
             let alpha = match view.hits {
                 Some(hits) => {
                     let time = at * view.duration;
-                    let hit = hits.iter().filter_map(|h| lines.get(*h)).any(|l| {
-                        time + seconds > l.start - 1.0 && time - seconds < l.end + 1.0
-                    });
+                    let hit = hits
+                        .iter()
+                        .filter_map(|h| lines.get(*h))
+                        .any(|l| time + seconds > l.start - 1.0 && time - seconds < l.end + 1.0);
                     if hit { 1.0 } else { 0.18 }
                 }
                 None if at <= played => 1.0,
@@ -189,7 +197,15 @@ impl Film {
             let color = self.nearest(at).map_or([150.0; 3], |s| s.color);
             let color = more_vivid(color, view.vivid);
             let tall = tall.min(BASE) * view.scale;
-            fill(x, BASE * view.scale - tall, pitch - gap, tall, color, alpha, true);
+            fill(
+                x,
+                BASE * view.scale - tall,
+                pitch - gap,
+                tall,
+                color,
+                alpha,
+                true,
+            );
         }
         for (i, line) in lines.iter().enumerate() {
             let start = line.start + view.subtitle_delay;
@@ -280,17 +296,27 @@ mod tests {
         film
     }
 
+    fn rounded(color: [f32; 3]) -> [f32; 3] {
+        color.map(f32::round)
+    }
+
     #[test]
     fn colors_ignore_black_bars_and_are_bright_enough() {
-        assert_eq!(scene_color(&picture([200, 20, 20])), [200.0, 20.0, 20.0]);
-        assert_eq!(scene_color(&picture([20, 20, 100])), [33.0, 33.0, 165.0]);
-        assert_eq!(scene_color(&picture([0, 0, 0])), [70.0; 3]);
+        assert_eq!(
+            rounded(scene_color(&picture([200, 20, 20]))),
+            [200.0, 20.0, 20.0]
+        );
+        assert_eq!(
+            rounded(scene_color(&picture([20, 20, 100]))),
+            [33.0, 33.0, 165.0]
+        );
+        assert_eq!(rounded(scene_color(&picture([0, 0, 0]))), [70.0; 3]);
     }
 
     #[test]
     fn an_unseen_scene_uses_its_nearest_neighbour() {
         let film = film();
-        let color = |at| film.nearest(at).unwrap().color;
+        let color = |at| rounded(film.nearest(at).unwrap().color);
         assert_eq!(color(0.3), [200.0, 20.0, 20.0]);
         assert_eq!(color(0.99), [33.0, 33.0, 165.0]);
         assert!(Film::default().scene(0.5).is_none());
@@ -308,9 +334,8 @@ mod tests {
             ..MapView::default()
         };
         let map = film.draw_map(&view);
-        let alpha = |map: &SharedPixelBuffer<Rgba8Pixel>, x: usize, y: usize| {
-            map.as_slice()[y * 500 + x].a
-        };
+        let alpha =
+            |map: &SharedPixelBuffer<Rgba8Pixel>, x: usize, y: usize| map.as_slice()[y * 500 + x].a;
         assert_eq!(alpha(&map, 101, 30), 0, "quiet part is short");
         assert!(alpha(&map, 401, 30) > 100, "loud part is tall");
         assert!(alpha(&map, 101, 75) > alpha(&map, 401, 75), "played part");

@@ -93,7 +93,10 @@ pub fn signed(value: f32) -> String {
         _ => "\u{2212}",
     };
     // علامت سمت چپ عدد بماند.
-    format!("\u{2066}{sign}{}\u{2069}", persian(&percent.abs().to_string()))
+    format!(
+        "\u{2066}{sign}{}\u{2069}",
+        persian(&percent.abs().to_string())
+    )
 }
 
 pub fn speed_label(speed: f32) -> String {

@@ -132,7 +132,11 @@ impl Sound {
             command("equalizer@speech1", "g", 5.0 * voice),
             command("equalizer@speech2", "g", 7.5 * voice),
             command("lowshelf@bass", "g", 11.0 * bass),
-            command("acompressor@level", "threshold", from_decibels(-34.0 * level)),
+            command(
+                "acompressor@level",
+                "threshold",
+                from_decibels(-34.0 * level),
+            ),
             command("acompressor@level", "ratio", 1.0 + 7.0 * level),
             command("acompressor@level", "makeup", from_decibels(13.0 * level)),
         ];

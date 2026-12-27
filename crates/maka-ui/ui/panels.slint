@@ -569,6 +569,12 @@ export component SidePanel {
                         enabled: Player.audios.length > 0;
                         step(by) => { Player.step-audio-delay(by); }
                     }
+                    if Player.qualities.length > 1: Heading { text: "کیفیت پخش از وب"; }
+                    for entry in Player.qualities: Row {
+                        text: entry.label;
+                        selected: entry.selected;
+                        clicked => { Player.choose-quality(entry.id); }
+                    }
                 }
             }
 
@@ -679,6 +685,18 @@ export component SidePanel {
                         checked: Player.auto-add;
                         toggled => { Player.toggle-auto-add(); }
                     }
+                    Heading { text: "پخش از وب"; }
+                    Switch {
+                        text: "یوتیوب و سایت‌های مشابه";
+                        note: Player.sites-note;
+                        checked: Player.sites;
+                        toggled => { Player.toggle-sites(); }
+                    }
+                    if Player.sites-ready: Button {
+                        text: "به‌روز کردن افزونه";
+                        filled: true;
+                        clicked => { Player.refresh-sites(); }
+                    }
                     Heading { text: "یادِ فیلم‌ها"; }
                     Note { text: "جای تماشا و تنظیم صدا و تصویر هر فیلم فقط روی همین کامپیوتر می‌ماند."; }
                     Button {
@@ -711,6 +729,19 @@ export component SidePanel {
                             alignment: space-between;
                             Text { text: "راست‌کلیک"; color: Theme.muted; font-size: Theme.small; vertical-alignment: center; }
                             Text { text: "حلقهٔ فرمان، دور موس"; color: Theme.ink; font-size: Theme.text; font-weight: 500; vertical-alignment: center; }
+                        }
+                    }
+                    Rectangle {
+                        height: 50px * Theme.k;
+                        Rectangle {
+                            y: 0;
+                            height: 1px;
+                            background: Theme.line;
+                        }
+                        HorizontalLayout {
+                            alignment: space-between;
+                            Text { text: "عددهای ۰ تا ۹"; color: Theme.muted; font-size: Theme.small; vertical-alignment: center; }
+                            Text { text: "پرش به ۰ تا ۹۰ درصد فیلم"; color: Theme.ink; font-size: Theme.text; font-weight: 500; vertical-alignment: center; }
                         }
                     }
                     for entry[i] in Player.keys: Rectangle {

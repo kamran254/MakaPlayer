@@ -51,8 +51,17 @@ impl Tuning {
     /// فقط آنچه از حالت عادی خارج شده است، برای یادِ فیلم.
     pub fn changes(&self) -> BTreeMap<String, f32> {
         const NAMES: [&str; 11] = [
-            "voice", "level", "bass", "dark", "vivid", "noise", "sharp", "bright", "contrast",
-            "warm", "saturation",
+            "voice",
+            "level",
+            "bass",
+            "dark",
+            "vivid",
+            "noise",
+            "sharp",
+            "bright",
+            "contrast",
+            "warm",
+            "saturation",
         ];
         let mut copy = *self;
         let mut changes: BTreeMap<_, _> = NAMES

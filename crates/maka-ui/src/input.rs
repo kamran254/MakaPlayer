@@ -6,10 +6,10 @@ use std::time::{Duration, Instant};
 
 use maka_input::{Action, Bindings, input_label};
 use slint::language::PointerEventButton;
-use slint::winit_030::winit::event::{ElementState, KeyEvent, MouseButton, MouseScrollDelta};
-use slint::winit_030::winit::event::WindowEvent;
-use slint::winit_030::winit::keyboard::{KeyCode, ModifiersState, PhysicalKey};
 use slint::winit_030::EventResult;
+use slint::winit_030::winit::event::WindowEvent;
+use slint::winit_030::winit::event::{ElementState, KeyEvent, MouseButton, MouseScrollDelta};
+use slint::winit_030::winit::keyboard::{KeyCode, ModifiersState, PhysicalKey};
 use slint::{ComponentHandle, Timer, TimerMode};
 
 use crate::app::{change_settings, settings};
@@ -128,8 +128,21 @@ impl PlayerWindow {
             .input
             .bindings
             .borrow()
-            .action(&(self.modifiers() + &name));
-        let Some(action) = action else { return false };
+            .action(&(self.modifiers() + &name))
+            // عادت همهٔ برنامه‌های ویندوز
+            .or((code == KeyCode::F11).then_some(Action::Fullscreen));
+        let Some(action) = action else {
+            let digit = name
+                .strip_prefix("Digit")
+                .or_else(|| name.strip_prefix("Numpad"))
+                .and_then(|d| d.parse::<u8>().ok())
+                .filter(|_| self.modifiers().is_empty());
+            if let Some(digit) = digit {
+                self.jump_to_part(f64::from(digit) / 10.0);
+                self.pointer_moved();
+            }
+            return digit.is_some();
+        };
         if !event.repeat || action.repeats() {
             self.act(action);
             self.pointer_moved();
@@ -158,7 +171,7 @@ impl PlayerWindow {
                 text: letter.into(),
             },
         ] {
-            let _ = self.ui.window().try_dispatch_event(event);
+            let _ = self.ui.window().dispatch_event_with_result(event);
         }
         true
     }
@@ -190,7 +203,11 @@ impl PlayerWindow {
         };
         // صفحهٔ لمسی تکه‌های کوچک می‌فرستد؛ هر دندانه یک گام است.
         let total = self.input.wheel.get();
-        let total = if total * lines < 0.0 { lines } else { total + lines };
+        let total = if total * lines < 0.0 {
+            lines
+        } else {
+            total + lines
+        };
         if total.abs() < 0.95 {
             self.input.wheel.set(total);
             return EventResult::PreventDefault;
@@ -259,7 +276,8 @@ impl PlayerWindow {
         let scale = self.scale();
         let size = self.ui.window().size();
         let radius = 172.0 * self.zoom_of_ui();
-        let inside = |v: f32, room: f32| v.clamp(radius.min(room / 2.0), (room - radius).max(room / 2.0));
+        let inside =
+            |v: f32, room: f32| v.clamp(radius.min(room / 2.0), (room - radius).max(room / 2.0));
         self.ui.set_ring_x(inside(at.0, self.ui.get_stage_width()));
         self.ui.set_ring_y(inside(at.1, size.height as f32 / scale));
         self.ui.set_ring_hot(-1);
@@ -309,7 +327,8 @@ impl PlayerWindow {
         let at = self.input.pointer.get();
         let away = (at.0 - self.ui.get_ring_x()).hypot(at.1 - self.ui.get_ring_y());
         self.close_ring();
-        if hot >= 0 && away < 260.0 * self.zoom_of_ui()
+        if hot >= 0
+            && away < 260.0 * self.zoom_of_ui()
             && let Some(action) = Action::from_key(&self.ui.invoke_ring_action(hot))
         {
             self.act(action);
@@ -317,7 +336,12 @@ impl PlayerWindow {
     }
 
     pub fn stage_clicked(self: &Rc<Self>) {
-        if self.input.ignore_clicks.get().is_some_and(|t| t.elapsed() < DOUBLE_CLICK) {
+        if self
+            .input
+            .ignore_clicks
+            .get()
+            .is_some_and(|t| t.elapsed() < DOUBLE_CLICK)
+        {
             return;
         }
         let weak = Rc::downgrade(self);
@@ -345,7 +369,12 @@ impl PlayerWindow {
         };
         self.input.recording.set(Some((action, slot)));
         let player = self.ui.global::<PlayerUi>();
-        player.set_recording(Action::ALL.iter().position(|a| *a == action).map_or(-1, |i| i as i32));
+        player.set_recording(
+            Action::ALL
+                .iter()
+                .position(|a| *a == action)
+                .map_or(-1, |i| i as i32),
+        );
         player.set_recording_slot(slot as i32);
     }
 
