@@ -17,6 +17,7 @@ use maka_settings::{
     AlwaysOnTop, Film as Memory, OpenMode, SUBTITLE_SIZES, Settings, default_settings_path,
 };
 use maka_subtitle::{Dialogue, Line};
+use serde_json::{Value, json};
 use slint::winit_030::winit::dpi::{LogicalPosition, LogicalSize};
 use slint::winit_030::winit::event::WindowEvent;
 use slint::winit_030::{EventResult, WinitWindowAccessor, winit::window::Window as WinitWindow};
@@ -33,6 +34,7 @@ use crate::labels::{
     channels_label, clock, counted_label, delay_label, persian, short_label, signed, speed_label,
     track_label,
 };
+use crate::phone;
 use crate::tuning::{Tuning, curve, mood_name};
 use crate::video::{Video, View};
 use crate::web::{self, Web, is_web, playback_error};
@@ -440,8 +442,7 @@ impl PlayerWindow {
             None => {}
         });
         on!(model, on_seek, |this, at| {
-            this.end_replay();
-            this.run(|p| p.seek_to(f64::from(at) * p.status().duration));
+            this.seek_part(at.into());
         });
         on!(model, on_hover, |this, at| {
             this.hover.set((at >= 0.0).then_some(at));
@@ -530,11 +531,9 @@ impl PlayerWindow {
         on!(on_choose_hit, |this, index| {
             let line = usize::try_from(index)
                 .ok()
-                .and_then(|i| this.hits.borrow().get(i).copied())
-                .and_then(|i| this.film.borrow().dialogue.lines().get(i).cloned());
+                .and_then(|i| this.hits.borrow().get(i).copied());
             if let Some(line) = line {
-                this.go_to_line(&line);
-                this.run(Player::play);
+                this.play_line(line);
             }
         });
         on!(on_open_web, |this, text| this.open_web(&text));
@@ -593,6 +592,9 @@ impl PlayerWindow {
         });
         model.on_toggle_debanding(|| change_settings(|s| s.debanding = !s.debanding));
         model.on_toggle_sites(web::toggle_sites);
+        model.on_toggle_phone(phone::toggle);
+        model.on_next_phone_address(phone::next_address);
+        model.on_new_phone_code(phone::new_code);
         model.on_refresh_sites(web::get_sites);
         on!(on_choose_quality, |this, i| this.choose_quality(i));
     }
@@ -709,6 +711,7 @@ impl PlayerWindow {
             Action::Web => self.show_panel(Panel::Open),
             Action::Settings => self.show_panel(Panel::Settings),
             Action::Keys => self.show_panel(Panel::Keys),
+            Action::Phone => self.show_panel(Panel::Phone),
             Action::Ring => self.open_ring(),
             Action::PlayPause
             | Action::FromStart
@@ -796,7 +799,7 @@ impl PlayerWindow {
         self.osd(icon, &persian(&format!("{volume}٪")), Some(volume / 100.0));
     }
 
-    fn set_volume(&self, volume: f64) {
+    pub fn set_volume(&self, volume: f64) {
         self.run(|p| {
             p.set_volume(volume)?;
             p.set_muted(false)
@@ -864,7 +867,7 @@ impl PlayerWindow {
     }
 
     /// اگر سرور لینک اجازهٔ تعویض وسط پخش ندهد، `false` برمی‌گرداند و دلیل را می‌گوید.
-    fn choose_track(&self, kind: TrackKind, id: Option<i64>) -> bool {
+    pub fn choose_track(&self, kind: TrackKind, id: Option<i64>) -> bool {
         let tracks = self.tracks_of(kind);
         let track = id.and_then(|id| tracks.iter().find(|t| t.id == id));
         let one_way = self.player.as_ref().is_some_and(|p| p.status().one_way);
@@ -917,6 +920,93 @@ impl PlayerWindow {
     }
 
     // --- جمله‌ها ---
+
+    pub fn play_line(&self, index: usize) {
+        let line = self.film.borrow().dialogue.lines().get(index).cloned();
+        if let Some(line) = line {
+            self.go_to_line(&line);
+            self.run(Player::play);
+        }
+    }
+
+    /// پریدن به کسری از فیلم
+    pub fn seek_part(&self, at: f64) {
+        self.end_replay();
+        self.run(|p| p.seek_to(at * p.status().duration));
+    }
+
+    // --- گوشی ---
+
+    pub fn lines_like(&self, text: &str) -> (String, Vec<(usize, Line)>) {
+        let (title, found) = self.search(text);
+        let film = self.film.borrow();
+        let lines = film.dialogue.lines();
+        let found = found.into_iter().map(|i| (i, lines[i].clone())).collect();
+        (title, found)
+    }
+
+    pub fn map_for_phone(&self) -> String {
+        let duration = self.player.as_ref().map_or(0.0, |p| p.status().duration);
+        let bars = self.film.borrow().bars(200, duration);
+        let bars: Vec<_> = bars
+            .into_iter()
+            .map(|(level, [r, g, b])| {
+                let color = format!("{:02x}{:02x}{:02x}", r as u8, g as u8, b as u8);
+                json!([(level * 100.0).round() / 100.0, color])
+            })
+            .collect();
+        Value::from(bars).to_string()
+    }
+
+    /// وضعیت برای گوشی، جای پخش، و ثانیه‌هایی از فیلم که در هر ثانیه جلو می‌رود
+    pub fn state_for_phone(&self) -> (Value, f64, f64) {
+        let Some(status) = self.player.as_ref().map(Player::status) else {
+            return (json!({ "film": false }), 0.0, 0.0);
+        };
+        let playing = status.state == PlaybackState::Playing && !status.buffering;
+        let now = status.position - status.subtitle_delay;
+        let name = self.ui.get_window_title();
+        let name = name.strip_suffix(" — Maka Player").unwrap_or_default();
+        let film = self.film.borrow();
+        let line = film.dialogue.at(now);
+        let is_now = line.is_some();
+        let line = line.or_else(|| film.dialogue.before(now));
+        let tracks = |kind| -> Vec<Value> {
+            let tracks = self.tracks_of(kind);
+            let tracks = tracks.iter().enumerate();
+            tracks
+                .map(|(i, t)| json!({ "id": t.id, "label": track_label(t, i + 1), "on": t.selected }))
+                .collect()
+        };
+        let state = json!({
+            "film": true,
+            "name": name,
+            "playing": playing,
+            "speed": status.speed,
+            "length": status.duration.round(),
+            "volume": status.volume.round(),
+            "muted": status.muted,
+            "replay": self.model().get_replaying(),
+            "line": line.map_or("", |l| l.text.as_str()),
+            "now": is_now,
+            "audios": tracks(TrackKind::Audio),
+            "subtitles": tracks(TrackKind::Subtitle),
+        });
+        (
+            state,
+            status.position,
+            if playing { status.speed } else { 0.0 },
+        )
+    }
+
+    pub fn show_phone(&self, on: bool, code: Image, address: &str, more: bool, note: &str) {
+        let model = self.model();
+        model.set_phone(on);
+        model.set_phone_code(code);
+        model.set_phone_address(address.into());
+        model.set_phone_more(more);
+        model.set_phone_note(note.into());
+    }
 
     fn go_to_line(&self, line: &Line) {
         self.end_replay();
@@ -1025,32 +1115,40 @@ impl PlayerWindow {
         self.apply_sound();
     }
 
-    fn find(&self, text: &str) {
-        text.trim().clone_into(&mut self.query.borrow_mut());
+    /// شمارهٔ جمله‌های پیدا شده و عنوان فهرست آن‌ها؛ متن خالی، جمله‌های همین لحظه است.
+    fn search(&self, text: &str) -> (String, Vec<usize>) {
         let film = self.film.borrow();
         let lines = film.dialogue.lines();
+        let is_blank = text.trim().is_empty();
         let title = if self.is_empty() {
             "اول یک فیلم باز کنید."
         } else if lines.is_empty() {
             "این فیلم زیرنویس متنی ندارد. با افزودن فایل زیرنویس، جمله‌ها پیدا می‌شوند."
-        } else if self.query.borrow().is_empty() {
+        } else if is_blank {
             "همین دور و بر گفته شد"
         } else {
             ""
         };
-        let mut found = if self.query.borrow().is_empty() {
+        let found = if is_blank {
             let now = self.position() - self.subtitle_delay();
             let next = lines.partition_point(|l| l.start < now);
             (next.saturating_sub(4)..(next + 3).min(lines.len())).collect()
         } else {
             film.dialogue.search(text)
         };
-        let total = found.len();
-        let title = match (title, total) {
+        let title = match (title, found.len()) {
             ("", 0) => "کسی چنین جمله‌ای نگفته است. یک کلمهٔ کوتاه‌تر بنویسید.".to_owned(),
             ("", n) => persian(&format!("{n} جمله")),
             (title, _) => title.to_owned(),
         };
+        (title, found)
+    }
+
+    fn find(&self, text: &str) {
+        text.trim().clone_into(&mut self.query.borrow_mut());
+        let (title, mut found) = self.search(text);
+        let film = self.film.borrow();
+        let lines = film.dialogue.lines();
         let duration = self.player.as_ref().map_or(0.0, |p| p.status().duration);
         let entries: Vec<_> = found
             .iter()

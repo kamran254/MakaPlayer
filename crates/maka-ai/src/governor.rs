@@ -8,6 +8,9 @@ use crate::Level;
 
 /// فریم‌های اول هر سطح شامل آماده شدن سایه‌زن است و سنجیده نمی‌شود.
 const WARM_UP: usize = 4;
+/// پس از بالا رفتن، کارت باید از حالت کم‌مصرف بیرون بیاید و فریم‌های عقب‌مانده را برساند؛
+/// حدود یک ثانیهٔ اول کندتر از توان واقعی آن است.
+const SETTLE: usize = 24;
 const WINDOW: usize = 12;
 const URGENT: usize = 4;
 const HOPELESS: f64 = 4.0;
@@ -97,9 +100,9 @@ impl Governor {
     }
 
     fn go(&mut self, level: Option<Level>) {
+        self.skip = if level > self.level { SETTLE } else { WARM_UP };
         self.level = level;
         self.times.clear();
-        self.skip = WARM_UP;
         self.last = 0.0;
         self.load = None;
     }
@@ -117,6 +120,10 @@ impl Governor {
         if self.skip > 0 && !hopeless {
             self.skip -= 1;
             return false;
+        }
+        if hopeless {
+            // فریم‌های روان پیش از گیر کردن، میانه را پایین نگه ندارند.
+            self.times.clear();
         }
         self.times.push(time);
         // وقتی فیلم همین حالا کند است، زودتر تصمیم گرفته شود.
@@ -245,6 +252,20 @@ mod tests {
         play(&mut governor, 0.01);
         governor.set_wish(Wish::Fixed(Level::Balanced));
         assert_eq!(governor.level(), Some(Level::Balanced));
+    }
+
+    #[test]
+    fn a_card_that_is_slow_to_wake_keeps_the_level() {
+        let mut governor = Governor::new(Wish::Fixed(Level::Strong));
+        while governor.level() == Some(Level::Light) {
+            governor.measure(0.12 * 0.04, 0.04);
+        }
+        // یک ثانیهٔ اول دو برابر کندتر از وضعیت عادی
+        for frame in 0..200 {
+            let part = if frame < 24 { 1.5 } else { 0.72 };
+            governor.measure(part * 0.04, 0.04);
+        }
+        assert_eq!(governor.level(), Some(Level::Strong));
     }
 
     #[test]

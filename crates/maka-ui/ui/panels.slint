@@ -287,7 +287,7 @@ export component SidePanel {
     callback close();
     property <length> side: 20px * Theme.k;
     property <bool> tuning: root.panel == Panel.sound || root.panel == Panel.picture || root.panel == Panel.enhance;
-    property <bool> configuring: root.panel == Panel.settings || root.panel == Panel.keys;
+    property <bool> configuring: root.panel == Panel.settings || root.panel == Panel.keys || root.panel == Panel.phone;
     property <bool> choosing: root.panel == Panel.tracks || root.panel == Panel.audio;
     property <bool> has-footer: root.tuning || root.choosing || root.panel == Panel.playlist || root.panel == Panel.keys;
 
@@ -322,6 +322,11 @@ export component SidePanel {
                     text: "صدا";
                     current: root.panel == Panel.sound;
                     clicked => { root.show(Panel.sound); }
+                }
+                if root.configuring: Tab {
+                    text: "گوشی";
+                    current: root.panel == Panel.phone;
+                    clicked => { root.show(Panel.phone); }
                 }
                 if root.configuring: Tab {
                     text: "میان‌برها";
@@ -820,6 +825,54 @@ export component SidePanel {
                         filled: true;
                         enabled: Player.films.length > 0;
                         clicked => { Player.clear-films(); }
+                    }
+                }
+            }
+
+            if root.panel == Panel.phone: Body {
+                width: 100%;
+                height: 100%;
+                inner: phone.preferred-height;
+                phone := VerticalLayout {
+                    y: 0;
+                    x: root.side;
+                    width: root.width - 2 * root.side;
+                    height: self.preferred-height;
+                    padding-top: 14px * Theme.k;
+                    padding-bottom: 18px * Theme.k;
+                    spacing: 12px * Theme.k;
+                    Switch {
+                        text: "کنترل فیلم با گوشی";
+                        note: Player.phone-note;
+                        checked: Player.phone;
+                        toggled => { Player.toggle-phone(); }
+                    }
+                    if Player.phone-address != "": Rectangle {
+                        height: min(phone.width, 300px * Theme.k);
+                        Image {
+                            width: parent.height;
+                            height: parent.height;
+                            source: Player.phone-code;
+                            image-rendering: pixelated;
+                            accessible-role: image;
+                            accessible-label: "کد QR برای گوشی";
+                        }
+                    }
+                    if Player.phone-address != "": Text {
+                        text: Player.phone-address;
+                        color: Theme.muted;
+                        font-size: Theme.small;
+                        horizontal-alignment: center;
+                    }
+                    if Player.phone-more: Button {
+                        text: "باز نشد؟ نشانی دیگر";
+                        filled: true;
+                        clicked => { Player.next-phone-address(); }
+                    }
+                    if Player.phone: Button {
+                        text: "کد تازه، قطع گوشی‌های قبلی";
+                        filled: true;
+                        clicked => { Player.new-phone-code(); }
                     }
                 }
             }

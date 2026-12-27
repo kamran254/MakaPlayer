@@ -50,6 +50,7 @@ pub fn init(settings: SettingsStore, history: History) {
 /// اگر این کار به پاک‌سازی خودکار پایان نخ سپرده شود، mpv زیر قفل بارگذار ویندوز
 /// منتظر پایان نخ‌های خودش می‌ماند و برنامه گاهی بسته نمی‌شود.
 pub fn shut_down() {
+    crate::phone::stop();
     let app = APP.take();
     if std::env::var_os("MAKA_STATS").is_some() {
         let open = app.as_ref().map_or(0, |app| app.windows.len());
@@ -64,6 +65,14 @@ pub fn settings() -> Settings {
 
 pub fn window(id: WindowId) -> Option<Rc<PlayerWindow>> {
     with_app(|app| app.windows.get(&id).cloned())
+}
+
+/// پنجره‌ای که بیننده آخرین بار با آن کار کرده است.
+pub fn active() -> Option<Rc<PlayerWindow>> {
+    with_app(|app| {
+        let last = app.context.last_active.and_then(|id| app.windows.get(&id));
+        last.or_else(|| app.windows.values().next_back()).cloned()
+    })
 }
 
 pub fn windows() -> Vec<Rc<PlayerWindow>> {
@@ -120,6 +129,7 @@ pub fn register(id: WindowId, window: Rc<PlayerWindow>) {
         app.windows.insert(id, window);
         app.context.last_active = Some(id);
     });
+    crate::phone::show();
 }
 
 pub fn focus_changed(id: WindowId, focused: bool) {
@@ -170,6 +180,7 @@ pub fn change_settings(change: impl FnOnce(&mut Settings)) {
             window.notify(&format!("تنظیمات ذخیره نشد: {e}"));
         }
     }
+    crate::phone::refresh();
 }
 
 /// بیرون آوردن پنجرهٔ بسته‌شده از فهرست. با آزاد شدن نتیجه، موتور پخش آن بسته می‌شود؛
