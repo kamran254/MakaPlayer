@@ -99,6 +99,10 @@ pub fn refresh() {
 pub fn stop() {
     if let Some(mut phone) = PHONE.take() {
         phone.quiet.release();
+        let speaker = phone.speaker.clone();
+        speaker.follow(None);
+        drop(phone);
+        speaker.close();
     }
 }
 

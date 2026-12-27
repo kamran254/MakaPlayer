@@ -76,6 +76,19 @@ impl Earphones {
         tap.read(from, length)
     }
 
+    /// تمام کردن همهٔ خواننده‌ها؛ کمی منتظر می‌ماند تا فایل‌های موقت پاک شوند.
+    pub fn close(&self) {
+        let readers = std::mem::take(&mut *lock(&self.readers));
+        for tap in &readers {
+            tap.leave();
+        }
+        let deadline = Instant::now() + Duration::from_secs(1);
+        // نخ خواننده آخرین کسی است که جز این فهرست تکه را دارد.
+        while readers.iter().any(|t| Arc::strong_count(t) > 1) && Instant::now() < deadline {
+            thread::sleep(Duration::from_millis(5));
+        }
+    }
+
     fn tap(&self, voice: &Voice, at: f64, seconds: f64) -> Arc<Tap> {
         let mut readers = lock(&self.readers);
         readers.retain(|t| !t.stop.load(Ordering::Relaxed));
@@ -109,9 +122,7 @@ impl Earphones {
 
 impl Drop for Earphones {
     fn drop(&mut self) {
-        for tap in lock(&self.readers).iter() {
-            tap.leave();
-        }
+        self.close();
     }
 }
 
@@ -358,11 +369,15 @@ mod tests {
         thread::sleep(Duration::from_millis(600));
         let written = lock(&lock(&ears.readers)[0].progress).written as f64 / BYTES_PER_SECOND;
         assert!((15.0..120.0).contains(&written), "{written}");
+        let file = lock(&ears.readers)[0].scratch.0.clone();
+        assert!(file.exists());
         // و وقتی شنونده می‌رسد، ادامه می‌دهد.
         for at in 1..40 {
             let sound = ears.read(&voice, f64::from(at) * 5.0, 1.0).unwrap();
             assert!((first(&sound) - i64::from(at * 5) * 48_000).abs() <= 2);
         }
+        ears.close();
+        assert!(!file.exists());
     }
 
     #[test]

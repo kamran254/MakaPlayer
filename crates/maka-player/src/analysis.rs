@@ -8,8 +8,8 @@ use std::fs::File;
 use std::io::Read;
 use std::path::{Path, PathBuf};
 use std::ptr;
-use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
+use std::sync::{Arc, Once};
 use std::thread::{self, JoinHandle};
 use std::time::{Duration, Instant};
 
@@ -384,12 +384,30 @@ pub(crate) struct Scratch(pub(crate) PathBuf);
 impl Scratch {
     pub(crate) fn new() -> Self {
         static NEXT: AtomicU64 = AtomicU64::new(0);
+        static SWEPT: Once = Once::new();
+        SWEPT.call_once(sweep);
         let name = format!(
             "maka-{}-{}.pcm",
             std::process::id(),
             NEXT.fetch_add(1, Ordering::Relaxed)
         );
         Self(std::env::temp_dir().join(name))
+    }
+}
+
+/// پاک کردن فایل‌هایی که از اجرای نیمه‌کارهٔ روزهای قبل مانده‌اند.
+fn sweep() {
+    let files = std::fs::read_dir(std::env::temp_dir());
+    for file in files.into_iter().flatten().flatten() {
+        let name = file.file_name();
+        let ours = name
+            .to_str()
+            .is_some_and(|n| n.starts_with("maka-") && n.ends_with(".pcm"));
+        let written = file.metadata().and_then(|m| m.modified()).ok();
+        let old = written.and_then(|w| w.elapsed().ok()) > Some(Duration::from_secs(24 * 3600));
+        if ours && old {
+            let _ = std::fs::remove_file(file.path());
+        }
     }
 }
 

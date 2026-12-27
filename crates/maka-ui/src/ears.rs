@@ -38,6 +38,10 @@ struct Shared {
 }
 
 impl Speaker {
+    pub fn close(&self) {
+        self.0.ears.close();
+    }
+
     pub fn follow(&self, window: Option<&Rc<PlayerWindow>>) {
         let playing = window.and_then(|w| w.sound_for_phone());
         let playing = playing.map(|(film, clock, address)| {
