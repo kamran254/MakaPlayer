@@ -196,7 +196,7 @@ impl PlayerWindow {
             split: if self.is_holding() {
                 1000
             } else if self.is_comparing() {
-                (self.split_at() * 1000.0) as u32
+                (self.split_at() * 500.0).round() as u32 * 2
             } else {
                 0
             },

@@ -9,6 +9,7 @@ use crate::Level;
 const WARM_UP: usize = 4;
 const WINDOW: usize = 12;
 const URGENT: usize = 4;
+const HOPELESS: f64 = 4.0;
 /// بالاتر از این سهم از زمان هر فریم، پخش در خطر پرش است.
 const HIGH: f64 = 0.8;
 
@@ -34,6 +35,7 @@ pub struct Governor {
     ceiling: Level,
     times: Vec<f64>,
     skip: usize,
+    last: f64,
     load: Option<Load>,
 }
 
@@ -45,6 +47,7 @@ impl Governor {
             ceiling: Level::Most,
             times: Vec::new(),
             skip: WARM_UP,
+            last: 0.0,
             load: None,
         };
         this.restart(None);
@@ -96,6 +99,7 @@ impl Governor {
         self.level = level;
         self.times.clear();
         self.skip = WARM_UP;
+        self.last = 0.0;
         self.load = None;
     }
 
@@ -106,13 +110,17 @@ impl Governor {
         let Some(level) = self.level else {
             return false;
         };
-        if self.skip > 0 {
+        // چند برابر وقت، حتی در فریم‌های اول هم اتفاقی نیست و پنجره را کند می‌کند.
+        let hopeless = time > HOPELESS * budget && self.last > HOPELESS * budget;
+        self.last = time;
+        if self.skip > 0 && !hopeless {
             self.skip -= 1;
             return false;
         }
         self.times.push(time);
         // وقتی فیلم همین حالا کند است، زودتر تصمیم گرفته شود.
-        let struggling = self.times.len() >= URGENT && self.times.iter().all(|t| *t > budget);
+        let struggling =
+            hopeless || self.times.len() >= URGENT && self.times.iter().all(|t| *t > budget);
         if self.times.len() < WINDOW && !struggling {
             return false;
         }
@@ -194,7 +202,7 @@ mod tests {
         let mut governor = Governor::new(Wish::Fixed(Level::Most));
         let time = |l: Level| 0.04 * 0.5 * l.cost();
         let frames = (0..100).take_while(|_| !governor.measure(time(Level::Most), 0.04));
-        assert!(frames.count() < 10);
+        assert_eq!(frames.count(), 1);
         assert_eq!(governor.level(), Some(Level::Light));
         assert_eq!(play(&mut governor, 0.5), 0);
     }

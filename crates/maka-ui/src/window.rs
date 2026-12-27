@@ -738,7 +738,11 @@ impl PlayerWindow {
 
     /// مرز مقایسه، بین چپ (۰) و راست (۱) خود فیلم
     pub fn split_at(&self) -> f32 {
-        self.split.get()
+        let view = self.view(self.stage());
+        let [left, _, right, _] = view.frame;
+        // زیر ذره‌بین، خط ثابت می‌ماند و جای دیگری از فیلم زیر آن می‌آید.
+        let under = view.focus.0 + (view.split - view.focus.0) / view.zoom;
+        ((under - left) / (right - left)).clamp(0.0, 1.0)
     }
 
     fn refresh_comparison(&self) {
