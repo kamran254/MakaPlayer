@@ -340,10 +340,9 @@ impl Video {
         // زمینهٔ OpenGL مثل `new` فعال است.
         let name = unsafe { self.gl.get_parameter_string(glow::RENDERER) };
         let version = self.gl.version();
-        let extensions = self.gl.supported_extensions();
-        let able = !version.is_embedded
-            && ((version.major, version.minor) >= (4, 3)
-                || extensions.contains("GL_ARB_compute_shader"));
+        // داشتن افزونهٔ GL_ARB_compute_shader کافی نیست: mpv زبان سایه‌زن را از نسخهٔ زمینه
+        // می‌گیرد و شبکه‌ها در زبان پیش از ۴٫۳ ساخته نمی‌شوند.
+        let able = !version.is_embedded && (version.major, version.minor) >= (4, 3);
         // نام‌ها دنباله‌هایی مثل «/PCIe/SSE2» و «(LLVM …)» دارند.
         let short = name.split(['/', '(']).next().unwrap_or_default().trim();
         (short.to_owned(), able)

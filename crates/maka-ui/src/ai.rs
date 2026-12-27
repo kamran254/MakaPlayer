@@ -20,6 +20,9 @@ use crate::window::{AiState, PlayerWindow};
 /// فاصلهٔ عوض کردن سایه‌زن هنگام کشیدن لغزنده یا مرز مقایسه
 const PAUSE: Duration = Duration::from_millis(60);
 
+/// فرصت دیده شدن پیام پیش از مکث
+const NOTICE: Duration = Duration::from_millis(150);
+
 /// آنچه به موتور پخش داده شده است.
 #[derive(Debug, Clone, Copy, PartialEq)]
 struct Shaders {
@@ -45,6 +48,8 @@ pub struct Ai {
     /// `None` تا وقتی کارت گرافیک شناخته نشده است.
     card: RefCell<Option<Card>>,
     timer: Timer,
+    /// سطح‌هایی که در این اجرا یک بار آماده شده‌اند.
+    prepared: RefCell<HashSet<&'static str>>,
 }
 
 pub struct Card {
@@ -61,6 +66,7 @@ impl Default for Ai {
             shaders: Cell::default(),
             card: RefCell::default(),
             timer: Timer::default(),
+            prepared: RefCell::default(),
         }
     }
 }
@@ -218,6 +224,19 @@ impl PlayerWindow {
                 0
             },
         });
+        // آماده شدن سطح سنگین در اولین بار کشیدن تصویر را چند ثانیه نگه می‌دارد؛ پیش از آن
+        // یک فریم فرصت هست که دلیل مکث دیده شود.
+        if let Some(Shaders { level, .. }) = wanted
+            && level >= Level::Strong
+            && !self.ai.timer.running()
+            && self.ai.prepared.borrow_mut().insert(level.key())
+        {
+            self.notify(&format!(
+                "بازسازی «{}» آماده می‌شود؛ بار اول چند ثانیه مکث دارد.",
+                level.title()
+            ));
+            self.try_again(NOTICE);
+        }
         if self.ai.shaders.get() != wanted && !self.ai.timer.running() {
             self.ai.shaders.set(wanted);
             let files = wanted.map_or_else(|| Ok(Vec::new()), Shaders::files);
@@ -226,14 +245,18 @@ impl PlayerWindow {
                 Err(e) => self.notify(&format!("بازسازی آماده نشد: {e}")),
             }
             // تغییرهای پشت سر هم، مثل کشیدن مرز، با فاصله اعمال شوند.
-            let id = self.id();
-            self.ai.timer.start(TimerMode::SingleShot, PAUSE, move || {
-                if let Some(this) = crate::app::window(id) {
-                    this.refresh_ai();
-                }
-            });
+            self.try_again(PAUSE);
         }
         self.show_ai();
+    }
+
+    fn try_again(&self, after: Duration) {
+        let id = self.id();
+        self.ai.timer.start(TimerMode::SingleShot, after, move || {
+            if let Some(this) = crate::app::window(id) {
+                this.refresh_ai();
+            }
+        });
     }
 
     pub fn show_ai(&self) {

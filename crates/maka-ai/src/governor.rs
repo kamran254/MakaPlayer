@@ -1,7 +1,8 @@
 //! نگه داشتن کار کارت گرافیک زیر زمان هر فریم.
 //!
-//! زمان واقعی کشیدن هر فریم سنجیده می‌شود. سطح خودکار از سبک شروع می‌کند و تا جایی که
-//! جا هست بالا می‌رود؛ هر سطحی که فیلم را کند کند، موقتاً با سطح سبک‌تر عوض می‌شود.
+//! زمان واقعی کشیدن هر فریم سنجیده می‌شود. سنجش از سطح سبک شروع می‌شود و تا
+//! جایی که کاربر خواسته و جا هست بالا می‌رود؛ آماده شدن سطح سنگین چند ثانیه طول می‌کشد
+//! و سطحی که معلوم است کارت از پسش برنمی‌آید امتحان نمی‌شود. هر سطحی که فیلم را کند کند، موقتاً با سطح سبک‌تر عوض می‌شود.
 
 use crate::Level;
 
@@ -70,7 +71,7 @@ impl Governor {
     pub fn is_lowered(&self) -> bool {
         match self.wish {
             Wish::Auto => self.level.is_none(),
-            Wish::Fixed(level) => self.level != Some(level),
+            Wish::Fixed(level) => self.level.is_none() || self.ceiling < level,
         }
     }
 
@@ -90,7 +91,7 @@ impl Governor {
     fn restart(&mut self, from: Option<Level>) {
         self.ceiling = Level::Most;
         self.go(Some(match self.wish {
-            Wish::Fixed(level) => level,
+            Wish::Fixed(level) => from.unwrap_or(Level::Light).min(level),
             Wish::Auto => from.unwrap_or(Level::Light),
         }));
     }
@@ -135,6 +136,23 @@ impl Governor {
             self.ceiling = lower.unwrap_or(level);
             self.go(lower);
             return true;
+        }
+        if let Wish::Fixed(wish) = self.wish {
+            // کارت کم‌کار کند می‌چرخد؛ پس پیش‌بینی کمی سخت‌گیرانه‌تر از واقعیت است.
+            let fits = |l: &&Level| part * l.cost() / level.cost() < 1.5;
+            let best = Level::ALL.iter().rev();
+            let best = best
+                .filter(|l| **l <= wish && **l <= self.ceiling)
+                .find(fits);
+            let best = best.copied().unwrap_or(level).max(level);
+            if best < wish {
+                self.ceiling = best;
+            }
+            if best > level {
+                self.go(Some(best));
+                return true;
+            }
+            return false;
         }
         if self.wish == Wish::Auto
             && let Some(next) = level.step(1)
@@ -186,25 +204,47 @@ mod tests {
     #[test]
     fn a_fixed_level_is_lowered_only_when_too_heavy() {
         let mut governor = Governor::new(Wish::Fixed(Level::Strong));
-        assert_eq!(play(&mut governor, 0.1), 0);
+        assert_eq!(governor.level(), Some(Level::Light));
+        assert_eq!(play(&mut governor, 0.1), 1);
+        assert_eq!(governor.level(), Some(Level::Strong));
         assert!(!governor.is_lowered());
         assert_eq!(play(&mut governor, 0.2), 1);
         assert_eq!(governor.level(), Some(Level::Balanced));
         assert!(governor.is_lowered());
         // پنجرهٔ کوچک‌تر یا فیلم دیگر، فرصت دوباره است.
         governor.conditions_changed();
-        assert_eq!(governor.level(), Some(Level::Strong));
         assert!(!governor.is_lowered());
+        play(&mut governor, 0.1);
+        assert_eq!(governor.level(), Some(Level::Strong));
+    }
+
+    #[test]
+    fn a_level_far_too_heavy_is_never_tried() {
+        // GTX 960M: سطح سبک ۷ میلی‌ثانیه و بیشترین ۱۶۶ میلی‌ثانیه
+        let mut governor = Governor::new(Wish::Fixed(Level::Most));
+        assert_eq!(play(&mut governor, 0.12), 1);
+        assert_eq!(governor.level(), Some(Level::Strong));
+        assert!(governor.is_lowered());
     }
 
     #[test]
     fn a_very_slow_card_gets_the_right_level_at_once() {
         let mut governor = Governor::new(Wish::Fixed(Level::Most));
+        play(&mut governor, 0.01);
+        assert_eq!(governor.level(), Some(Level::Most));
         let time = |l: Level| 0.04 * 0.5 * l.cost();
         let frames = (0..100).take_while(|_| !governor.measure(time(Level::Most), 0.04));
         assert_eq!(frames.count(), 1);
         assert_eq!(governor.level(), Some(Level::Light));
         assert_eq!(play(&mut governor, 0.5), 0);
+    }
+
+    #[test]
+    fn a_lighter_wish_applies_at_once() {
+        let mut governor = Governor::new(Wish::Fixed(Level::Strong));
+        play(&mut governor, 0.01);
+        governor.set_wish(Wish::Fixed(Level::Balanced));
+        assert_eq!(governor.level(), Some(Level::Balanced));
     }
 
     #[test]

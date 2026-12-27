@@ -53,7 +53,9 @@ fn main() -> Result<(), Box<dyn Error>> {
     slint::BackendSelector::new()
         .backend_name("winit".into())
         .renderer_name("femtovg".into())
-        .require_opengl()
+        // بدون نسخه، ویندوز زمینهٔ ۳٫۳ می‌دهد که سایه‌زن محاسباتی ندارد؛ کارت قدیمی‌تر
+        // با همان ۳٫۳ باز می‌شود و فقط بازسازی را ندارد.
+        .require_opengl_with_version(4, 3)
         .select()?;
 
     let settings = default_settings_path();
