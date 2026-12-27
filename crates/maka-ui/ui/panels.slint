@@ -288,7 +288,8 @@ export component SidePanel {
     property <length> side: 20px * Theme.k;
     property <bool> tuning: root.panel == Panel.sound || root.panel == Panel.picture || root.panel == Panel.enhance;
     property <bool> configuring: root.panel == Panel.settings || root.panel == Panel.keys;
-    property <bool> has-footer: root.tuning || root.panel == Panel.playlist || root.panel == Panel.tracks || root.panel == Panel.keys;
+    property <bool> choosing: root.panel == Panel.tracks || root.panel == Panel.audio;
+    property <bool> has-footer: root.tuning || root.choosing || root.panel == Panel.playlist || root.panel == Panel.keys;
 
     Rectangle { background: Theme.sheet; }
     TouchArea { }
@@ -332,10 +333,19 @@ export component SidePanel {
                     current: root.panel == Panel.settings;
                     clicked => { root.show(Panel.settings); }
                 }
-                if !root.tuning && !root.configuring: Text {
+                if root.choosing: Tab {
+                    text: "صدای فیلم";
+                    current: root.panel == Panel.audio;
+                    clicked => { root.show(Panel.audio); }
+                }
+                if root.choosing: Tab {
+                    text: "زیرنویس";
+                    current: root.panel == Panel.tracks;
+                    clicked => { root.show(Panel.tracks); }
+                }
+                if !root.tuning && !root.configuring && !root.choosing: Text {
                     horizontal-stretch: 1;
                     text: root.panel == Panel.find ? "پیدا کردن با جمله"
-                        : root.panel == Panel.tracks ? "زیرنویس و زبان"
                         : root.panel == Panel.playlist ? "فهرست پخش" : "باز کردن";
                     color: Theme.ink;
                     font-size: Theme.large;
@@ -623,9 +633,9 @@ export component SidePanel {
                     x: root.side - 8px * Theme.k;
                     width: root.width - 2 * self.x;
                     height: self.preferred-height;
+                    padding-top: 10px * Theme.k;
                     padding-bottom: 18px * Theme.k;
                     spacing: 2px * Theme.k;
-                    Heading { text: "زیرنویس"; }
                     Row {
                         text: "بدون زیرنویس";
                         selected: !Player.subtitle-shown;
@@ -647,9 +657,31 @@ export component SidePanel {
                         value: Fmt.number(Player.subtitle-size) + "٪";
                         step(by) => { Player.step-subtitle-size(by); }
                     }
-                    Heading { text: "زبان و دوبله"; }
+                    if Player.qualities.length > 1: Heading { text: "کیفیت پخش از وب"; }
+                    for entry in Player.qualities: Row {
+                        text: entry.label;
+                        selected: entry.selected;
+                        clicked => { Player.choose-quality(entry.id); }
+                    }
+                }
+            }
+
+            if root.panel == Panel.audio: Body {
+                width: 100%;
+                height: 100%;
+                inner: voices.preferred-height;
+                voices := VerticalLayout {
+                    y: 0;
+                    x: root.side - 8px * Theme.k;
+                    width: root.width - 2 * self.x;
+                    height: self.preferred-height;
+                    padding-top: 10px * Theme.k;
+                    padding-bottom: 18px * Theme.k;
+                    spacing: 2px * Theme.k;
+                    if Player.audios.length == 0: Note { text: "این فیلم صدا ندارد."; }
                     for entry in Player.audios: Row {
                         text: entry.label;
+                        note: entry.note;
                         selected: entry.selected;
                         clicked => { Player.choose-audio(entry.id); }
                     }
@@ -658,12 +690,6 @@ export component SidePanel {
                         value: Player.audio-delay;
                         enabled: Player.audios.length > 0;
                         step(by) => { Player.step-audio-delay(by); }
-                    }
-                    if Player.qualities.length > 1: Heading { text: "کیفیت پخش از وب"; }
-                    for entry in Player.qualities: Row {
-                        text: entry.label;
-                        selected: entry.selected;
-                        clicked => { Player.choose-quality(entry.id); }
                     }
                 }
             }
@@ -907,7 +933,7 @@ export component SidePanel {
                     icon: "open";
                     clicked => { Player.choose-file(); }
                 }
-                if root.panel == Panel.tracks: Button {
+                if root.panel == Panel.audio: Button {
                     horizontal-stretch: 1;
                     filled: true;
                     enabled: Player.has-file;

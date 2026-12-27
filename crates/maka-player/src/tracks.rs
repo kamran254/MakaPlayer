@@ -45,6 +45,8 @@ pub struct Track {
     pub language: Option<String>,
     /// مسیر فایل جدا، اگر ترک داخل خود ویدئو نباشد.
     pub external_file: Option<String>,
+    /// تعداد کانال‌های صدا
+    pub channels: Option<i64>,
     pub selected: bool,
 }
 
@@ -66,6 +68,7 @@ unsafe fn read_track(node: &MpvNode) -> Option<Track> {
         title: None,
         language: None,
         external_file: None,
+        channels: None,
         selected: false,
     };
     for (key, value) in unsafe { items(node) } {
@@ -82,6 +85,9 @@ unsafe fn read_track(node: &MpvNode) -> Option<Track> {
                 "title" => track.title = text(value),
                 "lang" => track.language = text(value),
                 "external-filename" => track.external_file = text(value),
+                "demux-channel-count" if value.format == sys::FORMAT_INT64 => {
+                    track.channels = Some(value.value.int64);
+                }
                 "selected" if value.format == sys::FORMAT_FLAG => {
                     track.selected = value.value.flag != 0;
                 }
@@ -204,6 +210,7 @@ mod tests {
                     title: Some("دوبله".into()),
                     language: Some("per".into()),
                     external_file: None,
+                    channels: None,
                     selected: true,
                 },
                 Track {
@@ -212,6 +219,7 @@ mod tests {
                     title: None,
                     language: None,
                     external_file: Some("D:\\a.srt".into()),
+                    channels: None,
                     selected: false,
                 },
             ]

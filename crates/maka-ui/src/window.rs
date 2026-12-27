@@ -29,7 +29,9 @@ use crate::ai::{Ai, Card};
 use crate::app::{self, change_settings, settings};
 use crate::film::{Film, MapView, SCENES};
 use crate::input::Input;
-use crate::labels::{clock, delay_label, persian, signed, speed_label, track_label};
+use crate::labels::{
+    channels_label, clock, delay_label, persian, short_label, signed, speed_label, track_label,
+};
 use crate::tuning::{Tuning, curve, mood_name};
 use crate::video::{Video, View};
 use crate::web::{self, Web, is_web, playback_error};
@@ -691,6 +693,7 @@ impl PlayerWindow {
             }
             Action::NextAi => self.next_ai(),
             Action::NextSubtitle if has_file => self.next_subtitle(),
+            Action::NextAudio if has_file => self.next_audio(),
             Action::PreviousVideo => self.go(|list| list.go_previous().is_some()),
             Action::NextVideo => self.go(|list| list.go_next().is_some()),
             Action::OpenFile => self.ask_for_files(),
@@ -709,7 +712,8 @@ impl PlayerWindow {
             | Action::WhatWasSaid
             | Action::PreviousLine
             | Action::NextLine
-            | Action::NextSubtitle => {}
+            | Action::NextSubtitle
+            | Action::NextAudio => {}
         }
     }
 
@@ -832,6 +836,25 @@ impl PlayerWindow {
         self.run(|p| p.select_track(TrackKind::Subtitle, track.map(|t| t.id)));
         let label = track.map(|t| track_label(t, next + 1));
         self.osd("subtitle", label.as_deref().unwrap_or("بدون زیرنویس"), None);
+    }
+
+    fn next_audio(&self) {
+        let tracks: Vec<_> = self
+            .tracks
+            .borrow()
+            .iter()
+            .filter(|t| t.kind == TrackKind::Audio)
+            .cloned()
+            .collect();
+        if tracks.len() < 2 {
+            self.osd("language", "این فیلم فقط یک صدا دارد", None);
+            return;
+        }
+        let now = tracks.iter().position(|t| t.selected);
+        let next = now.map_or(0, |i| (i + 1) % tracks.len());
+        self.run(|p| p.select_track(TrackKind::Audio, Some(tracks[next].id)));
+        let label = track_label(&tracks[next], next + 1);
+        self.osd("language", &format!("صدا: {label}"), None);
     }
 
     pub fn set_fullscreen(&self, on: bool) {
@@ -1514,6 +1537,9 @@ impl PlayerWindow {
         if poll.track_rejected {
             self.notify("این فایل اضافه نشد. زیرنویس یا صدای قابل استفاده‌ای در آن نیست.");
         }
+        if !poll.picture_errors.is_empty() {
+            self.picture_failed(&poll.picture_errors);
+        }
         if poll.ready {
             // یک رندر فرصت دارد شیدرها را آماده کند؛ بعد زمان پخش جلو می‌رود.
             self.ui.window().request_redraw();
@@ -1577,13 +1603,21 @@ impl PlayerWindow {
                 .map(|(i, track)| TrackEntry {
                     id: i32::try_from(track.id).unwrap_or_default(),
                     label: track_label(track, i + 1).into(),
+                    note: channels_label(track).into(),
                     selected: track.selected,
                 })
                 .collect();
             entries
         };
+        let current = |kind| {
+            let mut same = tracks.iter().filter(|t| t.kind == kind);
+            let at = same.clone().position(|t| t.selected)?;
+            Some(short_label(same.nth(at)?, at + 1))
+        };
         let subtitles = entries(TrackKind::Subtitle);
         let model = self.model();
+        model.set_subtitle_language(current(TrackKind::Subtitle).unwrap_or_default().into());
+        model.set_audio_language(current(TrackKind::Audio).unwrap_or_default().into());
         model.set_subtitle_shown(subtitles.iter().any(|t| t.selected));
         model.set_subtitles(ModelRc::new(VecModel::from(subtitles)));
         model.set_audios(ModelRc::new(VecModel::from(entries(TrackKind::Audio))));

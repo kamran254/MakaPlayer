@@ -130,11 +130,12 @@ impl Finish {
         // یک‌سوم محور شدت خود شبکه است؛ بالاتر از آن جزئیات ساخته‌شده پررنگ‌تر می‌شود.
         let strength = 3.0 * self.strength.clamp(0.0, 1.0);
         let split = self.split.clamp(0.0, 1.0);
+        // `same`: در اندازهٔ واقعی، نقطه‌های خود فیلم بدون نرم شدن دیده شود.
+        // این توضیح داخل متن سایه‌زن نیاید؛ درایورهای واقعی نویسهٔ غیر انگلیسی را نمی‌پذیرند.
         format!(
             "float maka_mix(vec2 at, float net) {{
     float soft = LUMA_tex(at).r;
     if (at.x < {split:.4}) {{
-        // در اندازهٔ واقعی، نقطه‌های خود فیلم بدون نرم شدن دیده شود.
         bool same = target_size.x < LUMA_size.x * 1.2;
         return same ? LUMA_tex((floor(at * LUMA_size) + 0.5) * LUMA_pt).r : soft;
     }}
@@ -161,6 +162,7 @@ mod tests {
             assert_eq!(finish.matches("//!DESC").count(), 1, "{level:?}");
             assert_eq!(finish.matches("//!BIND LUMA\n").count(), 1, "{level:?}");
             assert!(finish.contains("soft + 1.500 *"), "{level:?}");
+            assert!(finish.is_ascii() && level.network().is_ascii(), "{level:?}");
             assert!(finish.contains("at.x < 0.5000"), "{level:?}");
             assert!(finish.contains("maka_mix("), "{level:?}");
             assert_eq!(

@@ -1,9 +1,9 @@
 // داده‌ها و فرمان‌هایی که بین برنامه و رابط رد و بدل می‌شود.
 
-export enum Panel { none, sound, picture, enhance, find, tracks, playlist, open, settings, keys }
+export enum Panel { none, sound, picture, enhance, find, tracks, audio, playlist, open, settings, keys }
 
 export struct PlaylistEntry { name: string, current: bool }
-export struct TrackEntry { id: int, label: string, selected: bool }
+export struct TrackEntry { id: int, label: string, note: string, selected: bool }
 // یک جملهٔ پیدا شده و صحنهٔ آن
 export struct Hit { text: string, time: float, picture: image }
 export struct FilmEntry { name: string, picture: image, progress: float, left: string, web: bool }
@@ -54,6 +54,9 @@ export global Player {
     in property <[TrackEntry]> audios;
     in property <[TrackEntry]> qualities;
     in property <bool> subtitle-shown;
+    // زبان ترک انتخاب‌شده، برای نوار پایین
+    in property <string> subtitle-language;
+    in property <string> audio-language;
     in property <string> subtitle-delay;
     in property <string> audio-delay;
     in property <int> subtitle-size;

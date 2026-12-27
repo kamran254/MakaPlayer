@@ -53,13 +53,14 @@ actions! {
     Faster, "faster", "تندتر", ["BracketRight"];
     NextMood, "next-mood", "حالت بعدی صدا", ["KeyN"];
     NextSubtitle, "next-subtitle", "زیرنویس بعدی", ["KeyV"];
+    NextAudio, "next-audio", "زبان بعدی صدا", ["KeyB"];
     PreviousVideo, "previous-video", "ویدئوی قبلی", ["PageUp"];
     NextVideo, "next-video", "ویدئوی بعدی", ["PageDown"];
     Sound, "sound", "منوی صدا", ["KeyS"];
     Picture, "picture", "منوی نور و رنگ", ["KeyP"];
     Enhance, "enhance", "بهبود تصویر", ["KeyI"];
     NextAi, "next-ai", "سطح بازسازی با هوش مصنوعی", ["KeyA"];
-    Tracks, "tracks", "زیرنویس و زبان", ["KeyT"];
+    Tracks, "tracks", "منوی زیرنویس و زبان", ["KeyT"];
     Find, "find", "پیدا کردن با جمله", ["KeyF", "Slash"];
     Playlist, "playlist", "فهرست پخش", ["KeyL"];
     OpenFile, "open-file", "باز کردن فایل", ["Ctrl+KeyO"];

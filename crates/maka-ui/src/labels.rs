@@ -24,6 +24,28 @@ pub fn track_label(track: &Track, number: usize) -> String {
     }
 }
 
+/// نام کوتاه ترک برای نوار پایین؛ عنوان‌های بلند در پنل دیده می‌شوند.
+pub fn short_label(track: &Track, number: usize) -> String {
+    match track.language.as_deref() {
+        Some(code) if code != "und" => language_name(code),
+        _ => match track.kind {
+            TrackKind::Audio => persian(&format!("شمارهٔ {number}")),
+            TrackKind::Subtitle => "روشن".to_owned(),
+        },
+    }
+}
+
+/// چیدمان بلندگوها؛ دو صدای هم‌زبان را از هم جدا می‌کند.
+pub fn channels_label(track: &Track) -> String {
+    match track.channels {
+        Some(1) => "مونو".to_owned(),
+        Some(2) => "استریو".to_owned(),
+        Some(6) => "۵٫۱".to_owned(),
+        Some(8) => "۷٫۱".to_owned(),
+        _ => String::new(),
+    }
+}
+
 fn file_name(path: &str) -> String {
     // مسیر ویندوز روی سیستم‌های دیگر هم درست جدا شود.
     let name = path.rsplit(['/', '\\']).next().unwrap_or(path);
@@ -135,8 +157,22 @@ mod tests {
             title: title.map(Into::into),
             language: language.map(Into::into),
             external_file: file.map(Into::into),
+            channels: None,
             selected: false,
         }
+    }
+
+    #[test]
+    fn the_short_label_is_only_the_language() {
+        assert_eq!(
+            short_label(&track(Some("fa"), Some("کامل"), None), 1),
+            "فارسی"
+        );
+        let mut audio = track(Some("und"), Some("x"), None);
+        audio.kind = TrackKind::Audio;
+        audio.channels = Some(6);
+        assert_eq!(short_label(&audio, 2), "شمارهٔ ۲");
+        assert_eq!(channels_label(&audio), "۵٫۱");
     }
 
     #[test]

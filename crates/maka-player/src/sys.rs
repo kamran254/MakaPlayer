@@ -52,6 +52,7 @@ pub struct MpvNodeList {
 }
 
 pub const EVENT_NONE: c_int = 0;
+pub const EVENT_LOG_MESSAGE: c_int = 2;
 pub const EVENT_COMMAND_REPLY: c_int = 5;
 pub const EVENT_START_FILE: c_int = 6;
 pub const EVENT_END_FILE: c_int = 7;
@@ -74,6 +75,15 @@ pub struct MpvEventProperty {
     pub name: *const c_char,
     pub format: c_int,
     pub data: *mut c_void,
+}
+
+#[repr(C)]
+pub struct MpvEventLogMessage {
+    pub prefix: *const c_char,
+    pub level: *const c_char,
+    /// یک خط، همراه با `\n`
+    pub text: *const c_char,
+    pub log_level: c_int,
 }
 
 /// فقط دو فیلد اول ساختار اصلی؛ فقط از راه اشاره‌گر خوانده می‌شود.
@@ -154,6 +164,8 @@ api! {
         fn(*mut MpvHandle, u64, *const c_char, c_int, *mut c_void) -> c_int;
     observe_property = b"mpv_observe_property\0":
         fn(*mut MpvHandle, u64, *const c_char, c_int) -> c_int;
+    request_log_messages = b"mpv_request_log_messages\0":
+        fn(*mut MpvHandle, *const c_char) -> c_int;
     wait_event = b"mpv_wait_event\0": fn(*mut MpvHandle, f64) -> *mut MpvEvent;
     set_wakeup_callback = b"mpv_set_wakeup_callback\0":
         fn(*mut MpvHandle, Option<Callback>, *mut c_void);

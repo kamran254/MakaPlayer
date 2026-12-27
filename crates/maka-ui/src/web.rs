@@ -146,6 +146,7 @@ impl PlayerWindow {
             .iter()
             .enumerate()
             .map(|(i, quality)| TrackEntry {
+                note: "".into(),
                 id: i as i32,
                 label: quality_label(quality).into(),
                 selected: i == self.web.quality.get(),

@@ -283,13 +283,20 @@ impl Model {
     }
 }
 
+/// بخشی از mpv که تصویر را می‌کشد؛ مثل `vo/libmpv/opengl` یا `libmpv_render`.
+fn is_picture_part(prefix: &str) -> bool {
+    prefix.starts_with("vo") || prefix.starts_with("libmpv_render")
+}
+
 /// آنچه لایهٔ رابط باید پس از [`Player::poll`] انجام دهد.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+#[derive(Debug, Clone, PartialEq, Eq, Default)]
 pub struct Poll {
     /// فایل آمادهٔ نمایش است؛ پس از کشیدن اولین فریم [`Player::begin`] صدا زده شود.
     pub ready: bool,
     /// فایلی که با [`Player::add_track`] داده شد زیرنویس یا صدای قابل استفاده‌ای نداشت.
     pub track_rejected: bool,
+    /// خطاهای کشیدن تصویر؛ تا وقتی سایه‌زن خراب کنار نرود، mpv به‌جای فیلم صفحهٔ آبی می‌کشد.
+    pub picture_errors: Vec<String>,
 }
 
 /// نام زنجیرهٔ صدا در mpv.
@@ -332,6 +339,7 @@ impl Player {
         }
         unsafe {
             handle.check((handle.api.initialize)(raw))?;
+            handle.check((handle.api.request_log_messages)(raw, c"error".as_ptr()))?;
             for (name, format) in OBSERVED {
                 handle.check((handle.api.observe_property)(
                     raw,
@@ -656,6 +664,17 @@ impl Player {
                     eprintln!("mpv: {}", self.handle.error_text(event.error));
                     poll.track_rejected |= event.reply_userdata == ADD_TRACK;
                 }
+                sys::EVENT_LOG_MESSAGE => {
+                    let message = unsafe { &*event.data.cast::<sys::MpvEventLogMessage>() };
+                    let text = |t| unsafe { CStr::from_ptr(t) }.to_string_lossy();
+                    let line = text(message.text).trim_end().to_owned();
+                    let prefix = text(message.prefix);
+                    if is_picture_part(&prefix) {
+                        poll.picture_errors.push(line);
+                    } else {
+                        eprintln!("mpv: {prefix}: {line}");
+                    }
+                }
                 sys::EVENT_PROPERTY_CHANGE => {
                     let property = unsafe { &*event.data.cast::<sys::MpvEventProperty>() };
                     let name = unsafe { CStr::from_ptr(property.name) }.to_string_lossy();
@@ -911,6 +930,7 @@ mod tests {
             title: None,
             language: None,
             external_file: None,
+            channels: None,
             selected: true,
         });
         m.opening();

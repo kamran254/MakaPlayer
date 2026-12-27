@@ -49,7 +49,8 @@ Every shortcut can be changed in the shortcuts menu (K), to a key, a mouse butto
 | N | حالت بعدی صدا / Next sound mood |
 | S، P، I | صدا، نور و رنگ، بهبود تصویر / Sound, picture, enhancement |
 | A | سطح بازسازی با هوش مصنوعی / AI enhancement level |
-| T، L، G، K | زیرنویس، فهرست، تنظیمات، میان‌برها / Tracks, playlist, settings, shortcuts |
+| V، B | زیرنویس بعدی، زبان بعدی صدا / Next subtitle, next audio language |
+| T، L، G، K | زیرنویس و زبان، فهرست، تنظیمات، میان‌برها / Tracks, playlist, settings, shortcuts |
 | O، Ctrl+O | پخش از وب، باز کردن فایل / Play from the web, open a file |
 | Esc | یک قدم به عقب / One step back |
 

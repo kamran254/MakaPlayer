@@ -2,6 +2,7 @@
 
 use std::cell::{Cell, RefCell};
 use std::collections::HashSet;
+use std::io::Write;
 use std::path::PathBuf;
 use std::rc::Rc;
 use std::time::Duration;
@@ -117,6 +118,22 @@ fn file(name: &str, text: impl FnOnce() -> String) -> io::Result<PathBuf> {
     fs::write(&path, text())?;
     WRITTEN.with_borrow_mut(|w| w.insert(name.to_owned()));
     Ok(path)
+}
+
+/// گزارش خطاهای تصویر، کنار تنظیمات؛ فقط روی همین کامپیوتر می‌ماند.
+fn write_log(text: &str) {
+    let path = default_settings_path().with_file_name("picture.log");
+    // خطای تکراری نباید فایل را بی‌اندازه بزرگ کند.
+    let is_big = fs::metadata(&path).is_ok_and(|m| m.len() > 200_000);
+    let file = fs::OpenOptions::new()
+        .create(true)
+        .append(!is_big)
+        .write(true)
+        .truncate(is_big)
+        .open(path);
+    if let Err(e) = file.and_then(|mut f| f.write_all(text.as_bytes())) {
+        eprintln!("گزارش نوشته نشد: {e}");
+    }
 }
 
 impl Shaders {
@@ -275,6 +292,24 @@ impl PlayerWindow {
                 .unwrap_or_default()
                 .into(),
         });
+    }
+
+    /// کارت گرافیک نتوانست تصویر را بکشد؛ بازسازی کنار می‌رود تا خود فیلم دیده شود.
+    pub fn picture_failed(&self, errors: &[String]) {
+        let shaders = self.ai.shaders.get();
+        let card = self.ai.card.borrow();
+        let card = card.as_ref().map_or("?", |c| c.name.as_str());
+        write_log(&format!(
+            "{} | {card} | {shaders:?}\n{}\n",
+            env!("CARGO_PKG_VERSION"),
+            errors.join("\n")
+        ));
+        if shaders.is_some() && settings().ai {
+            change_settings(|s| s.ai = false);
+            self.notify(
+                "کارت گرافیک نتوانست بازسازی را اجرا کند. بازسازی خاموش شد و فیلم عادی پخش می‌شود.",
+            );
+        }
     }
 
     pub fn choose_ai(&self, choice: i32) {
