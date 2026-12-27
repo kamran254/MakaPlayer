@@ -633,7 +633,7 @@ mod tests {
     #[test]
     fn only_quiet_sound_is_raised_for_the_listener() {
         let tone = |height: f32| -> Vec<i16> {
-            (0..RATE as usize)
+            (0..RATE)
                 .map(|i| (height * (i as f32 * 0.3).sin()) as i16)
                 .collect()
         };

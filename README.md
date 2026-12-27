@@ -53,6 +53,8 @@ Every shortcut can be changed in the shortcuts menu (K), to a key, a mouse butto
 | Y | هماهنگ کردن زیرنویس با صدا، یا برگرداندن آن / Sync the subtitle to the audio, or undo it |
 | T، L، G، K | زیرنویس و زبان، فهرست، تنظیمات، میان‌برها / Tracks, playlist, settings, shortcuts |
 | E | همین جمله به زبان دیگر / Replay the line in the other language |
+| J | رد کردن تیتراژ، و دوباره همان کلید برای برگشت / Skip the titles, press again to go back |
+| C | گفت‌وگوی همیشه واضح / Always-clear dialogue |
 | H | کنترل با گوشی / Phone remote |
 | O، Ctrl+O | پخش از وب، باز کردن فایل / Play from the web, open a file |
 | Esc | یک قدم به عقب / One step back |
@@ -62,6 +64,14 @@ Every shortcut can be changed in the shortcuts menu (K), to a key, a mouse butto
 برنامه گفتار فیلم را پیدا می‌کند و اگر زیرنویس جلو، عقب، یا برای نسخه‌ای با نرخ فریم دیگر باشد، خودش آن را میزان می‌کند. فقط وقتی نتیجه مطمئن است چیزی عوض می‌شود، پیام کوتاهی آن را خبر می‌دهد، و Y آن را برمی‌گرداند. برای فیلم‌های روی کامپیوتر و زیرنویس متنی با دست‌کم ۲۴ جمله کار می‌کند و در تنظیمات خاموش می‌شود. همه چیز روی همین کامپیوتر انجام می‌شود.
 
 The player listens for speech in the film. If a text subtitle is early, late, or made for a version with another frame rate, it is corrected, but only when the result is certain. A short notice says so and Y undoes it. It works for local files and subtitles of at least 24 lines, runs entirely on this computer, and can be turned off in the settings.
+
+### رد کردن تیتراژ و گفت‌وگوی واضح / Title skipping and clear dialogue
+
+وقتی قسمت‌های یک سریال در یک پوشه باشند، برنامه صدای آن‌ها را با هم مقایسه می‌کند و آهنگ تکراری اول و آخر را پیدا می‌کند. دکمهٔ «رد کردن تیتراژ» همان‌جا روی فیلم و روی گوشی دیده می‌شود، و در تنظیمات می‌شود کاری کرد که خودش رد شود. برای قسمت‌های ۵ تا ۱۰۰ دقیقه‌ای کار می‌کند.
+
+«گفت‌وگوی همیشه واضح» حرف‌های آرام را بلندتر می‌کند و انفجار و موسیقی بلند را پیش از رسیدن پایین می‌آورد. چون فیلم از قبل شنیده شده، صدا یک‌دفعه بالا و پایین نمی‌پرد. برای فیلم‌های روی کامپیوتر کار می‌کند، و صدای گوشی هم همان است.
+
+When the episodes of a series sit in one folder, the player compares their sound, finds the shared opening and closing music, and offers to skip it, on screen and on the phone, or by itself if you turn that on. Always-clear dialogue raises quiet speech and lowers explosions and loud music before they arrive, on the computer and on the phone. Both work for local files, on this computer.
 
 ### کنترل با گوشی / Phone remote
 

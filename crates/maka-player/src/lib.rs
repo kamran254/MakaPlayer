@@ -10,12 +10,13 @@ mod earphones;
 mod sys;
 mod tracks;
 
-use std::cell::RefCell;
+use std::cell::{Cell, RefCell};
 use std::ffi::{CStr, CString, c_char, c_int, c_void};
 use std::fmt;
 use std::path::{Path, PathBuf};
 use std::ptr;
 use std::sync::{Arc, Weak};
+use std::time::{Duration, Instant};
 
 pub use analysis::{Analysis, Finding, Thumbnail, hear};
 pub use earphones::{Earphones, SOUND_RATE, Voice};
@@ -312,6 +313,38 @@ pub struct Poll {
     pub picture_errors: Vec<String>,
 }
 
+/// مقصد آخرین پرش، تا وقتی معلوم شود فیلم واقعاً همان‌جا رسیده است.
+///
+/// اگر ترکی درست پیش از پرش عوض شود، mpv گاهی به‌جای مقصد به فریم کلیدی بعدی می‌رود
+/// و چند ثانیه از فیلم جا می‌افتد. در آن صورت پرش یک بار دیگر انجام می‌شود.
+#[derive(Debug, Clone, Copy)]
+struct Aim {
+    target: f64,
+    /// وقتی mpv گفت پرش تمام شده است
+    arrived: Option<Instant>,
+    tries: u8,
+}
+
+impl Aim {
+    const WATCH: Duration = Duration::from_millis(1500);
+    const TRIES: u8 = 3;
+    /// پیشرفت عادی پخش از این بیشتر جلو نمی‌افتد.
+    const SLACK: f64 = 0.4;
+
+    fn new(target: f64, tries: u8) -> Self {
+        Self {
+            target,
+            arrived: None,
+            tries,
+        }
+    }
+
+    /// `after` ثانیه پس از رسیدن، فیلم خیلی جلوتر از جایی است که باید باشد.
+    fn missed(&self, position: f64, speed: f64, after: f64) -> bool {
+        self.tries < Self::TRIES && position > self.target + after * speed + Self::SLACK
+    }
+}
+
 /// نام زنجیرهٔ صدا در mpv.
 const SOUND: &str = "maka";
 
@@ -322,6 +355,7 @@ const ADD_TRACK: u64 = 1;
 pub struct Player {
     handle: Arc<Handle>,
     model: RefCell<Model>,
+    aim: Cell<Option<Aim>>,
 }
 
 impl Player {
@@ -366,6 +400,7 @@ impl Player {
         Ok(Self {
             handle,
             model: RefCell::default(),
+            aim: Cell::default(),
         })
     }
 
@@ -378,6 +413,7 @@ impl Player {
 
     /// مثل [`Player::open`]، برای نشانی وب یا ادامه از ثانیهٔ `start`.
     pub fn open_address(&self, address: &str, start: f64) -> Result<(), PlayerError> {
+        self.aim.set(None);
         self.model.borrow_mut().opening();
         // با مکث باز می‌شود تا آماده شدن پردازندهٔ گرافیک فریم‌های اول را نیندازد.
         self.set_flag("pause", true)?;
@@ -397,6 +433,7 @@ impl Player {
 
     /// بستن فیلم باز، تا وقتی نشانی فیلم بعدی آماده شود.
     pub fn stop(&self) -> Result<(), PlayerError> {
+        self.aim.set(None);
         self.model.borrow_mut().opening();
         self.command(&["stop"])
     }
@@ -465,13 +502,16 @@ impl Player {
         if !self.model.borrow().loaded {
             return Ok(());
         }
-        self.command(&["seek", &seconds.max(0.0).to_string(), "absolute"])
+        let target = seconds.max(0.0);
+        self.aim.set(Some(Aim::new(target, 0)));
+        self.command(&["seek", &target.to_string(), "absolute"])
     }
 
     pub fn seek_by(&self, seconds: f64) -> Result<(), PlayerError> {
         if !self.model.borrow().loaded {
             return Ok(());
         }
+        self.aim.set(None);
         self.command(&["seek", &seconds.to_string(), "relative+exact"])
     }
 
@@ -480,7 +520,25 @@ impl Player {
         if !self.model.borrow().loaded {
             return Ok(());
         }
-        self.command(&["seek", &seconds.max(0.0).to_string(), "absolute+exact"])
+        let target = seconds.max(0.0);
+        self.aim.set(Some(Aim::new(target, 0)));
+        self.command(&["seek", &target.to_string(), "absolute+exact"])
+    }
+
+    /// با هر جای تازهٔ فیلم صدا زده می‌شود.
+    fn check_aim(&self, position: f64, speed: f64) {
+        let Some(aim) = self.aim.get() else { return };
+        let Some(after) = aim.arrived.map(|t| t.elapsed()) else {
+            return;
+        };
+        if aim.missed(position, speed, after.as_secs_f64()) {
+            self.aim.set(Some(Aim::new(aim.target, aim.tries + 1)));
+            if let Err(e) = self.command(&["seek", &aim.target.to_string(), "absolute+exact"]) {
+                eprintln!("mpv: {e}");
+            }
+        } else if after > Aim::WATCH {
+            self.aim.set(None);
+        }
     }
 
     pub fn play(&self) -> Result<(), PlayerError> {
@@ -688,7 +746,13 @@ impl Player {
                 sys::EVENT_NONE => return poll,
                 sys::EVENT_START_FILE => model.error = None,
                 sys::EVENT_FILE_LOADED => model.loaded = true,
-                sys::EVENT_PLAYBACK_RESTART => poll.ready |= model.starting,
+                sys::EVENT_PLAYBACK_RESTART => {
+                    poll.ready |= model.starting;
+                    if let Some(mut aim) = self.aim.get() {
+                        aim.arrived = Some(Instant::now());
+                        self.aim.set(Some(aim));
+                    }
+                }
                 sys::EVENT_END_FILE => {
                     let end = unsafe { &*event.data.cast::<sys::MpvEventEndFile>() };
                     if end.reason == sys::END_FILE_ERROR {
@@ -725,6 +789,9 @@ impl Player {
                         sys::FORMAT_DOUBLE => {
                             let value = unsafe { *property.data.cast::<f64>() };
                             model.number(&name, Some(value));
+                            if name == "time-pos" {
+                                self.check_aim(value, model.speed);
+                            }
                         }
                         sys::FORMAT_NODE => {
                             let node = unsafe { &*property.data.cast::<sys::MpvNode>() };
@@ -931,6 +998,17 @@ mod tests {
         m.loaded = true;
         m.starting = false;
         m
+    }
+
+    #[test]
+    fn a_jump_that_lands_past_its_target_is_noticed() {
+        let aim = Aim::new(96.2, 0);
+        assert!(aim.missed(104.2, 1.0, 0.3));
+        // پخش عادی پس از رسیدن
+        assert!(!aim.missed(96.3, 1.0, 0.1));
+        assert!(!aim.missed(98.2, 2.0, 1.0));
+        // بعد از چند بار، هر جا که رسید همان است.
+        assert!(!Aim::new(96.2, Aim::TRIES).missed(104.2, 1.0, 0.3));
     }
 
     #[test]
