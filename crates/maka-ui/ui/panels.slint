@@ -696,6 +696,17 @@ export component SidePanel {
                         selected: entry.selected;
                         clicked => { Player.choose-audio(entry.id); }
                     }
+                    if Player.audios.length > 1: Rectangle {
+                        height: 64px * Theme.k;
+                        Button {
+                            x: 8px * Theme.k;
+                            y: 8px * Theme.k;
+                            width: parent.width - 16px * Theme.k;
+                            text: "همین جمله به زبان دیگر";
+                            filled: true;
+                            clicked => { Player.run("other-language"); }
+                        }
+                    }
                     Stepper {
                         text: "زمان";
                         value: Player.audio-delay;

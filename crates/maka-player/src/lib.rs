@@ -6,6 +6,7 @@
 //! همهٔ فرمان‌ها ناهمگام‌اند تا نخ رابط کاربری هیچ‌وقت منتظر mpv نماند.
 
 mod analysis;
+mod earphones;
 mod sys;
 mod tracks;
 
@@ -14,9 +15,10 @@ use std::ffi::{CStr, CString, c_char, c_int, c_void};
 use std::fmt;
 use std::path::{Path, PathBuf};
 use std::ptr;
-use std::sync::Arc;
+use std::sync::{Arc, Weak};
 
 pub use analysis::{Analysis, Finding, Thumbnail};
+pub use earphones::{Earphones, SOUND_RATE, Voice};
 use maka_core::PlaybackState;
 use sys::Api;
 pub use tracks::{Track, TrackKind};
@@ -589,6 +591,11 @@ impl Player {
         self.set_number("audio-delay", seconds)
     }
 
+    /// ساعت صدای همین فیلم، برای نخ‌های دیگر.
+    pub fn clock(&self) -> SoundClock {
+        SoundClock(Arc::downgrade(&self.handle))
+    }
+
     pub fn tracks(&self) -> Vec<Track> {
         self.model.borrow().tracks.clone()
     }
@@ -630,6 +637,11 @@ impl Player {
             self.prefer(kind, &language)?;
         }
         self.set_text(kind.selection_property(), &id.to_string())
+    }
+
+    /// صدای دیگری برای چند لحظه، بی‌آنکه زبانش برای فیلم‌های بعدی به یاد بماند.
+    pub fn peek_audio(&self, id: i64) -> Result<(), PlayerError> {
+        self.set_text("aid", &id.to_string())
     }
 
     /// افزودن فایل زیرنویس یا دوبله به ویدئوی باز و انتخاب آن.
@@ -781,6 +793,31 @@ fn c_string(text: &str) -> Result<CString, PlayerError> {
 }
 
 type Loader<'a> = &'a dyn Fn(&CStr) -> *const c_void;
+
+/// می‌گوید همین لحظه کجای فیلم شنیده می‌شود؛ از هر نخی قابل پرسیدن است.
+#[derive(Clone)]
+pub struct SoundClock(Weak<Handle>);
+
+impl SoundClock {
+    /// ثانیهٔ فیلم و سرعت گذشتن آن؛ سرعت صفر یعنی فیلم ایستاده است.
+    ///
+    /// صدای قطع‌شده هم جلو می‌رود. وسط جابه‌جایی یا بعد از بسته شدن فیلم `None` است.
+    pub fn now(&self) -> Option<(f64, f64)> {
+        let handle = self.0.upgrade()?;
+        let mut idle: c_int = 0;
+        let mut speed = 0.0f64;
+        let mut at = 0.0f64;
+        let read = |name: &CStr, format, value: *mut c_void| {
+            let code =
+                unsafe { (handle.api.get_property)(handle.raw, name.as_ptr(), format, value) };
+            code >= 0
+        };
+        let known = read(c"core-idle", sys::FORMAT_FLAG, (&raw mut idle).cast())
+            && read(c"speed", sys::FORMAT_DOUBLE, (&raw mut speed).cast())
+            && read(c"audio-pts", sys::FORMAT_DOUBLE, (&raw mut at).cast());
+        (known && at.is_finite()).then_some((at, if idle == 0 { speed } else { 0.0 }))
+    }
+}
 
 unsafe extern "C" fn load_gl(ctx: *mut c_void, name: *const c_char) -> *mut c_void {
     // ctx فقط در طول render_context_create استفاده می‌شود و تا آن زمان زنده است.

@@ -112,7 +112,7 @@ impl Drop for Analysis {
 }
 
 /// نمونهٔ کوچک و هم‌زمان mpv که فقط در نخ خودش استفاده می‌شود.
-struct Reader {
+pub(crate) struct Reader {
     api: Api,
     raw: *mut sys::MpvHandle,
 }
@@ -123,7 +123,7 @@ impl Drop for Reader {
     }
 }
 
-enum Heard {
+pub(crate) enum Heard {
     Nothing,
     Loaded,
     Shown,
@@ -132,7 +132,7 @@ enum Heard {
 }
 
 impl Reader {
-    fn new(options: &[(&str, &str)]) -> Result<Self, String> {
+    pub(crate) fn new(options: &[(&str, &str)]) -> Result<Self, String> {
         let api = Api::load()?;
         let raw = unsafe { (api.create)() };
         if raw.is_null() {
@@ -171,7 +171,7 @@ impl Reader {
         Err(message.to_string_lossy().into_owned())
     }
 
-    fn command(&self, args: &[&str]) -> Result<(), String> {
+    pub(crate) fn command(&self, args: &[&str]) -> Result<(), String> {
         let args = args
             .iter()
             .map(|a| text(a))
@@ -181,7 +181,7 @@ impl Reader {
         self.check(unsafe { (self.api.command_async)(self.raw, 0, pointers.as_ptr()) })
     }
 
-    fn open(&self, file: &Path) -> Result<(), String> {
+    pub(crate) fn open(&self, file: &Path) -> Result<(), String> {
         let file = file.to_str().ok_or("path is not UTF-8")?;
         self.command(&["loadfile", file, "replace"])
     }
@@ -193,7 +193,7 @@ impl Reader {
     }
 
     /// انتظار کوتاه برای رویداد بعدی.
-    fn listen(&self, seconds: f64, duration: &mut f64) -> Heard {
+    pub(crate) fn listen(&self, seconds: f64, duration: &mut f64) -> Heard {
         let event = unsafe { &*(self.api.wait_event)(self.raw, seconds) };
         match event.event_id {
             sys::EVENT_FILE_LOADED => Heard::Loaded,
@@ -379,10 +379,10 @@ fn read_frames(
 }
 
 /// فایل موقتی که در هر حالتی پاک می‌شود.
-struct Scratch(PathBuf);
+pub(crate) struct Scratch(pub(crate) PathBuf);
 
 impl Scratch {
-    fn new() -> Self {
+    pub(crate) fn new() -> Self {
         static NEXT: AtomicU64 = AtomicU64::new(0);
         let name = format!(
             "maka-{}-{}.pcm",

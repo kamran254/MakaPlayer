@@ -45,6 +45,7 @@ actions! {
     Quieter, "quieter", "صدا آرام‌تر", ["WheelDown", "ArrowDown"];
     Mute, "mute", "قطع و وصل صدا", ["KeyM"];
     WhatWasSaid, "what-was-said", "چی گفت؟", ["MouseMiddle", "KeyR"];
+    OtherLanguage, "other-language", "همین جمله به زبان دیگر", ["KeyE"];
     PreviousLine, "previous-line", "جملهٔ قبل", ["MouseBack", "Comma"];
     NextLine, "next-line", "جملهٔ بعد", ["MouseForward", "Period"];
     Fullscreen, "fullscreen", "تمام‌صفحه", ["DoubleClick", "Enter"];

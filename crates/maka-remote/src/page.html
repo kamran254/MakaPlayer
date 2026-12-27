@@ -34,8 +34,9 @@ canvas{width:100%;height:84px;display:block}
 .row button{width:60px;height:60px;display:grid;place-items:center;border-radius:50%}
 .row #play{width:84px;height:84px;background:var(--ink);color:#000}
 .row #play svg{width:38px;height:38px}
-#say{height:58px;background:var(--fill);display:flex;gap:10px;align-items:center;justify-content:center;font-size:18px}
-#say.on{background:var(--ink);color:#000}
+.big button{height:58px;display:flex;gap:10px;align-items:center;justify-content:center;font-size:17px}
+.big .on{background:var(--ink);color:#000}
+.big svg{flex:none}
 .vol{display:flex;direction:ltr;gap:10px;align-items:center}
 .vol button{width:48px;height:48px;display:grid;place-items:center;flex:none}
 input[type=range]{flex:1;min-width:0;height:44px;appearance:none;-webkit-appearance:none;background:none;touch-action:none}
@@ -57,6 +58,10 @@ input[type=range]::-moz-range-thumb{width:26px;height:26px;border:0;border-radiu
 #list button span{flex:1;unicode-bidi:plaintext}
 #list button i{font-style:normal;color:var(--muted);font-size:14px}
 #list button.on{background:var(--hover)}
+#list .nudge{display:flex;direction:ltr;gap:8px;align-items:center;padding:6px 12px}
+#list .nudge button{width:64px;justify-content:center;background:var(--fill)}
+#list .nudge span{flex:1;text-align:center;direction:rtl}
+#list h2{font-size:14px;font-weight:500;color:var(--muted);padding:12px 12px 4px}
 #list p{padding:16px 12px;color:var(--muted)}
 #word{width:100%;height:52px;padding:0 16px;background:var(--fill);margin-bottom:8px;user-select:text;-webkit-user-select:text}
 #word::placeholder{color:var(--muted)}
@@ -66,7 +71,7 @@ input[type=range]::-moz-range-thumb{width:26px;height:26px;border:0;border-radiu
 @media (orientation:landscape) and (max-height:480px){
  main{max-width:none;display:grid;grid-template-columns:1fr 1fr;column-gap:32px;align-content:center;gap:6px 32px}
  header{position:absolute;top:8px;left:12px}h1{display:none}#mapbox{grid-column:1/-1}canvas{height:52px}
- #line{grid-column:1/-1;font-size:18px;min-height:1.7em;padding:0 60px}#say,.two button{height:46px}
+ #line{grid-column:1/-1;font-size:18px;min-height:1.7em;padding:0 60px}.two button{height:46px}
  .row #play{width:60px;height:60px}}
 </style>
 </head>
@@ -88,9 +93,12 @@ input[type=range]::-moz-range-thumb{width:26px;height:26px;border:0;border-radiu
   <button data-run="forward" aria-label="پنج ثانیه جلو"><svg viewBox="0 0 256 256" style="transform:scaleX(-1)"><path d="M224 71.8v112.4a15.8 15.8 0 0 1-24.4 13.5L128 151.500v32.700a15.800 15.800 0 0 1-24.400 13.500L15.300 141.200a15.700 15.700 0 0 1 0-26.400l88.300-56.500A15.800 15.800 0 0 1 128 71.800v32.700l71.600-46.200A15.800 15.800 0 0 1 224 71.800Z"/></svg></button>
   <button data-run="next-line" aria-label="جملهٔ بعد"><svg viewBox="0 0 256 256" style="transform:scaleX(-1)"><path d="M205.700 194.300a8 8 0 0 1-11.400 11.400l-72-72a8 8 0 0 1 0-11.400l72-72a8 8 0 0 1 11.400 11.400L139.300 128ZM59.300 128l66.400-66.300a8 8 0 0 0-11.400-11.400l-72 72a8 8 0 0 0 0 11.400l72 72a8 8 0 0 0 11.400-11.400Z"/></svg></button>
  </div>
+ <div class="two big">
  <button id="say" data-run="what-was-said"><svg viewBox="0 0 256 256"><path d="M224 128a96 96 0 0 1-94.700 96H128a95.400 95.400 0 0 1-65.900-26.200 8 8 0 0 1 11-11.600 80 80 0 1 0-1.700-114.800L44.600 96H72a8 8 0 0 1 0 16H24a8 8 0 0 1-8-8V56a8 8 0 0 1 16 0v29.800L60.200 60A96 96 0 0 1 224 128Z"/></svg><span>چی گفت؟</span></button>
+ <button id="ear" aria-pressed="false"><svg viewBox="0 0 256 256"><path d="M201.900 62.900A103.400 103.400 0 0 0 128.800 32H128a104 104 0 0 0-104 104v48a24 24 0 0 0 24 24h16a24 24 0 0 0 24-24v-40a24 24 0 0 0-24-24H40.400A88 88 0 0 1 128 48h.700a87.700 87.700 0 0 1 86.900 72H192a24 24 0 0 0-24 24v40a24 24 0 0 0 24 24h16a24 24 0 0 0 24-24v-48a103.400 103.400 0 0 0-30.100-73.100ZM64 136a8 8 0 0 1 8 8v40a8 8 0 0 1-8 8H48a8 8 0 0 1-8-8v-48Zm152 48a8 8 0 0 1-8 8h-16a8 8 0 0 1-8-8v-40a8 8 0 0 1 8-8h24Z"/></svg><span>صدا در گوشی</span></button>
+ </div>
  <div class="vol">
-  <button data-run="mute" aria-label="قطع و وصل صدا"><svg viewBox="0 0 256 256"><path d="M155.500 24.800a8 8 0 0 0-8.400.900L77.300 80H32a16 16 0 0 0-16 16v64a16 16 0 0 0 16 16h45.300l69.800 54.300A8 8 0 0 0 160 224V32a8 8 0 0 0-4.500-7.200ZM144 207.600l-59.100-45.900A7.900 7.900 0 0 0 80 160H32V96h48a7.900 7.900 0 0 0 4.900-1.700L144 48.400Z"/><path id="waves" d="M198 101.400a40 40 0 0 1 0 53.200 8 8 0 0 1-12-10.600 24 24 0 0 0 0-32 8 8 0 0 1 12-10.600Zm50 26.600a79.900 79.900 0 0 1-20.400 53.300 8 8 0 0 1-11.900-10.600 64 64 0 0 0 0-85.300 8 8 0 1 1 11.900-10.700A79.800 79.800 0 0 1 248 128Z"/></svg></button>
+  <button id="mute" aria-label="قطع و وصل صدا"><svg viewBox="0 0 256 256"><path d="M155.500 24.800a8 8 0 0 0-8.400.900L77.300 80H32a16 16 0 0 0-16 16v64a16 16 0 0 0 16 16h45.300l69.800 54.300A8 8 0 0 0 160 224V32a8 8 0 0 0-4.500-7.200ZM144 207.600l-59.100-45.900A7.900 7.900 0 0 0 80 160H32V96h48a7.900 7.900 0 0 0 4.900-1.700L144 48.400Z"/><path id="waves" d="M198 101.400a40 40 0 0 1 0 53.200 8 8 0 0 1-12-10.600 24 24 0 0 0 0-32 8 8 0 0 1 12-10.600Zm50 26.600a79.900 79.900 0 0 1-20.400 53.300 8 8 0 0 1-11.900-10.600 64 64 0 0 0 0-85.300 8 8 0 1 1 11.900-10.700A79.800 79.800 0 0 1 248 128Z"/></svg></button>
   <input id="volume" type="range" min="0" max="100" aria-label="بلندی صدا">
  </div>
  <div class="two">
@@ -126,24 +134,26 @@ async function ask(path,body){
  return r.json();}
 async function send(body){
  if(navigator.vibrate) navigator.vibrate(8);
- try{return await ask("/do",body);}catch{return null;}}
+ try{return await ask("/do",body);}catch{return null;}finally{ear.hurry=true;}}
 const here=()=>!s?0:Math.min(s.length||0,s.at+(s.playing?(performance.now()-got)/1000*s.speed:0));
 
 function show(){
  $("off").hidden=!!(s&&s.film); $("main").hidden=!(s&&s.film);
  if(!s) return;
+ if(!s.film||!s.ears) hush(true);
  if(!s.film){$("why").textContent="گوشی وصل است";$("how").textContent="یک فیلم در کامپیوتر باز کنید تا کنترل آن اینجا بیاید.";return;}
  $("name").textContent=s.name;
  $("line").textContent=s.line; $("line").classList.toggle("past",!s.now);
  $("playing").setAttribute("d",s.playing?"M216 48v160a16 16 0 0 1-16 16h-40a16 16 0 0 1-16-16V48a16 16 0 0 1 16-16h40a16 16 0 0 1 16 16ZM96 32H56a16 16 0 0 0-16 16v160a16 16 0 0 0 16 16h40a16 16 0 0 0 16-16V48a16 16 0 0 0-16-16Z"
   :"M240 128a15.700 15.700 0 0 1-7.600 13.500L88.300 229.700a16 16 0 0 1-16.200.300A15.900 15.900 0 0 1 64 216.200V39.800a15.900 15.900 0 0 1 8.100-13.800 16 16 0 0 1 16.200.300l144.100 88.200A15.700 15.700 0 0 1 240 128Z");
  $("say").classList.toggle("on",s.replay);
- $("waves").style.display=s.muted?"none":"";
- if(!holding){$("volume").value=s.muted?0:s.volume;fill();}
+ $("waves").style.display=(ear.on?!ear.volume:s.muted)?"none":"";
+ if(!holding){$("volume").value=ear.on?ear.volume:s.muted?0:s.volume;fill();}
+ $("ear").classList.toggle("on",ear.on);$("ear").setAttribute("aria-pressed",ear.on);if(!s.audios.some(t=>t.id===ear.track)) ear.track=0;
  const on=(list,none)=>(list.find(t=>t.on)||{label:none}).label;
  const voice=on(s.audios,"ندارد");$("audio").textContent=voice.startsWith("صدای ")?voice:"صدا: "+voice;
  $("subtitle").textContent="زیرنویس: "+on(s.subtitles,s.subtitles.length?"خاموش":"ندارد");
- if(sheet==="audio"||sheet==="subtitle") tracks();
+ if(sheet==="audio"||sheet==="subtitle") tracks(); if(sheet==="ear") earSheet();
  if(s.map!==mapId){const id=s.map;ask("/map").then(m=>{map=m;mapId=id;draw();}).catch(()=>{});}
  draw();}
 function fill(){$("volume").style.setProperty("--p",$("volume").value+"%");}
@@ -173,8 +183,8 @@ box.onpointerup=()=>{if(drag===null)return;const to=drag;s.at=to*s.length;got=pe
 box.onkeydown=e=>{const w={ArrowLeft:"back",ArrowRight:"forward"}[e.key];if(w)send({do:"run",what:w});};
 
 let wait=0;
-$("volume").oninput=()=>{holding=true;fill();if(!wait)wait=setTimeout(()=>{wait=0;send({do:"volume",to:+$("volume").value});},80);};
-$("volume").onchange=()=>{clearTimeout(wait);wait=0;send({do:"volume",to:+$("volume").value});setTimeout(()=>holding=false,400);};
+$("volume").oninput=()=>{holding=true;fill();if(ear.on){loud(+$("volume").value);$("waves").style.display=ear.volume?"":"none";return;}if(!wait)wait=setTimeout(()=>{wait=0;send({do:"volume",to:+$("volume").value});},80);};
+$("volume").onchange=()=>{clearTimeout(wait);wait=0;if(ear.on){holding=false;return;}send({do:"volume",to:+$("volume").value});setTimeout(()=>holding=false,400);};
 for(const b of document.querySelectorAll("[data-run]")) b.onclick=()=>send({do:"run",what:b.dataset.run});
 
 function row(label,note,on,act){const b=document.createElement("button"),t=document.createElement("span"),i=document.createElement("i");
@@ -184,6 +194,7 @@ function open_(what,title){sheet=what;$("title").textContent=title;$("word").hid
 function close_(){sheet="";$("sheet").hidden=true;$("word").blur();}
 function tracks(){const kind=sheet,list=kind==="audio"?s.audios:s.subtitles;
  const rows=list.map(t=>row(t.label,t.on?"✓":"",t.on,()=>{send({do:kind,id:t.id});close_();}));
+ if(kind==="audio"&&list.length>1) rows.push(row("همین جمله به زبان دیگر","",false,()=>{send({do:"run",what:"other-language"});close_();}));
  if(kind==="subtitle"&&list.length) rows.unshift(row("بدون زیرنویس",list.some(t=>t.on)?"":"✓",!list.some(t=>t.on),()=>{send({do:kind,id:0});close_();}));
  if(rows.length) $("list").replaceChildren(...rows); else say(kind==="audio"?"این فیلم صدا ندارد.":"این فیلم زیرنویس ندارد.");}
 async function search(){const text=$("word").value, r=await send({do:"find",text});
@@ -196,11 +207,138 @@ $("find").onclick=()=>{open_("find","پیدا کردن با جمله");$("word")
 let typing=0;$("word").oninput=()=>{clearTimeout(typing);typing=setTimeout(search,250);};
 $("close").onclick=close_;$("sheet").onclick=e=>{if(e.target===$("sheet"))close_();};
 
+/* گوشی به‌جای هدفون.
+   گوشی ساعت فیلم را از کامپیوتر می‌پرسد و هر تکه صدا را برای همان لحظه‌ای زمان‌بندی می‌کند که
+   تصویرش نشان داده می‌شود. صدا از چند ثانیه جلوتر گرفته شده است، پس تأخیر شبکه شنیده نمی‌شود. */
+const RATE=48000, PIECE=1, STOCK=5;
+const ear={on:false,ctx:null,gain:null,track:0,volume:100,nudge:0,who:"",clock:null,samples:[],delays:[],next:null,nodes:[],run:0,quiet:null,hurry:false};
+try{ear.nudge=+localStorage.nudge||0;}catch{}
+ear.who=Array.from(crypto.getRandomValues(new Uint8Array(8)),b=>b.toString(16).padStart(2,"0")).join("");
+const middle=list=>[...list].sort((a,b)=>a-b)[list.length>>1];
+const call=(path,extra)=>fetch(path+"?who="+ear.who+(extra||""),{headers:{"X-Maka-Key":key},signal:AbortSignal.timeout?AbortSignal.timeout(6000):undefined});
+/* جای فیلم در لحظهٔ t از ساعت گوشی */
+const filmAt=t=>ear.clock.base+ear.clock.pace*t/1000;
+async function askClock(){
+ const t0=performance.now(), r=await call("/clock");
+ if(!r.ok) throw "bad";
+ const c=await r.json(), t1=performance.now();
+ if(c.at==null||!c.pace){ear.clock=null;ear.samples=[];return;}
+ const base=c.at-c.pace*(t0+t1)/2000, old=ear.clock;
+ if(!old||old.film!==c.film||old.pace!==c.pace||old.track!==c.track||Math.abs(base-old.base)>.25) ear.samples=[];
+ ear.samples.push({base,trip:t1-t0});
+ if(ear.samples.length>12) ear.samples.shift();
+ /* رفت‌وبرگشت‌های کند، زمان را نامطمئن نشان می‌دهند. */
+ const best=Math.min(...ear.samples.map(x=>x.trip));
+ ear.clock={film:c.film,track:c.track,pace:c.pace,base:middle(ear.samples.filter(x=>x.trip<=best*1.5+4).map(x=>x.base))};}
+/* فاصلهٔ ساعت صدا تا ساعت گوشی، با تأخیر خود پخش‌کننده و هدفون */
+function audioClock(){
+ const c=ear.ctx, now=performance.now(), t=c.getOutputTimestamp?c.getOutputTimestamp():null;
+ let lag=(c.outputLatency||0)+(c.baseLatency||0), ahead=c.currentTime-lag-now/1000;
+ if(t&&t.contextTime>0&&t.performanceTime>0){const a=t.contextTime-t.performanceTime/1000;if(Math.abs(a-ahead)<1) ahead=a;}
+ ear.delays.push(ahead);if(ear.delays.length>9) ear.delays.shift();
+ return middle(ear.delays);}
+/* لحظه‌ای از ساعت صدا که ثانیهٔ film باید در آن شنیده شود */
+const when=film=>(film-ear.clock.base)/ear.clock.pace+audioClock()+ear.nudge/1000;
+function drop(){ear.next=null;const t=ear.ctx.currentTime;
+ for(const n of ear.nodes){n.gain.gain.cancelScheduledValues(t);n.gain.gain.setValueAtTime(1,t);n.gain.gain.linearRampToValueAtTime(0,t+.03);n.node.stop(t+.04);}
+ ear.nodes=[];}
+function schedule(bytes,at,skip,rate){
+ const pcm=new Int16Array(bytes), length=pcm.length>>1, b=ear.ctx.createBuffer(2,length,RATE);
+ const l=b.getChannelData(0), r=b.getChannelData(1);
+ for(let i=0;i<length;i++){l[i]=pcm[2*i]/32768;r[i]=pcm[2*i+1]/32768;}
+ const node=ear.ctx.createBufferSource(), gain=ear.ctx.createGain(), n={node,gain};
+ node.buffer=b;node.playbackRate.value=rate;node.connect(gain);gain.connect(ear.gain);
+ if(skip!==null){gain.gain.setValueAtTime(0,at);gain.gain.linearRampToValueAtTime(1,at+.03);}
+ node.start(at,skip||0);ear.nodes.push(n);
+ node.onended=()=>{ear.nodes=ear.nodes.filter(x=>x!==n);};}
+async function pump(){
+ const c=ear.clock, id=c&&c.film+"/"+(ear.track||c.track)+"/"+c.pace;
+ if(!c){if(ear.next||ear.nodes.length) drop();return;}
+ const ctx=ear.ctx;
+ if(ear.next&&(ear.next.id!==id||ear.next.at<ctx.currentTime+.02||Math.abs(when(ear.next.film)-ear.next.at)>.12)) drop();
+ const fresh=!ear.next;
+ if(fresh) ear.next={id,film:Math.max(0,filmAt(performance.now())+.2*c.pace),at:0};
+ const next=ear.next;
+ if(!fresh&&next.at>ctx.currentTime+STOCK) return;
+ if(s&&s.length&&next.film>=s.length) return;
+ const r=await call("/sound",`&film=${c.film}&track=${ear.track||c.track}&at=${next.film.toFixed(6)}&for=${PIECE}&speed=${c.pace}`);
+ if(!r.ok) throw "bad";
+ const bytes=await r.arrayBuffer();
+ if(ear.next!==next||!ear.on||!ear.clock) return;
+ if(fresh){
+  let at=when(next.film), skip=0;
+  if(at<ctx.currentTime+.03){skip=ctx.currentTime+.03-at;at+=skip;}
+  if(skip>PIECE-.05){ear.next=null;return pump.again=true;}
+  schedule(bytes,at,skip,1);next.at=at+PIECE-skip;
+ }else{
+  /* اختلاف کوچک با کمی تندتر یا کندتر پخش کردن جبران می‌شود، آن‌قدر کم که شنیده نشود. */
+  const gap=when(next.film)-next.at, bend=Math.abs(gap)<.008?0:Math.max(-.005,Math.min(.005,gap*.5));
+  const rate=1/(1+bend);
+  schedule(bytes,next.at,null,rate);next.at+=PIECE/rate;}
+ next.film+=PIECE*c.pace;pump.again=next.at<ctx.currentTime+STOCK;}
+async function earLoop(run){let asked=0,lost=0;
+ while(ear.on&&ear.run===run){
+  try{
+   if(ear.ctx.state!=="running") await ear.ctx.resume();
+   if(ear.hurry||performance.now()-asked>(ear.samples.length<4?150:1000)){ear.hurry=false;asked=performance.now();await askClock();}
+   pump.again=false;await pump();lost=0;
+  }catch{if(++lost>3) ear.clock=null;await sleep(300);}
+  if(!pump.again) await sleep(100);}}
+/* صدای بی‌صدا: گوشی صفحه را رسانه می‌شناسد، با صفحهٔ خاموش هم پخش می‌کند و دکمهٔ هدفون کار می‌کند. */
+function silence(){
+ const n=8000*12, w=new DataView(new ArrayBuffer(44+n)), put=(at,t)=>[...t].forEach((c,i)=>w.setUint8(at+i,c.charCodeAt(0)));
+ put(0,"RIFF");w.setUint32(4,36+n,true);put(8,"WAVEfmt ");w.setUint32(16,16,true);w.setUint16(20,1,true);w.setUint16(22,1,true);
+ w.setUint32(24,8000,true);w.setUint32(28,8000,true);w.setUint16(32,1,true);w.setUint16(34,8,true);put(36,"data");w.setUint32(40,n,true);
+ for(let i=0;i<n;i++) w.setUint8(44+i,128);
+ const a=new Audio(URL.createObjectURL(new Blob([w],{type:"audio/wav"})));a.loop=true;return a;}
+function headset(){
+ const m=navigator.mediaSession;if(!m) return;
+ const on=(name,what)=>{try{m.setActionHandler(name,()=>send({do:"run",what}));}catch{}};
+ on("play","play-pause");on("pause","play-pause");on("seekbackward","back");on("seekforward","forward");
+ on("previoustrack","what-was-said");on("nexttrack","forward");
+ try{m.metadata=new MediaMetadata({title:s.name,artist:"مکا"});}catch{}}
+function loud(v){ear.volume=v;if(ear.gain) ear.gain.gain.setTargetAtTime((v/100)**2,ear.ctx.currentTime,.02);}
+$("mute").onclick=()=>{if(!ear.on) return send({do:"run",what:"mute"});
+ if(ear.volume){ear.before=ear.volume;loud(0);}else loud(ear.before||100);show();};
+function hear(){
+ const C=window.AudioContext||window.webkitAudioContext;
+ if(!C) return;
+ if(!ear.ctx){ear.ctx=new C({sampleRate:RATE,latencyHint:"playback"});ear.gain=ear.ctx.createGain();ear.gain.connect(ear.ctx.destination);ear.quiet=silence();}
+ try{navigator.audioSession.type="playback";}catch{}
+ ear.on=true;ear.clock=null;ear.samples=[];ear.delays=[];ear.next=null;loud(ear.volume);
+ ear.ctx.resume();ear.quiet.play().catch(()=>{});headset();earLoop(++ear.run);show();}
+function hush(silent){
+ if(!ear.on) return;
+ ear.on=false;drop();ear.quiet.pause();ear.ctx.suspend();
+ send({do:"hush",who:ear.who});if(!silent) show();}
+function earSheet(){
+ const list=s.audios, rows=[];
+ const head=t=>{const h=document.createElement("h2");h.textContent=t;return h;};
+ if(list.length>1){rows.push(head("زبان این گوشی"));
+  const pick=id=>()=>{ear.track=id;earSheet();};
+  rows.push(row("همان صدای کامپیوتر",ear.track?"":"✓",!ear.track,pick(0)));
+  for(const t of list) rows.push(row(t.label,ear.track===t.id?"✓":"",ear.track===t.id,pick(t.id)));}
+ rows.push(head("اگر صدا با لب‌ها یکی نیست"));
+ const box=document.createElement("div"), text=document.createElement("span"), by=(label,name,d)=>{const b=document.createElement("button");b.textContent=label;b.setAttribute("aria-label",name);
+  b.onclick=()=>{ear.nudge=Math.max(-1000,Math.min(1000,ear.nudge+d));try{localStorage.nudge=ear.nudge;}catch{}drop();earSheet();};return b;};
+ text.textContent=ear.nudge?fa(Math.abs(ear.nudge))+" هزارم ثانیه "+(ear.nudge<0?"زودتر":"دیرتر"):"بدون تغییر";
+ box.className="nudge";box.append(by("زودتر","صدا زودتر",-40),text,by("دیرتر","صدا دیرتر",40));rows.push(box);
+ rows.push(head("صدا"));
+ rows.push(row("کامپیوتر هم پخش کند",s.muted?"":"✓",!s.muted,()=>send({do:"run",what:"mute"})));
+ rows.push(row("خاموش کردن صدای گوشی","",false,()=>{hush();close_();}));
+ $("list").replaceChildren(...rows);}
+$("ear").onclick=()=>{
+ if(ear.on){open_("ear","صدا در گوشی");earSheet();return;}
+ if(!s.ears){open_("ear","صدا در گوشی");return say("صدای فیلم وب فقط از کامپیوتر پخش می‌شود.");}
+ if(!s.audios.length){open_("ear","صدا در گوشی");return say("این فیلم صدا ندارد.");}
+ hear();};
+addEventListener("pagehide",()=>{if(ear.on) fetch("/do",{method:"POST",headers:{"X-Maka-Key":key},body:JSON.stringify({do:"hush",who:ear.who}),keepalive:true});});
+
 const sleep=t=>new Promise(r=>setTimeout(r,t));
 async function listen(){let lost=0;
  for(;;){
   try{const n=await ask("/state?"+version);lost=0;
-   if(n.version!==version){version=n.version;s=n.state;got=performance.now();}
+   if(n.version!==version){version=n.version;s=n.state;got=performance.now();ear.hurry=true;}
    show();
    if(!s) await sleep(300);
   }catch(e){

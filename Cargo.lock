@@ -2689,15 +2689,15 @@ dependencies = [
 
 [[package]]
 name = "maka-ai"
-version = "0.5.0"
+version = "0.6.0"
 
 [[package]]
 name = "maka-audio"
-version = "0.5.0"
+version = "0.6.0"
 
 [[package]]
 name = "maka-cli"
-version = "0.5.0"
+version = "0.6.0"
 dependencies = [
  "maka-core",
  "maka-library",
@@ -2707,7 +2707,7 @@ dependencies = [
 
 [[package]]
 name = "maka-core"
-version = "0.5.0"
+version = "0.6.0"
 dependencies = [
  "maka-settings",
  "tempfile",
@@ -2715,18 +2715,18 @@ dependencies = [
 
 [[package]]
 name = "maka-input"
-version = "0.5.0"
+version = "0.6.0"
 
 [[package]]
 name = "maka-library"
-version = "0.5.0"
+version = "0.6.0"
 dependencies = [
  "tempfile",
 ]
 
 [[package]]
 name = "maka-player"
-version = "0.5.0"
+version = "0.6.0"
 dependencies = [
  "libloading 0.9.1",
  "maka-core",
@@ -2736,11 +2736,11 @@ dependencies = [
 
 [[package]]
 name = "maka-plugins"
-version = "0.5.0"
+version = "0.6.0"
 
 [[package]]
 name = "maka-remote"
-version = "0.5.0"
+version = "0.6.0"
 dependencies = [
  "getrandom 0.4.4",
  "if-addrs",
@@ -2750,7 +2750,7 @@ dependencies = [
 
 [[package]]
 name = "maka-settings"
-version = "0.5.0"
+version = "0.6.0"
 dependencies = [
  "serde",
  "tempfile",
@@ -2759,11 +2759,11 @@ dependencies = [
 
 [[package]]
 name = "maka-speech"
-version = "0.5.0"
+version = "0.6.0"
 
 [[package]]
 name = "maka-stream"
-version = "0.5.0"
+version = "0.6.0"
 dependencies = [
  "ureq",
  "url",
@@ -2771,7 +2771,7 @@ dependencies = [
 
 [[package]]
 name = "maka-subtitle"
-version = "0.5.0"
+version = "0.6.0"
 dependencies = [
  "encoding_rs",
  "flate2",
@@ -2780,7 +2780,7 @@ dependencies = [
 
 [[package]]
 name = "maka-ui"
-version = "0.5.0"
+version = "0.6.0"
 dependencies = [
  "glow 0.17.0",
  "interprocess",
@@ -2805,7 +2805,7 @@ dependencies = [
 
 [[package]]
 name = "maka-video"
-version = "0.5.0"
+version = "0.6.0"
 
 [[package]]
 name = "memchr"

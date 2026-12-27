@@ -3,6 +3,7 @@
 
 mod ai;
 mod app;
+mod ears;
 mod film;
 mod input;
 mod labels;

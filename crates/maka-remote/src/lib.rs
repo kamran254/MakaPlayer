@@ -32,6 +32,7 @@ const ANSWER: Duration = Duration::from_secs(3);
 /// گوشی‌ای که در این مدت چیزی نپرسیده، رفته است.
 const GONE: Duration = Duration::from_secs(30);
 const MOST_CONNECTIONS: usize = 24;
+const LONGEST_NAME: usize = 32;
 
 const PAGE: &str = include_str!("page.html");
 const FONT: &[u8] = include_bytes!("../../maka-ui/ui/fonts/Vazirmatn-Medium.ttf");
@@ -39,9 +40,20 @@ const FONT: &[u8] = include_bytes!("../../maka-ui/ui/fonts/Vazirmatn-Medium.ttf"
 /// فرمان گوشی و راه جواب دادن به آن؛ از نخ دیگری صدا زده می‌شود.
 type Handler = dyn Fn(String, Sender<String>) + Send + Sync;
 
+/// صدایی که گوشی به‌جای بلندگو پخش می‌کند؛ از نخ‌های سرور صدا زده می‌شود.
+pub trait Sound: Send + Sync {
+    /// همین لحظه کجای فیلم است، به شکل JSON
+    fn clock(&self) -> String;
+    /// یک تکه صدا از روی آنچه بعد از `?` آمده است؛ `None` یعنی این صدا نیست.
+    fn piece(&self, query: &HashMap<&str, &str>) -> Option<Vec<u8>>;
+}
+
 struct Shared {
     key: String,
     handler: Box<Handler>,
+    sound: Box<dyn Sound>,
+    /// گوشی‌هایی که صدا را پخش می‌کنند و آخرین خبر از هر کدام
+    listeners: Mutex<HashMap<String, Instant>>,
     news: Mutex<News>,
     changed: Condvar,
     phones: Mutex<HashMap<IpAddr, Instant>>,
@@ -67,14 +79,16 @@ pub struct Server {
 impl Server {
     pub fn start(
         key: &str,
+        sound: impl Sound + 'static,
         handler: impl Fn(String, Sender<String>) + Send + Sync + 'static,
     ) -> io::Result<Self> {
-        Self::start_on(PORT, key, handler)
+        Self::start_on(PORT, key, sound, handler)
     }
 
     fn start_on(
         port: u16,
         key: &str,
+        sound: impl Sound + 'static,
         handler: impl Fn(String, Sender<String>) + Send + Sync + 'static,
     ) -> io::Result<Self> {
         let bind = |port| TcpListener::bind((Ipv4Addr::UNSPECIFIED, port));
@@ -87,6 +101,8 @@ impl Server {
             handler: Box::new(handler),
             news: Mutex::default(),
             changed: Condvar::new(),
+            sound: Box::new(sound),
+            listeners: Mutex::default(),
             phones: Mutex::default(),
             connections: AtomicUsize::new(0),
             doors: Mutex::default(),
@@ -115,6 +131,22 @@ impl Server {
         let mut phones = lock(&self.shared.phones);
         phones.retain(|_, seen| seen.elapsed() < GONE);
         phones.len()
+    }
+
+    /// از آخرین خبر هر شنونده چقدر گذشته است
+    pub fn listeners(&self) -> Vec<Duration> {
+        let listeners = lock(&self.shared.listeners);
+        listeners.values().map(Instant::elapsed).collect()
+    }
+
+    /// گوشی خودش گفته که دیگر صدا را پخش نمی‌کند.
+    pub fn forget_listener(&self, who: &str) {
+        lock(&self.shared.listeners).remove(who);
+    }
+
+    /// شنونده‌هایی که این مدت خبری از آن‌ها نیست کنار گذاشته می‌شوند.
+    pub fn forget_silent(&self, silence: Duration) {
+        lock(&self.shared.listeners).retain(|_, seen| seen.elapsed() < silence);
     }
 
     /// پیوندی که گوشی با آن از راه `ip` وصل می‌شود.
@@ -245,6 +277,26 @@ fn serve(stream: &TcpStream, shared: &Shared) -> io::Result<()> {
             let map = if map.is_empty() { "[]" } else { &map };
             respond(stream, 200, json, map.as_bytes())
         }
+        ("GET", "/clock" | "/sound") => {
+            let query: HashMap<_, _> = request
+                .query
+                .split('&')
+                .filter_map(|part| part.split_once('='))
+                .collect();
+            if let Some(who) = query.get("who").filter(|w| w.len() <= LONGEST_NAME) {
+                let mut listeners = lock(&shared.listeners);
+                if listeners.len() < MOST_CONNECTIONS || listeners.contains_key(*who) {
+                    listeners.insert((*who).to_owned(), Instant::now());
+                }
+            }
+            if request.path == "/clock" {
+                return respond(stream, 200, json, shared.sound.clock().as_bytes());
+            }
+            match shared.sound.piece(&query) {
+                Some(piece) => respond(stream, 200, "application/octet-stream", &piece),
+                None => respond(stream, 404, "text/plain", b""),
+            }
+        }
         ("POST", "/do") => {
             let (answer, answered) = channel();
             (shared.handler)(request.body, answer);
@@ -278,8 +330,20 @@ mod tests {
         answer
     }
 
+    struct Beep;
+
+    impl Sound for Beep {
+        fn clock(&self) -> String {
+            "{\"at\":7}".to_owned()
+        }
+
+        fn piece(&self, query: &HashMap<&str, &str>) -> Option<Vec<u8>> {
+            query.get("at").map(|at| format!("sound {at}").into())
+        }
+    }
+
     fn echo() -> Server {
-        Server::start_on(0, "right", |body, answer| {
+        Server::start_on(0, "right", Beep, |body, answer| {
             answer.send(format!("[{body}]")).unwrap();
         })
         .unwrap()
@@ -289,7 +353,13 @@ mod tests {
     fn the_page_is_open_but_the_rest_needs_the_key() {
         let server = echo();
         assert!(ask(&server, "GET / HTTP/1.1\r\n\r\n").starts_with("HTTP/1.1 200"));
-        for (method, path) in [("GET", "/state"), ("GET", "/map"), ("POST", "/do")] {
+        for (method, path) in [
+            ("GET", "/state"),
+            ("GET", "/map"),
+            ("GET", "/clock"),
+            ("GET", "/sound"),
+            ("POST", "/do"),
+        ] {
             for key in ["", "x-maka-key: wrong\r\n", "x-maka-key: righ\r\n"] {
                 let answer = ask(&server, &format!("{method} {path} HTTP/1.1\r\n{key}\r\n"));
                 assert!(answer.starts_with("HTTP/1.1 403"), "{path} {key}");
@@ -307,6 +377,27 @@ mod tests {
         );
         assert!(answer.ends_with("[play]"), "{answer}");
         assert_eq!(server.phones(), 1);
+    }
+
+    #[test]
+    fn a_listener_is_known_until_it_says_goodbye() {
+        let server = echo();
+        let get = |path: &str| {
+            ask(
+                &server,
+                &format!("GET {path} HTTP/1.1\r\nX-Maka-Key: right\r\n\r\n"),
+            )
+        };
+        assert!(get("/clock").ends_with("{\"at\":7}"));
+        assert!(server.listeners().is_empty());
+        assert!(get("/sound?who=a&at=3").ends_with("sound 3"));
+        assert!(get("/sound?who=b").starts_with("HTTP/1.1 404"));
+        assert!(get("/clock?who=b").contains("200"));
+        assert_eq!(server.listeners().len(), 2);
+        server.forget_listener("a");
+        assert_eq!(server.listeners().len(), 1);
+        server.forget_silent(Duration::ZERO);
+        assert!(server.listeners().is_empty());
     }
 
     #[test]

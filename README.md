@@ -52,6 +52,7 @@ Every shortcut can be changed in the shortcuts menu (K), to a key, a mouse butto
 | V، B | زیرنویس بعدی، زبان بعدی صدا / Next subtitle, next audio language |
 | Y | هماهنگ کردن زیرنویس با صدا، یا برگرداندن آن / Sync the subtitle to the audio, or undo it |
 | T، L، G، K | زیرنویس و زبان، فهرست، تنظیمات، میان‌برها / Tracks, playlist, settings, shortcuts |
+| E | همین جمله به زبان دیگر / Replay the line in the other language |
 | H | کنترل با گوشی / Phone remote |
 | O، Ctrl+O | پخش از وب، باز کردن فایل / Play from the web, open a file |
 | Esc | یک قدم به عقب / One step back |
@@ -65,6 +66,10 @@ The player listens for speech in the film. If a text subtitle is early, late, or
 ### کنترل با گوشی / Phone remote
 
 در منوی «گوشی» (H) روشن می‌شود. دوربین گوشی را روی کد بگیرید تا صفحهٔ کنترل در مرورگر باز شود: پخش، صدا، نقشهٔ فیلم، زبان صدا و زیرنویس، «چی گفت؟» و پیدا کردن صحنه با نوشتن یک جمله. نصب برنامه و اینترنت لازم نیست؛ فقط گوشی و کامپیوتر باید به یک شبکه وصل باشند. تا روشنش نکنید هیچ درگاهی باز نمی‌شود، فقط نشانی‌های شبکهٔ داخلی پذیرفته می‌شوند، و هر فرمان باید کلیدِ داخل کد را داشته باشد. ارتباط HTTP ساده و بدون رمزنگاری است، پس روی وای‌فای عمومی روشنش نکنید. در ویندوز، کنترل با گوشی فقط در همان شبکه‌ای باز است که روشنش کرده‌اید و در وای‌فای دیگر بسته می‌ماند. «کد تازه» گوشی‌های قبلی را قطع می‌کند.
+
+#### گوشی به‌جای هدفون / Phone as headphones
+
+«صدا در گوشی» را در صفحهٔ گوشی بزنید تا صدای فیلم از هدفون همان گوشی شنیده شود و کامپیوتر ساکت بماند. چند نفر می‌توانند هم‌زمان گوش بدهند و هر کدام زبان خودشان را انتخاب کنند. گوشی ساعت فیلم را دنبال می‌کند تا صدا با تصویر یکی بماند؛ اگر هدفون بلوتوث تأخیر دارد، با «زودتر» و «دیرتر» درستش کنید. اگر گوشی وسط پخش قطع شود، فیلم می‌ایستد تا بلندگو ناگهان روشن نشود. فقط برای فیلم‌های روی دیسک است، نه فیلم وب.
 
 Turn it on in the phone menu (H) and point the phone's camera at the code. The remote opens in the browser, with no app and no internet; both devices only need to be on the same network. No port is open until you turn it on, only private network addresses are accepted, and every command needs the key in the code. Traffic is plain, unencrypted HTTP, so don't use it on public Wi-Fi. On Windows the remote only opens in the network where you turned it on. A new code disconnects earlier phones.
 
