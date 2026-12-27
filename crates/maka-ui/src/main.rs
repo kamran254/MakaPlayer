@@ -10,6 +10,8 @@ mod labels;
 mod phone;
 mod single;
 mod sync;
+mod talk;
+mod titles;
 mod tuning;
 mod video;
 mod web;

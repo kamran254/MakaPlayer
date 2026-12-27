@@ -34,6 +34,7 @@ canvas{width:100%;height:84px;display:block}
 .row button{width:60px;height:60px;display:grid;place-items:center;border-radius:50%}
 .row #play{width:84px;height:84px;background:var(--ink);color:#000}
 .row #play svg{width:38px;height:38px}
+#skip{align-self:center;height:48px;padding:0 24px;background:var(--ink);color:#000}
 .big button{height:58px;display:flex;gap:10px;align-items:center;justify-content:center;font-size:17px}
 .big .on{background:var(--ink);color:#000}
 .big svg{flex:none}
@@ -82,6 +83,7 @@ input[type=range]::-moz-range-thumb{width:26px;height:26px;border:0;border-radiu
   <button data-run="fullscreen" aria-label="تمام‌صفحه"><svg viewBox="0 0 256 256"><path d="M216 48v40a8 8 0 0 1-16 0V56h-32a8 8 0 0 1 0-16h40a8 8 0 0 1 8 8ZM88 200H56v-32a8 8 0 0 0-16 0v40a8 8 0 0 0 8 8h40a8 8 0 0 0 0-16Zm120-40a8 8 0 0 0-8 8v32h-32a8 8 0 0 0 0 16h40a8 8 0 0 0 8-8v-40a8 8 0 0 0-8-8ZM88 40H48a8 8 0 0 0-8 8v40a8 8 0 0 0 16 0V56h32a8 8 0 0 0 0-16Z"/></svg></button>
  </header>
  <div id="line"></div>
+ <button id="skip" data-run="skip-titles" hidden></button>
  <div id="mapbox" role="slider" aria-label="جای پخش" tabindex="0">
   <canvas id="map"></canvas>
   <div class="times"><b id="at"></b><span id="length"></span></div>
@@ -146,6 +148,7 @@ function show(){
  $("line").textContent=s.line; $("line").classList.toggle("past",!s.now);
  $("playing").setAttribute("d",s.playing?"M216 48v160a16 16 0 0 1-16 16h-40a16 16 0 0 1-16-16V48a16 16 0 0 1 16-16h40a16 16 0 0 1 16 16ZM96 32H56a16 16 0 0 0-16 16v160a16 16 0 0 0 16 16h40a16 16 0 0 0 16-16V48a16 16 0 0 0-16-16Z"
   :"M240 128a15.700 15.700 0 0 1-7.600 13.500L88.300 229.700a16 16 0 0 1-16.200.300A15.900 15.900 0 0 1 64 216.200V39.800a15.900 15.900 0 0 1 8.100-13.800 16 16 0 0 1 16.200.300l144.100 88.200A15.700 15.700 0 0 1 240 128Z");
+  $("skip").hidden=!s.skip;$("skip").textContent=s.skip||"";
  $("say").classList.toggle("on",s.replay);
  $("waves").style.display=(ear.on?!ear.volume:s.muted)?"none":"";
  if(!holding){$("volume").value=ear.on?ear.volume:s.muted?0:s.volume;fill();}
@@ -229,7 +232,7 @@ async function askClock(){
  if(ear.samples.length>12) ear.samples.shift();
  /* رفت‌وبرگشت‌های کند، زمان را نامطمئن نشان می‌دهند. */
  const best=Math.min(...ear.samples.map(x=>x.trip));
- ear.clock={film:c.film,track:c.track,pace:c.pace,base:middle(ear.samples.filter(x=>x.trip<=best*1.5+4).map(x=>x.base))};}
+ ear.clock={film:c.film,clear:c.clear,track:c.track,pace:c.pace,base:middle(ear.samples.filter(x=>x.trip<=best*1.5+4).map(x=>x.base))};}
 /* فاصلهٔ ساعت صدا تا ساعت گوشی، با تأخیر خود پخش‌کننده و هدفون */
 function audioClock(){
  const c=ear.ctx, now=performance.now(), t=c.getOutputTimestamp?c.getOutputTimestamp():null;
@@ -252,7 +255,7 @@ function schedule(bytes,at,skip,rate){
  node.start(at,skip||0);ear.nodes.push(n);
  node.onended=()=>{ear.nodes=ear.nodes.filter(x=>x!==n);};}
 async function pump(){
- const c=ear.clock, id=c&&c.film+"/"+(ear.track||c.track)+"/"+c.pace;
+ const c=ear.clock, id=c&&c.film+"/"+(ear.track||c.track)+"/"+c.pace+"/"+c.clear;
  if(!c){if(ear.next||ear.nodes.length) drop();return;}
  const ctx=ear.ctx;
  if(ear.next&&(ear.next.id!==id||ear.next.at<ctx.currentTime+.02||Math.abs(when(ear.next.film)-ear.next.at)>.12)) drop();

@@ -17,7 +17,7 @@ use std::path::{Path, PathBuf};
 use std::ptr;
 use std::sync::{Arc, Weak};
 
-pub use analysis::{Analysis, Finding, Thumbnail};
+pub use analysis::{Analysis, Finding, Thumbnail, hear};
 pub use earphones::{Earphones, SOUND_RATE, Voice};
 use maka_core::PlaybackState;
 use sys::Api;

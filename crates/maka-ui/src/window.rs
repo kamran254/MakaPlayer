@@ -37,6 +37,8 @@ use crate::labels::{
 };
 use crate::phone;
 use crate::sync::Sync;
+use crate::talk::Talk;
+use crate::titles::Titles;
 use crate::tuning::{Tuning, curve, mood_name};
 use crate::video::{Video, View};
 use crate::web::{self, Web, is_web, playback_error};
@@ -105,6 +107,8 @@ pub struct PlayerWindow {
 
     pub film: RefCell<Film>,
     pub sync: Sync,
+    pub titles: Titles,
+    pub talk: Talk,
     analysis: RefCell<Option<Analysis>>,
     /// با باز شدن فیلم بعدی، یافته‌های فیلم قبلی دور ریخته می‌شود.
     pub generation: Cell<u64>,
@@ -176,6 +180,8 @@ impl PlayerWindow {
             tracks: RefCell::default(),
             film: RefCell::default(),
             sync: Sync::default(),
+            titles: Titles::default(),
+            talk: Talk::default(),
             analysis: RefCell::new(None),
             generation: Cell::new(0),
             reading: RefCell::default(),
@@ -588,6 +594,12 @@ impl PlayerWindow {
         model.on_toggle_sync_subtitles(|| {
             change_settings(|s| s.sync_subtitles = !s.sync_subtitles);
         });
+        model.on_toggle_skip_titles(|| {
+            change_settings(|s| s.skip_titles = !s.skip_titles);
+        });
+        model.on_toggle_clear_speech(|| {
+            change_settings(|s| s.clear_speech = !s.clear_speech);
+        });
         model.on_toggle_fine_scaling(|| {
             change_settings(|s| s.fine_scaling = !s.fine_scaling);
         });
@@ -710,6 +722,8 @@ impl PlayerWindow {
             Action::NextSubtitle if has_file => self.next_subtitle(),
             Action::NextAudio if has_file => self.next_audio(),
             Action::SyncSubtitle if has_file => self.toggle_sync(),
+            Action::SkipTitles if has_file => self.skip_title(),
+            Action::ClearSpeech => self.toggle_talk(),
             Action::PreviousVideo => self.go(|list| list.go_previous().is_some()),
             Action::NextVideo => self.go(|list| list.go_next().is_some()),
             Action::OpenFile => self.ask_for_files(),
@@ -732,6 +746,7 @@ impl PlayerWindow {
             | Action::NextLine
             | Action::NextSubtitle
             | Action::SyncSubtitle
+            | Action::SkipTitles
             | Action::NextAudio => {}
         }
     }
@@ -1002,6 +1017,7 @@ impl PlayerWindow {
             "replay": self.model().get_replaying(),
             "line": line.map_or("", |l| l.text.as_str()),
             "now": is_now,
+            "skip": self.model().get_skip().as_str(),
             "ears": can_be_heard(&self.address.borrow()),
             "audios": tracks(TrackKind::Audio),
             "subtitles": tracks(TrackKind::Subtitle),
@@ -1042,7 +1058,12 @@ impl PlayerWindow {
             .map_or(0.0, |p| p.status().subtitle_delay)
     }
 
-    fn position(&self) -> f64 {
+    pub fn go_to(&self, seconds: f64) {
+        self.end_replay();
+        self.run(|p| p.seek_exactly(seconds));
+    }
+
+    pub fn position(&self) -> f64 {
         self.player.as_ref().map_or(0.0, |p| p.status().position)
     }
 
@@ -1290,9 +1311,9 @@ impl PlayerWindow {
     }
 
     /// ساختن زنجیره با عددهای کنونی؛ پیش از پرش یا باز شدن فیلم شنیده نمی‌شود.
-    fn build_sound(&self) {
+    pub fn build_sound(&self) {
         let sound = self.wanted_sound();
-        if sound.is_plain() && !self.sound_ready.get() {
+        if sound.is_plain() && !settings().clear_speech && !self.sound_ready.get() {
             return;
         }
         self.sound_ready.set(true);
@@ -1507,6 +1528,8 @@ impl PlayerWindow {
         self.film.replace(Film::default());
         self.dialogue_tracks.set((None, None));
         self.forget_sync();
+        self.forget_titles();
+        self.forget_talk();
         self.tracks.borrow_mut().clear();
         self.hits.borrow_mut().clear();
         self.query.borrow_mut().clear();
@@ -1781,6 +1804,8 @@ impl PlayerWindow {
                 if let Some(this) = weak.upgrade() {
                     this.run(Player::begin);
                     this.study();
+                    let duration = this.player.as_ref().map_or(0.0, |p| p.status().duration);
+                    this.look_for_titles(duration);
                     this.mention_languages();
                 }
             });
@@ -1859,7 +1884,7 @@ impl PlayerWindow {
         self.read_dialogue();
     }
 
-    fn tick(&self) {
+    fn tick(self: &Rc<Self>) {
         let Some(player) = &self.player else { return };
         let status = player.status();
         let model = self.model();
@@ -1876,6 +1901,7 @@ impl PlayerWindow {
         if self.ui.get_controls_shown() || self.hover.get().is_some() {
             self.show_map();
         }
+        self.watch_titles(status.position, status.state == PlaybackState::Playing);
         self.place_subtitles();
         let stage = self.stage();
         let frame = self.film_frame(stage);
@@ -1892,7 +1918,7 @@ impl PlayerWindow {
         }
         if std::env::var_os("MAKA_STATS").is_some() {
             println!(
-                "window={} state={:?} t={:.2} dropped={} top={} speed={:.2} lines={} vol={} muted={} panel={:?} ring={} typing={} osd={:?} full={} ai={} tuning={:?}",
+                "window={} state={:?} t={:.2} dropped={} top={} speed={:.2} lines={} vol={} muted={} panel={:?} ring={} typing={} osd={:?} full={} ai={} tuning={:?} titles={}",
                 self.id,
                 status.state,
                 status.position,
@@ -1913,6 +1939,7 @@ impl PlayerWindow {
                 self.ui.get_fullscreen(),
                 self.ai.describe(),
                 self.tuning.borrow().changes(),
+                self.titles.describe(),
             );
         }
     }
@@ -1982,6 +2009,8 @@ impl PlayerWindow {
             debanding,
             sites,
             sync_subtitles,
+            skip_titles,
+            clear_speech,
             ..
         } = settings();
         let model = self.model();
@@ -1993,6 +2022,9 @@ impl PlayerWindow {
         model.set_fine_scaling(fine_scaling);
         model.set_debanding(debanding);
         model.set_sync_subtitles(sync_subtitles);
+        model.set_skip_titles(skip_titles);
+        model.set_clear_speech(clear_speech);
+        self.refresh_talk();
         self.show_keys();
         self.show_sites(sites);
         self.refresh_ai();

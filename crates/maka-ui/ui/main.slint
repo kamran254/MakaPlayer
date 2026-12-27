@@ -352,6 +352,17 @@ export component Main inherits Window {
             }
         }
 
+        if Player.skip != "" && Player.has-file: Button {
+            x: 24px * Theme.k;
+            y: parent.height - (root.controls-shown ? Theme.hud : 40px * Theme.k) - self.height - 12px * Theme.k;
+            animate y { duration: 220ms; easing: ease-out; }
+            height: 50px * Theme.k;
+            text: Player.skip;
+            icon: "next";
+            primary: true;
+            clicked => { Player.run("skip-titles"); }
+        }
+
         // کنترل‌ها
         hud := Rectangle {
             y: parent.height - self.height;

@@ -71,6 +71,10 @@ export global Player {
     in property <PictureValues> picture;
     in property <image> histogram;
     in property <bool> sync-subtitles;
+    in property <bool> skip-titles;
+    in property <bool> clear-speech;
+    // نوشتهٔ دکمهٔ رد کردن تیتراژ؛ خالی یعنی الان تیتراژی نیست.
+    in-out property <string> skip;
     /// زیرنویس با صدا هماهنگ شده و می‌شود آن را برگرداند.
     in property <bool> synced;
     in property <bool> fine-scaling;
@@ -126,6 +130,8 @@ export global Player {
     callback choose-new-window(bool);
     callback toggle-auto-add();
     callback toggle-sync-subtitles();
+    callback toggle-skip-titles();
+    callback toggle-clear-speech();
     callback toggle-fine-scaling();
     callback toggle-debanding();
     callback toggle-ai();

@@ -53,9 +53,11 @@ actions! {
     Slower, "slower", "کندتر", ["BracketLeft"];
     Faster, "faster", "تندتر", ["BracketRight"];
     NextMood, "next-mood", "حالت بعدی صدا", ["KeyN"];
+    ClearSpeech, "clear-speech", "گفت‌وگوی همیشه واضح", ["KeyC"];
     NextSubtitle, "next-subtitle", "زیرنویس بعدی", ["KeyV"];
     SyncSubtitle, "sync-subtitle", "هماهنگ کردن زیرنویس با صدا", ["KeyY"];
     NextAudio, "next-audio", "زبان بعدی صدا", ["KeyB"];
+    SkipTitles, "skip-titles", "رد کردن تیتراژ", ["KeyJ"];
     PreviousVideo, "previous-video", "ویدئوی قبلی", ["PageUp"];
     NextVideo, "next-video", "ویدئوی بعدی", ["PageDown"];
     Sound, "sound", "منوی صدا", ["KeyS"];
