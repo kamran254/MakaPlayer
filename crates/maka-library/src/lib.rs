@@ -185,6 +185,16 @@ pub struct PlaylistItem {
     pub name: String,
 }
 
+impl PlaylistItem {
+    fn new(path: PathBuf) -> Self {
+        let name = path
+            .file_name()
+            .map(|n| n.to_string_lossy().into_owned())
+            .unwrap_or_default();
+        Self { path, name }
+    }
+}
+
 /// خروجی ساخت پلی‌لیست برای فایل انتخابی.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct BuiltPlaylist {
@@ -225,22 +235,186 @@ pub fn build_playlist(file: &Path, auto_add_folder_videos: bool) -> BuiltPlaylis
         .position(|p| path_key(p) == selected_key)
         .unwrap_or(0);
 
-    let items = paths
-        .into_iter()
-        .map(|path| {
-            let name = path
-                .file_name()
-                .map(|n| n.to_string_lossy().into_owned())
-                .unwrap_or_default();
-            PlaylistItem { path, name }
-        })
-        .collect();
+    let items = paths.into_iter().map(PlaylistItem::new).collect();
 
     BuiltPlaylist { items, start_index }
 }
 
+/// فهرست پخش یک پنجره و جای فعلی آن.
+#[derive(Debug, Clone, PartialEq, Eq, Default)]
+pub struct Playlist {
+    items: Vec<PlaylistItem>,
+    current: usize,
+}
+
+impl From<BuiltPlaylist> for Playlist {
+    fn from(built: BuiltPlaylist) -> Self {
+        Self {
+            items: built.items,
+            current: built.start_index,
+        }
+    }
+}
+
+impl Playlist {
+    /// فهرست فایل‌هایی که با هم باز شده‌اند.
+    ///
+    /// یک فایل طبق تنظیم «افزودن خودکار» گسترش می‌یابد؛ چند فایل همان انتخاب کاربر
+    /// است، پس بدون افزودن پوشه، به ترتیب طبیعی و بدون تکرار می‌ماند.
+    pub fn open(files: &[PathBuf], auto_add_folder_videos: bool) -> Self {
+        if let [file] = files {
+            return build_playlist(file, auto_add_folder_videos).into();
+        }
+        let mut paths = dedupe_paths(
+            files
+                .iter()
+                .map(|f| std::path::absolute(f).unwrap_or_else(|_| f.clone())),
+        );
+        sort_paths_naturally(&mut paths);
+        Self {
+            items: paths.into_iter().map(PlaylistItem::new).collect(),
+            current: 0,
+        }
+    }
+
+    pub fn items(&self) -> &[PlaylistItem] {
+        &self.items
+    }
+
+    pub fn current_index(&self) -> usize {
+        self.current
+    }
+
+    pub fn current(&self) -> Option<&PlaylistItem> {
+        self.items.get(self.current)
+    }
+
+    pub fn has_previous(&self) -> bool {
+        self.current > 0
+    }
+
+    pub fn has_next(&self) -> bool {
+        self.current + 1 < self.items.len()
+    }
+
+    /// رفتن به یک آیتم؛ جای نامعتبر چیزی را تغییر نمی‌دهد و `None` می‌دهد.
+    pub fn select(&mut self, index: usize) -> Option<&PlaylistItem> {
+        if index >= self.items.len() {
+            return None;
+        }
+        self.current = index;
+        self.current()
+    }
+
+    pub fn go_previous(&mut self) -> Option<&PlaylistItem> {
+        self.select(self.current.checked_sub(1)?)
+    }
+
+    pub fn go_next(&mut self) -> Option<&PlaylistItem> {
+        self.select(self.current + 1)
+    }
+}
+
+fn is_rtl_letter(ch: char) -> bool {
+    matches!(ch, '\u{0590}'..='\u{08FF}' | '\u{FB1D}'..='\u{FDFF}' | '\u{FE70}'..='\u{FEFC}')
+        && digit_value(ch).is_none()
+}
+
+/// نام فایل برای نمایش در متن راست‌به‌چپ.
+///
+/// بدون این کار «قسمت 2.mp4» به شکل «mp4.2» دیده می‌شود. هر تکهٔ بدون حرف فارسی
+/// (مثل `2.mp4`) با نویسه‌های نامرئی یونیکد جدا می‌شود تا ترتیب درونش حفظ شود.
+pub fn display_name(name: &str) -> String {
+    if !name.chars().any(is_rtl_letter) {
+        return name.to_owned();
+    }
+    wrap_latin_words(name, '\u{2066}', '\u{2069}')
+}
+
+/// نام فایل برای نوار عنوان ویندوز.
+///
+/// نوار عنوان نویسه‌های جداساز [`display_name`] را نادیده می‌گیرد، ولی نویسه‌های
+/// قدیمی‌تر «جاسازی» را می‌فهمد.
+pub fn title_name(name: &str) -> String {
+    if !name.chars().any(is_rtl_letter) {
+        return name.to_owned();
+    }
+    let words = wrap_latin_words(name, '\u{202A}', '\u{202C}');
+    format!("\u{202B}{words}\u{202C}")
+}
+
+fn wrap_latin_words(name: &str, open: char, close: char) -> String {
+    name.split(' ')
+        .map(|word| {
+            if word.is_empty() || word.chars().any(is_rtl_letter) {
+                word.to_owned()
+            } else {
+                format!("{open}{word}{close}")
+            }
+        })
+        .collect::<Vec<_>>()
+        .join(" ")
+}
+
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn requirement_example_previous_is_1_and_next_is_10() {
+        let dir = tempfile::tempdir().unwrap();
+        for n in ["قسمت 10.mp4", "قسمت 2.mp4", "قسمت 1.mp4", "جلد.jpg"] {
+            fs::write(dir.path().join(n), "").unwrap();
+        }
+        let mut list = Playlist::open(&[dir.path().join("قسمت 2.mp4")], true);
+        assert_eq!(list.current().unwrap().name, "قسمت 2.mp4");
+        assert_eq!(list.go_previous().unwrap().name, "قسمت 1.mp4");
+        assert!(!list.has_previous());
+        assert_eq!(list.go_previous(), None);
+        assert_eq!(list.current().unwrap().name, "قسمت 1.mp4");
+        list.go_next();
+        assert_eq!(list.go_next().unwrap().name, "قسمت 10.mp4");
+        assert!(!list.has_next());
+        assert_eq!(list.go_next(), None);
+        assert_eq!(list.select(9), None);
+        assert_eq!(list.current_index(), 2);
+    }
+
+    #[test]
+    fn several_files_keep_only_the_users_selection() {
+        let dir = tempfile::tempdir().unwrap();
+        for n in ["ep 1.mp4", "ep 2.mp4", "ep 10.mp4"] {
+            fs::write(dir.path().join(n), "").unwrap();
+        }
+        let files = ["ep 10.mp4", "ep 2.mp4", "ep 10.mp4"].map(|n| dir.path().join(n));
+        let list = Playlist::open(&files, true);
+        let names: Vec<_> = list.items().iter().map(|i| i.name.as_str()).collect();
+        assert_eq!(names, ["ep 2.mp4", "ep 10.mp4"]);
+    }
+
+    #[test]
+    fn an_empty_playlist_has_nowhere_to_go() {
+        let mut list = Playlist::default();
+        assert_eq!(list.current(), None);
+        assert!(!list.has_next() && !list.has_previous());
+        assert_eq!(list.go_next(), None);
+    }
+
+    #[test]
+    fn display_name_isolates_latin_parts_only_in_persian_names() {
+        assert_eq!(display_name("قسمت 2.mp4"), "قسمت \u{2066}2.mp4\u{2069}");
+        assert_eq!(display_name("Episode 2.mp4"), "Episode 2.mp4");
+        assert_eq!(display_name("قسمت۲.mp4"), "قسمت۲.mp4");
+        assert_eq!(display_name("۲.mp4"), "۲.mp4");
+    }
+
+    #[test]
+    fn title_name_embeds_persian_names_only() {
+        assert_eq!(
+            title_name("قسمت 2.mp4"),
+            "\u{202B}قسمت \u{202A}2.mp4\u{202C}\u{202C}"
+        );
+        assert_eq!(title_name("Episode 2.mp4"), "Episode 2.mp4");
+    }
+
     use super::*;
 
     fn names(list: &BuiltPlaylist) -> Vec<&str> {
