@@ -5,3 +5,5 @@ target/
 .vscode/
 Thumbs.db
 .qmlls.ini
+
+/MakaPlayer-*-setup.exe

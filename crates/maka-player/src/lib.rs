@@ -6,6 +6,7 @@
 //! همهٔ فرمان‌ها ناهمگام‌اند تا نخ رابط کاربری هیچ‌وقت منتظر mpv نماند.
 
 mod sys;
+mod tracks;
 
 use std::cell::RefCell;
 use std::ffi::{CStr, CString, c_char, c_int, c_void};
@@ -16,6 +17,7 @@ use std::sync::Arc;
 
 use maka_core::PlaybackState;
 use sys::Api;
+pub use tracks::{Track, TrackKind};
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum PlayerError {
@@ -88,6 +90,9 @@ impl Handle {
     }
 }
 
+/// کدهای زبان فارسی در فایل‌های ویدئو.
+const PERSIAN: &str = "fa,fas,per,pes";
+
 const OPTIONS: &[(&str, &str)] = &[
     ("vo", "libmpv"),
     ("hwdec", "auto-safe"),
@@ -96,8 +101,14 @@ const OPTIONS: &[(&str, &str)] = &[
     // زمان نمایش را رابط تعیین می‌کند؛ mpv نباید نخ رابط را معطل کند.
     ("video-timing-offset", "0"),
     ("keep-open", "yes"),
-    ("sub-auto", "fuzzy"),
+    // «شبیه بودن» کافی نیست: زیرنویس «قسمت 10» نباید روی «قسمت 1» بیفتد.
+    ("sub-auto", "exact"),
+    // زیرنویس‌های قدیمی فارسی یونیکد نیستند؛ فایل UTF-8 همچنان همان UTF-8 خوانده می‌شود.
+    ("sub-codepage", "cp1256"),
+    ("slang", PERSIAN),
     ("volume-max", "100"),
+    // بدون دستگاه صدا هم ویدئو پخش شود و ترک صدا انتخاب‌شده بماند.
+    ("audio-fallback-to-null", "yes"),
     // رفتار برنامه نباید به تنظیمات یا اسکریپت‌های mpv نصب‌شده وابسته باشد.
     ("config", "no"),
     ("load-scripts", "no"),
@@ -116,6 +127,9 @@ const OBSERVED: &[(&CStr, c_int)] = &[
     (c"duration", sys::FORMAT_DOUBLE),
     (c"volume", sys::FORMAT_DOUBLE),
     (c"frame-drop-count", sys::FORMAT_DOUBLE),
+    (c"sub-delay", sys::FORMAT_DOUBLE),
+    (c"audio-delay", sys::FORMAT_DOUBLE),
+    (c"track-list", sys::FORMAT_NODE),
 ];
 
 /// آخرین وضعیت شناخته‌شدهٔ پخش.
@@ -127,6 +141,9 @@ pub struct Status {
     pub volume: f64,
     pub muted: bool,
     pub dropped_frames: u64,
+    /// ثانیه؛ عدد مثبت یعنی دیرتر از تصویر.
+    pub subtitle_delay: f64,
+    pub audio_delay: f64,
     /// علت پخش نشدن فایل، اگر `state` برابر `Stopped` باشد.
     pub error: Option<String>,
 }
@@ -146,6 +163,11 @@ struct Model {
     volume: f64,
     muted: bool,
     dropped: f64,
+    subtitle_delay: f64,
+    audio_delay: f64,
+    tracks: Vec<Track>,
+    /// کاربر زیرنویس را خاموش کرده است؛ در فایل بعدی هم خاموش می‌ماند.
+    subtitles_off: bool,
     error: Option<String>,
 }
 
@@ -162,6 +184,10 @@ impl Default for Model {
             volume: 100.0,
             muted: false,
             dropped: 0.0,
+            subtitle_delay: 0.0,
+            audio_delay: 0.0,
+            tracks: Vec::new(),
+            subtitles_off: false,
             error: None,
         }
     }
@@ -174,6 +200,7 @@ impl Model {
             wants_play: true,
             volume: self.volume,
             muted: self.muted,
+            subtitles_off: self.subtitles_off,
             ..Self::default()
         };
     }
@@ -212,6 +239,8 @@ impl Model {
             "time-pos" => self.position = value.unwrap_or(0.0),
             "duration" => self.duration = value.unwrap_or(0.0),
             "volume" => self.volume = value.unwrap_or(self.volume),
+            "sub-delay" => self.subtitle_delay = value.unwrap_or(0.0),
+            "audio-delay" => self.audio_delay = value.unwrap_or(0.0),
             "frame-drop-count" => self.dropped = value.unwrap_or(0.0),
             _ => {}
         }
@@ -223,7 +252,12 @@ impl Model {
 pub struct Poll {
     /// فایل آمادهٔ نمایش است؛ پس از کشیدن اولین فریم [`Player::begin`] صدا زده شود.
     pub ready: bool,
+    /// فایلی که با [`Player::add_track`] داده شد زیرنویس یا صدای قابل استفاده‌ای نداشت.
+    pub track_rejected: bool,
 }
+
+/// نشانهٔ پاسخ [`Player::add_track`] در رویدادهای mpv.
+const ADD_TRACK: u64 = 1;
 
 /// یک پخش‌کنندهٔ مستقل؛ هر پنجره یکی دارد.
 pub struct Player {
@@ -283,6 +317,16 @@ impl Player {
         self.model.borrow_mut().opening();
         // با مکث باز می‌شود تا آماده شدن پردازندهٔ گرافیک فریم‌های اول را نیندازد.
         self.set_flag("pause", true)?;
+        // انتخاب و تأخیر فایل قبلی به این فایل ربطی ندارد؛ زبان ترجیحی می‌ماند.
+        let subtitles = if self.model.borrow().subtitles_off {
+            "no"
+        } else {
+            "auto"
+        };
+        self.set_text("sid", subtitles)?;
+        self.set_text("aid", "auto")?;
+        self.set_subtitle_delay(0.0)?;
+        self.set_audio_delay(0.0)?;
         self.command(&["loadfile", file, "replace"])
     }
 
@@ -351,6 +395,67 @@ impl Player {
         self.set_number("sub-pos", percent.clamp(0.0, 100.0).round())
     }
 
+    /// اندازهٔ متن زیرنویس بر حسب درصد اندازهٔ عادی.
+    pub fn set_subtitle_size(&self, percent: f64) -> Result<(), PlayerError> {
+        self.set_number("sub-scale", percent.clamp(10.0, 1000.0) / 100.0)
+    }
+
+    pub fn set_subtitle_delay(&self, seconds: f64) -> Result<(), PlayerError> {
+        self.set_number("sub-delay", seconds)
+    }
+
+    pub fn set_audio_delay(&self, seconds: f64) -> Result<(), PlayerError> {
+        self.set_number("audio-delay", seconds)
+    }
+
+    pub fn tracks(&self) -> Vec<Track> {
+        self.model.borrow().tracks.clone()
+    }
+
+    /// انتخاب یک ترک؛ `None` فقط زیرنویس را خاموش می‌کند.
+    ///
+    /// زبان ترک انتخاب‌شده برای فایل‌های بعدی هم ترجیح داده می‌شود.
+    pub fn select_track(&self, kind: TrackKind, id: Option<i64>) -> Result<(), PlayerError> {
+        let Some(id) = id else {
+            if kind == TrackKind::Subtitle {
+                self.model.borrow_mut().subtitles_off = true;
+                self.set_text("sid", "no")?;
+            }
+            return Ok(());
+        };
+        let language = {
+            let mut model = self.model.borrow_mut();
+            if kind == TrackKind::Subtitle {
+                model.subtitles_off = false;
+            }
+            model
+                .tracks
+                .iter()
+                .find(|t| t.kind == kind && t.id == id)
+                .and_then(|t| t.language.clone())
+        };
+        if let Some(language) = language {
+            let languages = match kind {
+                TrackKind::Audio => language,
+                TrackKind::Subtitle => format!("{language},{PERSIAN}"),
+            };
+            self.set_text(kind.language_option(), &languages)?;
+        }
+        self.set_text(kind.selection_property(), &id.to_string())
+    }
+
+    /// افزودن فایل زیرنویس یا دوبله به ویدئوی باز و انتخاب آن.
+    pub fn add_track(&self, kind: TrackKind, file: &Path) -> Result<(), PlayerError> {
+        if !self.model.borrow().loaded {
+            return Ok(());
+        }
+        let file = file.to_str().ok_or(PlayerError::InvalidPath)?;
+        if kind == TrackKind::Subtitle {
+            self.model.borrow_mut().subtitles_off = false;
+        }
+        self.request(ADD_TRACK, &[kind.add_command(), file, "select"])
+    }
+
     pub fn status(&self) -> Status {
         let model = self.model.borrow();
         Status {
@@ -360,6 +465,8 @@ impl Player {
             volume: model.volume,
             muted: model.muted,
             dropped_frames: model.dropped as u64,
+            subtitle_delay: model.subtitle_delay,
+            audio_delay: model.audio_delay,
             error: model.error.clone(),
         }
     }
@@ -387,6 +494,7 @@ impl Player {
                 sys::EVENT_COMMAND_REPLY if event.error < 0 => {
                     // مثلاً seek در فایلی که قابل جابه‌جایی نیست؛ پخش ادامه دارد.
                     eprintln!("mpv: {}", self.handle.error_text(event.error));
+                    poll.track_rejected |= event.reply_userdata == ADD_TRACK;
                 }
                 sys::EVENT_PROPERTY_CHANGE => {
                     let property = unsafe { &*event.data.cast::<sys::MpvEventProperty>() };
@@ -401,6 +509,10 @@ impl Player {
                             let value = unsafe { *property.data.cast::<f64>() };
                             model.number(&name, Some(value));
                         }
+                        sys::FORMAT_NODE => {
+                            let node = unsafe { &*property.data.cast::<sys::MpvNode>() };
+                            model.tracks = unsafe { tracks::read_tracks(node) };
+                        }
                         _ => {
                             model.flag(&name, None);
                             model.number(&name, None);
@@ -413,6 +525,10 @@ impl Player {
     }
 
     fn command(&self, args: &[&str]) -> Result<(), PlayerError> {
+        self.request(0, args)
+    }
+
+    fn request(&self, reply: u64, args: &[&str]) -> Result<(), PlayerError> {
         let args = args
             .iter()
             .map(|a| c_string(a))
@@ -421,7 +537,7 @@ impl Player {
         pointers.push(ptr::null());
         // mpv آرگومان‌ها را پیش از برگشت کپی می‌کند.
         let code =
-            unsafe { (self.handle.api.command_async)(self.handle.raw, 0, pointers.as_ptr()) };
+            unsafe { (self.handle.api.command_async)(self.handle.raw, reply, pointers.as_ptr()) };
         self.handle.check(code)
     }
 
@@ -432,6 +548,12 @@ impl Player {
 
     fn set_number(&self, name: &str, mut value: f64) -> Result<(), PlayerError> {
         self.set_property(name, sys::FORMAT_DOUBLE, (&raw mut value).cast())
+    }
+
+    fn set_text(&self, name: &str, value: &str) -> Result<(), PlayerError> {
+        let value = c_string(value)?;
+        let mut pointer = value.as_ptr();
+        self.set_property(name, sys::FORMAT_STRING, (&raw mut pointer).cast())
     }
 
     fn set_property(
@@ -616,6 +738,24 @@ mod tests {
         m.number("time-pos", Some(12.0));
         m.opening();
         assert_eq!((m.volume, m.muted, m.position), (35.0, true, 0.0));
+    }
+
+    #[test]
+    fn opening_another_file_forgets_tracks_but_not_that_subtitles_are_off() {
+        let mut m = playing();
+        m.subtitles_off = true;
+        m.number("sub-delay", Some(0.5));
+        m.tracks.push(Track {
+            kind: TrackKind::Subtitle,
+            id: 1,
+            title: None,
+            language: None,
+            external_file: None,
+            selected: true,
+        });
+        m.opening();
+        assert!(m.subtitles_off && m.tracks.is_empty());
+        assert_eq!(m.subtitle_delay, 0.0);
     }
 
     #[test]

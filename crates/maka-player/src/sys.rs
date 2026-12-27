@@ -19,8 +19,37 @@ pub struct MpvRenderContext {
     _opaque: [u8; 0],
 }
 
+pub const FORMAT_STRING: c_int = 1;
 pub const FORMAT_FLAG: c_int = 3;
+pub const FORMAT_INT64: c_int = 4;
 pub const FORMAT_DOUBLE: c_int = 5;
+pub const FORMAT_NODE: c_int = 6;
+pub const FORMAT_NODE_ARRAY: c_int = 7;
+pub const FORMAT_NODE_MAP: c_int = 8;
+
+/// مقدار یک گره؛ `format` می‌گوید کدام عضو معتبر است.
+#[repr(C)]
+pub union MpvNodeValue {
+    pub string: *const c_char,
+    pub flag: c_int,
+    pub int64: i64,
+    pub double: f64,
+    pub list: *const MpvNodeList,
+}
+
+#[repr(C)]
+pub struct MpvNode {
+    pub value: MpvNodeValue,
+    pub format: c_int,
+}
+
+#[repr(C)]
+pub struct MpvNodeList {
+    pub num: c_int,
+    pub values: *const MpvNode,
+    /// فقط در نگاشت؛ در آرایه خالی است.
+    pub keys: *const *const c_char,
+}
 
 pub const EVENT_NONE: c_int = 0;
 pub const EVENT_COMMAND_REPLY: c_int = 5;

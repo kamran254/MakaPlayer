@@ -85,7 +85,12 @@ pub struct Settings {
     pub always_on_top: AlwaysOnTop,
     pub open_mode: OpenMode,
     pub auto_add_folder_videos: bool,
+    /// اندازهٔ متن زیرنویس، بر حسب درصد اندازهٔ عادی.
+    pub subtitle_size: u32,
 }
+
+/// بازهٔ مجاز [`Settings::subtitle_size`].
+pub const SUBTITLE_SIZES: std::ops::RangeInclusive<u32> = 50..=200;
 
 impl Default for Settings {
     fn default() -> Self {
@@ -93,6 +98,7 @@ impl Default for Settings {
             always_on_top: AlwaysOnTop::Off,
             open_mode: OpenMode::Replace,
             auto_add_folder_videos: true,
+            subtitle_size: 100,
         }
     }
 }
@@ -122,6 +128,12 @@ impl Settings {
             .and_then(|v| v.as_bool())
         {
             settings.auto_add_folder_videos = value;
+        }
+        if let Some(value) = table.get("subtitle_size").and_then(|v| v.as_integer())
+            && let Ok(value) = u32::try_from(value)
+            && SUBTITLE_SIZES.contains(&value)
+        {
+            settings.subtitle_size = value;
         }
 
         settings
@@ -288,6 +300,21 @@ mod tests {
     }
 
     #[test]
+    fn subtitle_size_outside_the_range_is_ignored() {
+        for text in [
+            "subtitle_size = 5",
+            "subtitle_size = -1",
+            "subtitle_size = 9999",
+        ] {
+            assert_eq!(Settings::from_toml(text).subtitle_size, 100, "{text}");
+        }
+        assert_eq!(
+            Settings::from_toml("subtitle_size = 150").subtitle_size,
+            150
+        );
+    }
+
+    #[test]
     fn unknown_keys_are_ignored() {
         let s = Settings::from_toml("future_option = true\nalways_on_top = \"playing\"\n");
         assert_eq!(s.always_on_top, AlwaysOnTop::Playing);
@@ -305,6 +332,7 @@ mod tests {
                 always_on_top: AlwaysOnTop::Playing,
                 open_mode: OpenMode::NewWindow,
                 auto_add_folder_videos: false,
+                subtitle_size: 130,
             })
             .unwrap();
         drop(store);
@@ -313,6 +341,7 @@ mod tests {
         assert_eq!(reopened.get().always_on_top, AlwaysOnTop::Playing);
         assert_eq!(reopened.get().open_mode, OpenMode::NewWindow);
         assert!(!reopened.get().auto_add_folder_videos);
+        assert_eq!(reopened.get().subtitle_size, 130);
     }
 
     #[test]

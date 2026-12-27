@@ -1,0 +1,25 @@
+Maka Player
+===========
+Source code: https://github.com/kamran254/MakaPlayer (MIT, see MIT.txt)
+
+This installer bundles software by other authors.
+
+libmpv-2.dll
+  mpv media player library, statically linked with FFmpeg, libass and others.
+  Unmodified build "mpv-dev-x86_64-20261108-git-55d3feb45c" from
+  https://sourceforge.net/projects/mpv-player-windows/files/libmpv/
+  mpv is licensed under the GNU GPL version 2 or later. The FFmpeg libraries
+  in this kind of build are used under the GNU GPL version 3 or later, so the
+  library as a whole, and this installed package, are distributed under the
+  terms of the GNU GPL version 3 (GPL-3.0.txt).
+  Source code:
+    https://github.com/mpv-player/mpv (commit 55d3feb45c)
+    https://github.com/FFmpeg/FFmpeg
+    build scripts: https://github.com/shinchiro/mpv-winbuild-cmake
+
+Slint
+  User interface toolkit, https://slint.dev, used under the GNU GPL version 3.
+  Source code: https://github.com/slint-ui/slint (version 1.19.1)
+
+Other Rust libraries are listed, with versions, in Cargo.lock in the source code
+of Maka Player and are available from https://crates.io.

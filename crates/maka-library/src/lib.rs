@@ -415,6 +415,16 @@ mod tests {
         assert_eq!(title_name("Episode 2.mp4"), "Episode 2.mp4");
     }
 
+    #[test]
+    fn installer_registers_the_same_extensions() {
+        let script = include_str!("../../../installer/maka-player.nsi");
+        let registered: Vec<_> = script
+            .lines()
+            .filter_map(|line| line.trim().strip_prefix("!insertmacro ${ACTION} "))
+            .collect();
+        assert_eq!(registered, VIDEO_EXTENSIONS);
+    }
+
     use super::*;
 
     fn names(list: &BuiltPlaylist) -> Vec<&str> {

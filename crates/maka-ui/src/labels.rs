@@ -1,0 +1,127 @@
+//! متن‌هایی که برای ترک‌ها و تأخیرها نشان داده می‌شود.
+
+use std::path::Path;
+
+use maka_library::display_name;
+use maka_player::{Track, TrackKind};
+
+/// نام یک ترک در پنل؛ `number` جای آن بین ترک‌های هم‌نوع است.
+pub fn track_label(track: &Track, number: usize) -> String {
+    let language = track.language.as_deref().map(language_name);
+    let file = track
+        .external_file
+        .as_deref()
+        .map(|f| display_name(&file_name(f)));
+    // mpv عنوان فایل جدا را از نام خودش می‌سازد؛ نام کامل فایل روشن‌تر است.
+    let title = file.or_else(|| track.title.as_deref().map(display_name));
+    match (language, title) {
+        (Some(language), Some(title)) => format!("{language}، {title}"),
+        (Some(text), None) | (None, Some(text)) => text,
+        (None, None) => match track.kind {
+            TrackKind::Audio => format!("صدای {number}"),
+            TrackKind::Subtitle => format!("زیرنویس {number}"),
+        },
+    }
+}
+
+fn file_name(path: &str) -> String {
+    // مسیر ویندوز روی سیستم‌های دیگر هم درست جدا شود.
+    let name = path.rsplit(['/', '\\']).next().unwrap_or(path);
+    Path::new(name)
+        .file_name()
+        .map_or_else(|| path.to_owned(), |n| n.to_string_lossy().into_owned())
+}
+
+/// نام فارسی زبان؛ کد ناشناخته همان‌طور که هست نشان داده می‌شود.
+fn language_name(code: &str) -> String {
+    // «fa-IR» و «fa» یک زبان‌اند.
+    let base = code.split(['-', '_']).next().unwrap_or(code);
+    let name = match base.to_ascii_lowercase().as_str() {
+        "fa" | "fas" | "per" | "pes" => "فارسی",
+        "en" | "eng" => "انگلیسی",
+        "ar" | "ara" => "عربی",
+        "tr" | "tur" => "ترکی",
+        "az" | "aze" => "آذربایجانی",
+        "ku" | "kur" | "ckb" | "kmr" => "کردی",
+        "fr" | "fra" | "fre" => "فرانسوی",
+        "de" | "deu" | "ger" => "آلمانی",
+        "es" | "spa" => "اسپانیایی",
+        "it" | "ita" => "ایتالیایی",
+        "pt" | "por" => "پرتغالی",
+        "ru" | "rus" => "روسی",
+        "hi" | "hin" => "هندی",
+        "ur" | "urd" => "اردو",
+        "ja" | "jpn" => "ژاپنی",
+        "ko" | "kor" => "کره‌ای",
+        "zh" | "zho" | "chi" => "چینی",
+        "und" => "زبان نامشخص",
+        _ => return display_code(code),
+    };
+    name.to_owned()
+}
+
+fn display_code(code: &str) -> String {
+    format!("\u{2066}{code}\u{2069}")
+}
+
+/// تأخیر نسبت به تصویر، با یک رقم اعشار.
+pub fn delay_label(seconds: f64) -> String {
+    let tenths = (seconds * 10.0).round() as i64;
+    if tenths == 0 {
+        return "بدون تأخیر".into();
+    }
+    let direction = if tenths > 0 {
+        "دیرتر"
+    } else {
+        "زودتر"
+    };
+    let number = tenths.unsigned_abs();
+    let number = if number.is_multiple_of(10) {
+        (number / 10).to_string()
+    } else {
+        format!("{}.{}", number / 10, number % 10)
+    };
+    format!("{number} ثانیه {direction}")
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn track(language: Option<&str>, title: Option<&str>, file: Option<&str>) -> Track {
+        Track {
+            kind: TrackKind::Subtitle,
+            id: 1,
+            title: title.map(Into::into),
+            language: language.map(Into::into),
+            external_file: file.map(Into::into),
+            selected: false,
+        }
+    }
+
+    #[test]
+    fn labels_use_what_the_file_says() {
+        assert_eq!(track_label(&track(Some("per"), None, None), 1), "فارسی");
+        assert_eq!(
+            track_label(&track(Some("fa-IR"), Some("کامل"), None), 1),
+            "فارسی، کامل"
+        );
+        assert_eq!(track_label(&track(None, None, None), 3), "زیرنویس 3");
+        assert_eq!(
+            track_label(&track(None, Some("x"), Some("D:\\فیلم\\a.srt")), 1),
+            "a.srt"
+        );
+        assert_eq!(
+            track_label(&track(Some("xx"), None, None), 1),
+            "\u{2066}xx\u{2069}"
+        );
+    }
+
+    #[test]
+    fn delays_are_rounded_and_signed() {
+        assert_eq!(delay_label(0.0), "بدون تأخیر");
+        assert_eq!(delay_label(-0.04), "بدون تأخیر");
+        assert_eq!(delay_label(0.30000000000000004), "0.3 ثانیه دیرتر");
+        assert_eq!(delay_label(-1.0), "1 ثانیه زودتر");
+    }
+}

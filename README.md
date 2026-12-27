@@ -4,9 +4,9 @@
 
 An open source, customizable video player for Windows 10 and 11, written in Rust.
 
-> **وضعیت:** در مراحل اولیه. ویدئو را پخش می‌کند و فهرست پخش، زیرنویس کنار فایل و سه تنظیم [REQUIREMENTS.md](REQUIREMENTS.md) را دارد. هنوز نصب‌کننده و انتخاب ترک ندارد.
+> **وضعیت:** در مراحل اولیه. ویدئو را پخش می‌کند و فهرست پخش، انتخاب زیرنویس و صدا، نصب‌کننده و سه تنظیم [REQUIREMENTS.md](REQUIREMENTS.md) را دارد.
 >
-> **Status:** early development. It plays video, with a playlist, sidecar subtitles and the three settings in [REQUIREMENTS.md](REQUIREMENTS.md). There is no installer or track selection yet.
+> **Status:** early development. It plays video, with a playlist, subtitle and audio track selection, an installer and the three settings in [REQUIREMENTS.md](REQUIREMENTS.md).
 
 ## ساخت و اجرا / Build and run
 
@@ -32,6 +32,7 @@ Playback needs `libmpv-2.dll` next to `MakaPlayer.exe`. It is loaded at run time
 | Page Up, Page Down | ویدئوی قبلی و بعدی / Previous, next |
 | F, F11 | تمام‌صفحه / Full screen |
 | L | فهرست پخش / Playlist |
+| S | زیرنویس و صدا / Subtitles and audio |
 | Ctrl+O | باز کردن فایل / Open file |
 | Esc | بستن پنل یا خروج از تمام‌صفحه / Close panel, leave full screen |
 
@@ -45,4 +46,6 @@ Playback needs `libmpv-2.dll` next to `MakaPlayer.exe`. It is loaded at run time
 
 ## مجوز / License
 
-[MIT](LICENSE)
+کد: [MIT](LICENSE). بستهٔ نصب ویندوز به‌خاطر libmpv با شرایط GPLv3 پخش می‌شود؛ [توضیح](installer/README.md).
+
+Code: [MIT](LICENSE). The Windows installer bundles libmpv and is distributed under the GPLv3; see [installer](installer/README.md).

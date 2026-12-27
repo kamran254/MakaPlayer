@@ -13,8 +13,8 @@ use maka_core::{
     OpenDecision, OpenSource, PlaybackState, WindowContext, WindowId, always_on_top, decide_open,
 };
 use maka_library::{Playlist, VIDEO_EXTENSIONS, display_name, title_name};
-use maka_player::{Player, PlayerError};
-use maka_settings::{AlwaysOnTop, OpenMode, Settings, SettingsStore};
+use maka_player::{Player, PlayerError, Track, TrackKind};
+use maka_settings::{AlwaysOnTop, OpenMode, SUBTITLE_SIZES, Settings, SettingsStore};
 use slint::winit_030::winit::dpi::{LogicalPosition, LogicalSize};
 use slint::winit_030::winit::event::{ElementState, KeyEvent, WindowEvent};
 use slint::winit_030::winit::keyboard::{Key, KeyCode, PhysicalKey};
@@ -24,6 +24,7 @@ use slint::{
     TimerMode, VecModel,
 };
 
+use crate::labels::{delay_label, track_label};
 use crate::video::Video;
 
 slint::include_modules!();
@@ -32,6 +33,14 @@ const HIDE_CONTROLS_AFTER: Duration = Duration::from_secs(3);
 const NOTICE_TIME: Duration = Duration::from_secs(4);
 /// ارتفاع نوار کنترل؛ با `Theme.bar-height` یکی است.
 const BAR_HEIGHT: f32 = 92.0;
+
+const DELAY_STEP: f64 = 0.1;
+const SIZE_STEP: i32 = 10;
+
+const SUBTITLE_EXTENSIONS: &[&str] = &["srt", "ass", "ssa", "vtt", "sub", "idx", "sup", "smi"];
+const AUDIO_EXTENSIONS: &[&str] = &[
+    "mka", "mp3", "aac", "m4a", "ac3", "eac3", "dts", "flac", "ogg", "opus", "wav",
+];
 
 struct App {
     settings: SettingsStore,
@@ -140,6 +149,8 @@ struct PlayerWindow {
     /// فایلی که پیش از آماده شدن OpenGL خواسته شده است.
     pending: RefCell<Option<PathBuf>>,
     subtitle_position: Cell<f64>,
+    /// ترک‌هایی که اکنون در پنل نشان داده شده‌اند.
+    tracks: RefCell<Vec<Track>>,
     hide_timer: Timer,
     notice_timer: Timer,
     clock_timer: Timer,
@@ -169,6 +180,7 @@ impl PlayerWindow {
             playlist: RefCell::default(),
             pending: RefCell::new(None),
             subtitle_position: Cell::new(100.0),
+            tracks: RefCell::default(),
             hide_timer: Timer::default(),
             notice_timer: Timer::default(),
             clock_timer: Timer::default(),
@@ -306,6 +318,26 @@ impl PlayerWindow {
             this.set_fullscreen(!this.ui.window().is_fullscreen())
         });
         on!(on_leave_fullscreen, |this| this.set_fullscreen(false));
+        on!(on_choose_subtitle, |this, id| {
+            let id = (id > 0).then_some(i64::from(id));
+            this.run(|p| p.select_track(TrackKind::Subtitle, id))
+        });
+        on!(on_choose_audio, |this, id| {
+            this.run(|p| p.select_track(TrackKind::Audio, Some(id.into())))
+        });
+        on!(on_add_subtitle, |this| {
+            this.ask_for_track(TrackKind::Subtitle)
+        });
+        on!(on_add_audio, |this| this.ask_for_track(TrackKind::Audio));
+        on!(on_step_subtitle_delay, |this, step| {
+            this.run(|p| p.set_subtitle_delay(next_delay(p.status().subtitle_delay, step)))
+        });
+        on!(on_step_audio_delay, |this, step| {
+            this.run(|p| p.set_audio_delay(next_delay(p.status().audio_delay, step)))
+        });
+        self.ui.on_step_subtitle_size(|step| {
+            change_settings(|s| s.subtitle_size = next_size(s.subtitle_size, step));
+        });
         self.ui.on_clock(|seconds| clock(seconds.into()).into());
         self.ui.on_choose_top_mode(|mode| {
             change_settings(|s| {
@@ -389,7 +421,7 @@ impl PlayerWindow {
                         Timer::single_shot(Duration::from_millis(50), move || {
                             let files: Vec<_> =
                                 dropped.take().into_iter().filter(|f| f.is_file()).collect();
-                            this.open_here(&files);
+                            this.receive_dropped(files);
                         });
                     }
                 }
@@ -411,6 +443,7 @@ impl PlayerWindow {
             (PhysicalKey::Code(KeyCode::KeyO), true) => self.ui.invoke_open_file(),
             (PhysicalKey::Code(KeyCode::KeyF), false) => self.ui.invoke_toggle_fullscreen(),
             (PhysicalKey::Code(KeyCode::KeyM), false) => self.ui.invoke_toggle_mute(),
+            (PhysicalKey::Code(KeyCode::KeyS), false) => self.ui.invoke_show_panel(Panel::Tracks),
             (PhysicalKey::Code(KeyCode::KeyL), false) => self.ui.invoke_show_panel(Panel::Playlist),
             _ => return false,
         }
@@ -436,10 +469,56 @@ impl PlayerWindow {
         }
     }
 
+    /// فایل زیرنویس به ویدئوی باز افزوده می‌شود و بقیه باز می‌شوند.
+    fn receive_dropped(&self, files: Vec<PathBuf>) {
+        let (subtitles, videos): (Vec<_>, Vec<_>) = files.into_iter().partition(|f| {
+            f.extension()
+                .and_then(|e| e.to_str())
+                .is_some_and(|e| SUBTITLE_EXTENSIONS.contains(&e.to_ascii_lowercase().as_str()))
+        });
+        self.open_here(&videos);
+        if !videos.is_empty() || subtitles.is_empty() {
+            return;
+        }
+        if self.is_empty() {
+            self.notify("اول ویدئو را باز کنید، بعد زیرنویس را اضافه کنید.");
+        }
+        for file in subtitles {
+            self.run(|p| p.add_track(TrackKind::Subtitle, &file));
+        }
+    }
+
+    fn ask_for_track(self: &Rc<Self>, kind: TrackKind) {
+        let (title, extensions) = match kind {
+            TrackKind::Subtitle => ("افزودن زیرنویس", SUBTITLE_EXTENSIONS),
+            TrackKind::Audio => ("افزودن صدا یا دوبله", AUDIO_EXTENSIONS),
+        };
+        self.pick_files(title, extensions, move |this, files| {
+            for file in files {
+                this.run(|p| p.add_track(kind, &file));
+            }
+        });
+    }
+
     fn ask_for_files(self: &Rc<Self>) {
+        self.pick_files(
+            "باز کردن ویدئو",
+            VIDEO_EXTENSIONS,
+            |this, files| {
+                this.open_here(&files);
+            },
+        );
+    }
+
+    fn pick_files(
+        self: &Rc<Self>,
+        title: &str,
+        extensions: &[&str],
+        then: impl FnOnce(Rc<Self>, Vec<PathBuf>) + 'static,
+    ) {
         let mut dialog = rfd::AsyncFileDialog::new()
-            .set_title("باز کردن ویدئو")
-            .add_filter("ویدئو", VIDEO_EXTENSIONS)
+            .set_title(title)
+            .add_filter("فایل‌های قابل استفاده", extensions)
             .add_filter("همهٔ فایل‌ها", &["*"])
             .set_parent(&self.ui.window().window_handle());
         if let Some(folder) = self
@@ -457,7 +536,7 @@ impl PlayerWindow {
             };
             let files: Vec<_> = files.iter().map(|f| f.path().to_path_buf()).collect();
             if let Some(this) = weak.upgrade() {
-                this.open_here(&files);
+                then(this, files);
             }
         });
         if let Err(e) = result {
@@ -508,7 +587,11 @@ impl PlayerWindow {
     /// رویدادهای تازهٔ mpv.
     fn poll(self: &Rc<Self>) {
         let Some(player) = &self.player else { return };
-        if player.poll().ready {
+        let poll = player.poll();
+        if poll.track_rejected {
+            self.notify("این فایل اضافه نشد. زیرنویس یا صدای قابل استفاده‌ای در آن نیست.");
+        }
+        if poll.ready {
             // یک رندر فرصت دارد شیدرها را آماده کند؛ بعد زمان پخش جلو می‌رود.
             self.ui.window().request_redraw();
             let weak = Rc::downgrade(self);
@@ -532,6 +615,11 @@ impl PlayerWindow {
         self.ui.set_playing(playing);
         self.ui.set_volume(status.volume as f32);
         self.ui.set_muted(status.muted);
+        self.ui
+            .set_subtitle_delay(delay_label(status.subtitle_delay).into());
+        self.ui
+            .set_audio_delay(delay_label(status.audio_delay).into());
+        self.show_tracks(player.tracks());
         self.ui.set_message(
             status
                 .error
@@ -543,6 +631,34 @@ impl PlayerWindow {
         self.ui
             .set_on_top(always_on_top(settings().always_on_top, status.state));
         self.place_subtitles();
+    }
+
+    fn show_tracks(&self, tracks: Vec<Track>) {
+        if *self.tracks.borrow() == tracks {
+            return;
+        }
+        let entries = |kind| {
+            let entries: Vec<_> = tracks
+                .iter()
+                .filter(|t| t.kind == kind)
+                .enumerate()
+                .map(|(i, track)| TrackEntry {
+                    id: i32::try_from(track.id).unwrap_or_default(),
+                    label: track_label(track, i + 1).into(),
+                    selected: track.selected,
+                })
+                .collect();
+            entries
+        };
+        let subtitles = entries(TrackKind::Subtitle);
+        self.ui
+            .set_subtitle_shown(subtitles.iter().any(|t| t.selected));
+        self.ui
+            .set_subtitles(ModelRc::new(VecModel::from(subtitles)));
+        self.ui
+            .set_audios(ModelRc::new(VecModel::from(entries(TrackKind::Audio))));
+        self.ui.set_has_tracks(!tracks.is_empty());
+        self.tracks.replace(tracks);
     }
 
     fn show_position(&self) {
@@ -621,6 +737,13 @@ impl PlayerWindow {
         self.ui
             .set_open_in_new_window(settings.open_mode == OpenMode::NewWindow);
         self.ui.set_auto_add(settings.auto_add_folder_videos);
+        self.ui
+            .set_subtitle_size(i32::try_from(settings.subtitle_size).unwrap_or(100));
+        if let Some(player) = &self.player
+            && let Err(e) = player.set_subtitle_size(settings.subtitle_size.into())
+        {
+            eprintln!("subtitles: {e}");
+        }
         self.refresh();
     }
 
@@ -678,6 +801,24 @@ fn quit_after_last_window() {
     if last && let Err(e) = slint::quit_event_loop() {
         eprintln!("quit: {e}");
     }
+}
+
+/// تأخیر بعدی؛ گام صفر یعنی بدون تأخیر.
+fn next_delay(current: f64, step: i32) -> f64 {
+    if step == 0 {
+        return 0.0;
+    }
+    // گرد کردن، تا خطای جمع اعشاری روی هم جمع نشود.
+    ((current / DELAY_STEP).round() + f64::from(step)) * DELAY_STEP
+}
+
+fn next_size(current: u32, step: i32) -> u32 {
+    if step == 0 {
+        return 100;
+    }
+    current
+        .saturating_add_signed(step * SIZE_STEP)
+        .clamp(*SUBTITLE_SIZES.start(), *SUBTITLE_SIZES.end())
 }
 
 fn is_latin(key: &Key) -> bool {
@@ -740,7 +881,21 @@ fn playback_error(reason: &str) -> String {
 
 #[cfg(test)]
 mod tests {
-    use super::{clock, initial_place};
+    use super::{clock, initial_place, next_delay, next_size};
+
+    #[test]
+    fn delay_and_size_steps_stay_exact_and_in_range() {
+        let mut delay = 0.0;
+        for _ in 0..30 {
+            delay = next_delay(delay, 1);
+        }
+        assert!((delay - 3.0_f64).abs() < 1e-9);
+        assert_eq!(next_delay(delay, 0), 0.0);
+        assert_eq!(next_size(200, 1), 200);
+        assert_eq!(next_size(50, -1), 50);
+        assert_eq!(next_size(150, 0), 100);
+        assert_eq!(next_size(100, -1), 90);
+    }
 
     #[test]
     fn windows_open_above_the_taskbar() {

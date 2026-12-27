@@ -24,3 +24,4 @@ slint = { version = "1.19.1", features = ["raw-window-handle-06", "unstable-wini
 
 [build-dependencies]
 slint-build = "1.19.1"
+winresource = "0.1"

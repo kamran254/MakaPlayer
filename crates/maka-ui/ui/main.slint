@@ -1,13 +1,19 @@
 import { ListView, Palette } from "std-widgets.slint";
-import { Theme, Icons, IconButton, Bar, RadioChoice, ToggleChoice, Heading } from "widgets.slint";
+import { Theme, Icons, IconButton, Bar, RadioChoice, ToggleChoice, Heading, Stepper, LinkButton } from "widgets.slint";
 
 export struct PlaylistEntry {
     name: string,
     current: bool,
 }
 
+export struct TrackEntry {
+    id: int,
+    label: string,
+    selected: bool,
+}
+
 export enum TopMode { off, playing, always }
-export enum Panel { none, playlist, settings }
+export enum Panel { none, playlist, tracks, settings }
 
 export component Main inherits Window {
     // ویدئو
@@ -27,6 +33,15 @@ export component Main inherits Window {
     in property <bool> has-previous;
     in property <bool> has-next;
     in property <[PlaylistEntry]> playlist;
+
+    // زیرنویس و صدا
+    in property <[TrackEntry]> subtitles;
+    in property <[TrackEntry]> audios;
+    in property <bool> has-tracks;
+    in property <bool> subtitle-shown;
+    in property <string> subtitle-delay;
+    in property <string> audio-delay;
+    in property <int> subtitle-size;
 
     // تنظیمات
     in property <bool> on-top;
@@ -50,12 +65,21 @@ export component Main inherits Window {
     callback toggle-mute();
     callback toggle-fullscreen();
     callback leave-fullscreen();
+    callback choose-subtitle(int);
+    callback choose-audio(int);
+    callback add-subtitle();
+    callback add-audio();
+    // گام‌ها ۱ یا منفی ۱ هستند و صفر یعنی حالت عادی.
+    callback step-subtitle-delay(int);
+    callback step-audio-delay(int);
+    callback step-subtitle-size(int);
     callback choose-top-mode(TopMode);
     callback choose-new-window(bool);
     callback choose-auto-add(bool);
     pure callback clock(float) -> string;
 
     title: root.title-name == "" ? "Maka Player" : root.title-name + " — Maka Player";
+    icon: @image-url("icon.png");
     preferred-width: 960px;
     preferred-height: 600px;
     min-width: 620px;
@@ -86,6 +110,7 @@ export component Main inherits Window {
             if (event.text.to-lowercase() == "f" || event.text == Key.F11) { root.toggle-fullscreen(); return accept; }
             if (event.text.to-lowercase() == "m") { root.toggle-mute(); return accept; }
             if (event.text.to-lowercase() == "l") { root.show-panel(Panel.playlist); return accept; }
+            if (event.text.to-lowercase() == "s") { root.show-panel(Panel.tracks); return accept; }
             if (event.text == Key.Escape) {
                 if (root.panel != Panel.none) { root.panel = Panel.none; } else { root.leave-fullscreen(); }
                 return accept;
@@ -170,7 +195,7 @@ export component Main inherits Window {
                     clicked => { root.panel = Panel.none; }
                 }
                 Text {
-                    text: root.panel == Panel.playlist ? "فهرست پخش" : "تنظیمات";
+                    text: root.panel == Panel.playlist ? "فهرست پخش" : root.panel == Panel.tracks ? "زیرنویس و صدا" : "تنظیمات";
                     color: Theme.text;
                     font-size: 17px;
                     horizontal-alignment: right;
@@ -203,6 +228,66 @@ export component Main inherits Window {
                     row := TouchArea {
                         mouse-cursor: pointer;
                         clicked => { root.select(index); }
+                    }
+                }
+            }
+
+            if root.panel == Panel.tracks: Flickable {
+                vertical-stretch: 1;
+                content-height: track-options.preferred-height;
+                track-options := VerticalLayout {
+                    alignment: start;
+                    spacing: 2px;
+                    Heading { text: "زیرنویس"; }
+                    RadioChoice {
+                        text: "بدون زیرنویس";
+                        checked: !root.subtitle-shown;
+                        clicked => { root.choose-subtitle(0); }
+                    }
+                    for entry in root.subtitles: RadioChoice {
+                        text: entry.label;
+                        checked: entry.selected;
+                        clicked => { root.choose-subtitle(entry.id); }
+                    }
+                    LinkButton {
+                        text: "افزودن فایل زیرنویس";
+                        enabled: root.has-tracks;
+                        clicked => { root.add-subtitle(); }
+                    }
+                    Stepper {
+                        text: "تأخیر";
+                        value: root.subtitle-delay;
+                        enabled: root.subtitle-shown;
+                        decrease => { root.step-subtitle-delay(-1); }
+                        increase => { root.step-subtitle-delay(1); }
+                        reset => { root.step-subtitle-delay(0); }
+                    }
+                    Stepper {
+                        text: "اندازه";
+                        value: root.subtitle-size + "٪";
+                        decrease => { root.step-subtitle-size(-1); }
+                        increase => { root.step-subtitle-size(1); }
+                        reset => { root.step-subtitle-size(0); }
+                    }
+                    Rectangle { height: 12px; }
+                    Heading { text: "صدا"; }
+                    for entry in root.audios: RadioChoice {
+                        text: entry.label;
+                        checked: entry.selected;
+                        clicked => { root.choose-audio(entry.id); }
+                    }
+                    LinkButton {
+                        text: "افزودن فایل صدا یا دوبله";
+                        enabled: root.has-tracks;
+                        clicked => { root.add-audio(); }
+                    }
+                    Stepper {
+                        text: "تأخیر";
+                        value: root.audio-delay;
+                        enabled: root.audios.length > 0;
+                        decrease => { root.step-audio-delay(-1); }
+                        increase => { root.step-audio-delay(1); }
+                        reset => { root.step-audio-delay(0); }
                     }
                 }
             }
@@ -346,6 +431,12 @@ export component Main inherits Window {
                     label: "فهرست پخش";
                     active: root.panel == Panel.playlist;
                     clicked => { root.show-panel(Panel.playlist); }
+                }
+                IconButton {
+                    icon: Icons.tracks;
+                    label: "زیرنویس و صدا";
+                    active: root.panel == Panel.tracks;
+                    clicked => { root.show-panel(Panel.tracks); }
                 }
                 IconButton {
                     icon: Icons.settings;
