@@ -277,6 +277,14 @@ impl Playlist {
         }
     }
 
+    /// یک نشانی وب؛ برخلاف فایل، به مسیر کامل روی دیسک تبدیل نمی‌شود.
+    pub fn address(address: &str) -> Self {
+        Self {
+            items: vec![PlaylistItem::new(PathBuf::from(address))],
+            current: 0,
+        }
+    }
+
     pub fn items(&self) -> &[PlaylistItem] {
         &self.items
     }
@@ -413,6 +421,16 @@ mod tests {
             "\u{202B}قسمت \u{202A}2.mp4\u{202C}\u{202C}"
         );
         assert_eq!(title_name("Episode 2.mp4"), "Episode 2.mp4");
+    }
+
+    #[test]
+    fn installer_registers_the_same_extensions() {
+        let script = include_str!("../../../installer/maka-player.nsi");
+        let registered: Vec<_> = script
+            .lines()
+            .filter_map(|line| line.trim().strip_prefix("!insertmacro ${ACTION} "))
+            .collect();
+        assert_eq!(registered, VIDEO_EXTENSIONS);
     }
 
     use super::*;

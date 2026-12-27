@@ -19,10 +19,40 @@ pub struct MpvRenderContext {
     _opaque: [u8; 0],
 }
 
+pub const FORMAT_STRING: c_int = 1;
 pub const FORMAT_FLAG: c_int = 3;
+pub const FORMAT_INT64: c_int = 4;
 pub const FORMAT_DOUBLE: c_int = 5;
+pub const FORMAT_NODE: c_int = 6;
+pub const FORMAT_NODE_ARRAY: c_int = 7;
+pub const FORMAT_NODE_MAP: c_int = 8;
+
+/// مقدار یک گره؛ `format` می‌گوید کدام عضو معتبر است.
+#[repr(C)]
+pub union MpvNodeValue {
+    pub string: *const c_char,
+    pub flag: c_int,
+    pub int64: i64,
+    pub double: f64,
+    pub list: *const MpvNodeList,
+}
+
+#[repr(C)]
+pub struct MpvNode {
+    pub value: MpvNodeValue,
+    pub format: c_int,
+}
+
+#[repr(C)]
+pub struct MpvNodeList {
+    pub num: c_int,
+    pub values: *const MpvNode,
+    /// فقط در نگاشت؛ در آرایه خالی است.
+    pub keys: *const *const c_char,
+}
 
 pub const EVENT_NONE: c_int = 0;
+pub const EVENT_LOG_MESSAGE: c_int = 2;
 pub const EVENT_COMMAND_REPLY: c_int = 5;
 pub const EVENT_START_FILE: c_int = 6;
 pub const EVENT_END_FILE: c_int = 7;
@@ -47,6 +77,15 @@ pub struct MpvEventProperty {
     pub data: *mut c_void,
 }
 
+#[repr(C)]
+pub struct MpvEventLogMessage {
+    pub prefix: *const c_char,
+    pub level: *const c_char,
+    /// یک خط، همراه با `\n`
+    pub text: *const c_char,
+    pub log_level: c_int,
+}
+
 /// فقط دو فیلد اول ساختار اصلی؛ فقط از راه اشاره‌گر خوانده می‌شود.
 #[repr(C)]
 pub struct MpvEventEndFile {
@@ -59,6 +98,11 @@ pub const RENDER_PARAM_API_TYPE: c_int = 1;
 pub const RENDER_PARAM_OPENGL_INIT_PARAMS: c_int = 2;
 pub const RENDER_PARAM_OPENGL_FBO: c_int = 3;
 pub const RENDER_PARAM_FLIP_Y: c_int = 4;
+pub const RENDER_PARAM_BLOCK_FOR_TARGET_TIME: c_int = 12;
+pub const RENDER_PARAM_SW_SIZE: c_int = 17;
+pub const RENDER_PARAM_SW_FORMAT: c_int = 18;
+pub const RENDER_PARAM_SW_STRIDE: c_int = 19;
+pub const RENDER_PARAM_SW_POINTER: c_int = 20;
 
 #[repr(C)]
 pub struct MpvRenderParam {
@@ -120,6 +164,8 @@ api! {
         fn(*mut MpvHandle, u64, *const c_char, c_int, *mut c_void) -> c_int;
     observe_property = b"mpv_observe_property\0":
         fn(*mut MpvHandle, u64, *const c_char, c_int) -> c_int;
+    request_log_messages = b"mpv_request_log_messages\0":
+        fn(*mut MpvHandle, *const c_char) -> c_int;
     wait_event = b"mpv_wait_event\0": fn(*mut MpvHandle, f64) -> *mut MpvEvent;
     set_wakeup_callback = b"mpv_set_wakeup_callback\0":
         fn(*mut MpvHandle, Option<Callback>, *mut c_void);

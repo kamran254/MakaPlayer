@@ -1,0 +1,953 @@
+// منوی کناری: سربرگ و پایین آن همیشه سر جایشان می‌مانند و فقط میانه پیمایش می‌شود.
+
+import { Theme, Fmt, Icons } from "theme.slint";
+import { Panel, Player } from "model.slint";
+import { Icon, Button, Heading, Note, Slider, Fix, Segment, Switch, Row, Stepper, Field, Scroll } from "widgets.slint";
+
+component Tab {
+    in property <string> text;
+    in property <bool> current;
+    callback clicked();
+    height: Theme.button;
+    horizontal-stretch: 1;
+    accessible-role: tab;
+    accessible-label: root.text;
+    accessible-item-selected: root.current;
+    accessible-action-default => { root.clicked(); }
+    Rectangle {
+        border-radius: 9px * Theme.k;
+        background: root.current ? #ffffff24 : transparent;
+    }
+    HorizontalLayout {
+        padding-left: 8px * Theme.k;
+        padding-right: 8px * Theme.k;
+        Text {
+            text: root.text;
+            color: root.current || touch.has-hover ? Theme.ink : Theme.muted;
+            font-size: Theme.text;
+            font-weight: 700;
+            horizontal-alignment: center;
+            vertical-alignment: center;
+        }
+    }
+    touch := TouchArea {
+        mouse-cursor: pointer;
+        clicked => { root.clicked(); }
+    }
+}
+
+component Fine {
+    in property <string> text;
+    in property <float> value;
+    callback changed(float);
+    height: 38px * Theme.k;
+    HorizontalLayout {
+        spacing: 12px * Theme.k;
+        Text {
+            width: 38px * Theme.k;
+            text: Fmt.signed(root.value);
+            color: Theme.muted;
+            font-size: Theme.text;
+            vertical-alignment: center;
+        }
+        VerticalLayout {
+            alignment: center;
+            horizontal-stretch: 1;
+            Slider {
+                label: root.text;
+                value: root.value;
+                minimum: -1;
+                maximum: 1;
+                rest: 0;
+                moved(v) => { root.changed(abs(v) < 0.04 ? 0 : v); }
+            }
+        }
+        Text {
+            width: 84px * Theme.k;
+            text: root.text;
+            color: Theme.ink;
+            font-size: Theme.text;
+            horizontal-alignment: right;
+            vertical-alignment: center;
+        }
+    }
+}
+
+component Equalizer {
+    height: 196px * Theme.k;
+    property <length> foot: 24px * Theme.k;
+    property <length> plot: self.height - root.foot;
+    property <length> cell: self.width / 10;
+    accessible-role: groupbox;
+    accessible-label: "اکولایزر";
+
+    function put() {
+        Player.set-band(clamp(floor(touch.mouse-x / root.cell), 0, 9), 12 * (1 - 2 * clamp(touch.mouse-y / root.plot, 0, 1)));
+    }
+
+    Rectangle {
+        border-radius: 11px * Theme.k;
+        background: Theme.well;
+    }
+    for line in [0.25, 0.5, 0.75]: Rectangle {
+        y: root.plot * line;
+        height: 1px;
+        background: line == 0.5 ? #ffffff33 : #ffffff12;
+    }
+    for gain[i] in Player.bands: Rectangle {
+        x: i * root.cell;
+        width: root.cell;
+        Rectangle {
+            y: root.plot * min(0.5, 0.5 - gain / 26);
+            height: max(1px, root.plot * abs(gain) / 26);
+            width: 60%;
+            background: #ffffff1c;
+        }
+        Text {
+            y: root.plot;
+            height: root.foot;
+            text: ["۳۱", "۶۲", "۱۲۵", "۲۵۰", "۵۰۰", "۱k", "۲k", "۴k", "۸k", "۱۶k"][i];
+            color: Theme.muted;
+            font-size: 11.5px * Theme.k;
+            vertical-alignment: center;
+        }
+    }
+    Path {
+        y: 0;
+        height: root.plot;
+        viewbox-width: 360;
+        viewbox-height: 172;
+        commands: Player.curve;
+        stroke: Theme.ink;
+        stroke-width: 2px * Theme.k;
+    }
+    for gain[i] in Player.bands: Rectangle {
+        x: (i + 0.5) * root.cell - self.width / 2;
+        y: root.plot * (0.5 - gain / 26) - self.height / 2;
+        width: 11px * Theme.k;
+        height: self.width;
+        border-radius: self.width / 2;
+        background: white;
+    }
+    touch := TouchArea {
+        mouse-cursor: ns-resize;
+        moved => { if (self.pressed) { root.put(); } }
+        pointer-event(event) => {
+            if (event.button == PointerEventButton.left && event.kind == PointerEventKind.down) { root.put(); }
+        }
+    }
+}
+
+component Strength {
+    in property <float> value;
+    callback changed(float);
+    height: 58px * Theme.k;
+    Text {
+        x: parent.width - self.width;
+        y: 6px * Theme.k;
+        text: "شدت بازسازی";
+        color: Theme.ink;
+        font-size: Theme.text;
+        font-weight: 500;
+    }
+    Text {
+        x: 0;
+        y: 6px * Theme.k;
+        text: Fmt.number(round(root.value * 100)) + "٪";
+        color: Theme.muted;
+        font-size: Theme.text;
+    }
+    Slider {
+        y: 30px * Theme.k;
+        width: 100%;
+        label: "شدت بازسازی";
+        value: root.value;
+        rest: 0.5;
+        from: 0;
+        moved(v) => { root.changed(v); }
+    }
+}
+
+// سهم کارت گرافیک از زمان هر فریم؛ خط نشانه جایی است که سطح سبک‌تر انتخاب می‌شود.
+component Load {
+    height: 52px * Theme.k;
+    accessible-role: progress-indicator;
+    accessible-label: "کار کارت گرافیک";
+    accessible-value: Player.ai.load-text;
+    property <bool> known: Player.ai.load >= 0;
+    Text {
+        x: parent.width - self.width;
+        y: 4px * Theme.k;
+        text: "کار کارت گرافیک";
+        color: Theme.ink;
+        font-size: Theme.text;
+        font-weight: 500;
+    }
+    Text {
+        x: 0;
+        y: 4px * Theme.k;
+        width: parent.width * 0.6;
+        overflow: elide;
+        horizontal-alignment: left;
+        text: Player.ai.card + (root.known ? "   " + Player.ai.load-text : "");
+        color: Theme.muted;
+        font-size: Theme.small;
+    }
+    Rectangle {
+        y: 34px * Theme.k;
+        height: 6px * Theme.k;
+        border-radius: self.height / 2;
+        background: Theme.fill;
+        clip: true;
+        Rectangle {
+            x: parent.width - self.width;
+            width: parent.width * clamp(Player.ai.load, 0, 1);
+            border-radius: parent.border-radius;
+            background: Player.ai.load > 0.8 ? #ffb454 : Theme.ink;
+            animate width { duration: 300ms; easing: ease-out; }
+        }
+    }
+    Rectangle {
+        x: parent.width * 0.2;
+        y: 31px * Theme.k;
+        width: 2px;
+        height: 12px * Theme.k;
+        background: Theme.muted;
+    }
+}
+
+component Coming {
+    in property <string> icon;
+    in property <string> text;
+    in property <string> note;
+    height: 66px * Theme.k;
+    HorizontalLayout {
+        padding-left: 8px * Theme.k;
+        padding-right: 8px * Theme.k;
+        spacing: 14px * Theme.k;
+        VerticalLayout {
+            alignment: center;
+            horizontal-stretch: 1;
+            Text {
+                text: root.text;
+                color: Theme.ink;
+                font-size: Theme.text;
+                font-weight: 500;
+                horizontal-alignment: right;
+            }
+            Note { text: root.note; }
+        }
+        VerticalLayout {
+            alignment: center;
+            Icon { name: root.icon; colorize: Theme.muted; }
+        }
+    }
+}
+
+component Body inherits Scroll {
+    in property <length> inner;
+    content: root.inner;
+}
+
+component Cap {
+    in property <string> text;
+    in property <bool> recording;
+    callback clicked();
+    height: 34px * Theme.k;
+    accessible-role: button;
+    accessible-label: root.text == "" ? "افزودن" : root.text;
+    accessible-action-default => { root.clicked(); }
+    Rectangle {
+        border-radius: 8px * Theme.k;
+        background: root.recording ? Theme.ink : touch.has-hover ? #ffffff33 : root.text == "" ? transparent : #ffffff1a;
+    }
+    HorizontalLayout {
+        padding-left: 11px * Theme.k;
+        padding-right: 11px * Theme.k;
+        Text {
+            text: root.recording ? "فشار دهید" : root.text == "" ? "افزودن" : root.text;
+            color: root.recording ? Theme.dark : root.text == "" ? Theme.muted : Theme.ink;
+            font-size: Theme.small;
+            font-weight: 500;
+            vertical-alignment: center;
+        }
+    }
+    touch := TouchArea {
+        mouse-cursor: pointer;
+        clicked => { root.clicked(); }
+    }
+}
+
+export component SidePanel {
+    in property <Panel> panel;
+    out property <bool> typing: (root.panel == Panel.find && root.finding) || (root.panel == Panel.open && root.linking);
+    property <bool> finding;
+    property <bool> linking;
+    callback show(Panel);
+    callback close();
+    property <length> side: 20px * Theme.k;
+    property <bool> tuning: root.panel == Panel.sound || root.panel == Panel.picture || root.panel == Panel.enhance;
+    property <bool> configuring: root.panel == Panel.settings || root.panel == Panel.keys;
+    property <bool> choosing: root.panel == Panel.tracks || root.panel == Panel.audio;
+    property <bool> has-footer: root.tuning || root.choosing || root.panel == Panel.playlist || root.panel == Panel.keys;
+
+    Rectangle { background: Theme.sheet; }
+    TouchArea { }
+
+    VerticalLayout {
+        // سربرگ
+        Rectangle {
+            height: 64px * Theme.k;
+            HorizontalLayout {
+                padding: 10px * Theme.k;
+                spacing: 4px * Theme.k;
+                Button {
+                    icon: "close";
+                    icon-size: 20px * Theme.k;
+                    label: "بستن";
+                    filled: true;
+                    clicked => { root.close(); }
+                }
+                if root.tuning: Tab {
+                    text: "بهبود تصویر";
+                    current: root.panel == Panel.enhance;
+                    clicked => { root.show(Panel.enhance); }
+                }
+                if root.tuning: Tab {
+                    text: "نور و رنگ";
+                    current: root.panel == Panel.picture;
+                    clicked => { root.show(Panel.picture); }
+                }
+                if root.tuning: Tab {
+                    text: "صدا";
+                    current: root.panel == Panel.sound;
+                    clicked => { root.show(Panel.sound); }
+                }
+                if root.configuring: Tab {
+                    text: "میان‌برها";
+                    current: root.panel == Panel.keys;
+                    clicked => { root.show(Panel.keys); }
+                }
+                if root.configuring: Tab {
+                    text: "تنظیمات";
+                    current: root.panel == Panel.settings;
+                    clicked => { root.show(Panel.settings); }
+                }
+                if root.choosing: Tab {
+                    text: "صدای فیلم";
+                    current: root.panel == Panel.audio;
+                    clicked => { root.show(Panel.audio); }
+                }
+                if root.choosing: Tab {
+                    text: "زیرنویس";
+                    current: root.panel == Panel.tracks;
+                    clicked => { root.show(Panel.tracks); }
+                }
+                if !root.tuning && !root.configuring && !root.choosing: Text {
+                    horizontal-stretch: 1;
+                    text: root.panel == Panel.find ? "پیدا کردن با جمله"
+                        : root.panel == Panel.playlist ? "فهرست پخش" : "باز کردن";
+                    color: Theme.ink;
+                    font-size: Theme.large;
+                    font-weight: 700;
+                    horizontal-alignment: right;
+                    vertical-alignment: center;
+                }
+                if !root.tuning && !root.configuring: Rectangle { width: 6px * Theme.k; }
+            }
+            Rectangle {
+                y: parent.height - 1px;
+                height: 1px;
+                background: Theme.line;
+            }
+        }
+
+        // میانه
+        Rectangle {
+            vertical-stretch: 1;
+            clip: true;
+
+            if root.panel == Panel.sound: Body {
+                width: 100%;
+                height: 100%;
+                inner: sound.preferred-height;
+                sound := VerticalLayout {
+                    y: 0;
+                    x: root.side;
+                    width: root.width - 2 * root.side;
+                    height: self.preferred-height;
+                    padding-bottom: 18px * Theme.k;
+                    spacing: 8px * Theme.k;
+                    Heading { text: "حالت آماده"; }
+                    Segment {
+                        options: ["ساده", "گفت‌وگو", "شب", "سینما"];
+                        current: Player.mood;
+                        chosen(i) => { Player.choose-mood(i); }
+                    }
+                    Heading { text: "چه چیزی اذیتتان می‌کند؟"; }
+                    Fix {
+                        text: "حرف‌ها را درست نمی‌شنوم";
+                        value: Player.sound.voice;
+                        changed(v) => { Player.tune("voice", v); }
+                    }
+                    Fix {
+                        text: "یکهو بلند و یکهو آرام می‌شود";
+                        value: Player.sound.level;
+                        changed(v) => { Player.tune("level", v); }
+                    }
+                    Fix {
+                        text: "صدا جان ندارد";
+                        value: Player.sound.bass;
+                        changed(v) => { Player.tune("bass", v); }
+                    }
+                    Heading { text: "اکولایزر ده‌بانده"; }
+                    Equalizer { }
+                }
+            }
+
+            if root.panel == Panel.picture: Body {
+                width: 100%;
+                height: 100%;
+                inner: picture.preferred-height;
+                picture := VerticalLayout {
+                    y: 0;
+                    x: root.side;
+                    width: root.width - 2 * root.side;
+                    height: self.preferred-height;
+                    padding-bottom: 18px * Theme.k;
+                    spacing: 8px * Theme.k;
+                    Heading { text: "چه چیزی اذیتتان می‌کند؟"; }
+                    Fix {
+                        text: "تاریک است، چیزی نمی‌بینم";
+                        value: Player.picture.dark;
+                        changed(v) => { Player.tune("dark", v); }
+                    }
+                    Fix {
+                        text: "رنگ‌ها مرده‌اند";
+                        value: Player.picture.vivid;
+                        changed(v) => { Player.tune("vivid", v); }
+                    }
+                    Heading { text: "تنظیم دقیق"; }
+                    Rectangle {
+                        height: 78px * Theme.k;
+                        border-radius: 9px * Theme.k;
+                        background: Theme.well;
+                        clip: true;
+                        Image {
+                            width: 100%;
+                            height: 100%;
+                            source: Player.histogram;
+                            image-fit: fill;
+                        }
+                    }
+                    Fine {
+                        text: "نور";
+                        value: Player.picture.bright;
+                        changed(v) => { Player.tune("bright", v); }
+                    }
+                    Fine {
+                        text: "کنتراست";
+                        value: Player.picture.contrast;
+                        changed(v) => { Player.tune("contrast", v); }
+                    }
+                    Fine {
+                        text: "گرمی رنگ";
+                        value: Player.picture.warm;
+                        changed(v) => { Player.tune("warm", v); }
+                    }
+                    Fine {
+                        text: "اشباع رنگ";
+                        value: Player.picture.saturation;
+                        changed(v) => { Player.tune("saturation", v); }
+                    }
+                }
+            }
+
+            if root.panel == Panel.enhance: Body {
+                width: 100%;
+                height: 100%;
+                inner: enhance.preferred-height;
+                enhance := VerticalLayout {
+                    y: 0;
+                    x: root.side;
+                    width: root.width - 2 * root.side;
+                    height: self.preferred-height;
+                    padding-bottom: 18px * Theme.k;
+                    spacing: 8px * Theme.k;
+                    Heading { text: "هوش مصنوعی"; }
+                    Switch {
+                        text: "بازسازی فیلم هنگام پخش";
+                        note: Player.ai.note;
+                        checked: Player.ai.on;
+                        toggled => { if (Player.ai.able) { Player.toggle-ai(); } }
+                    }
+                    if Player.ai.on: Segment {
+                        options: ["خودکار", "سبک", "متعادل", "قوی", "حداکثر"];
+                        current: Player.ai.choice;
+                        chosen(i) => { Player.choose-ai(i); }
+                    }
+                    if Player.ai.on: Strength {
+                        value: Player.ai.strength;
+                        changed(v) => { Player.set-ai-strength(v); }
+                    }
+                    if Player.ai.on: Load { }
+                    Heading { text: "چه چیزی اذیتتان می‌کند؟"; }
+                    Fix {
+                        text: "تصویر دانه‌دانه و پر از نویز است";
+                        value: Player.picture.noise;
+                        changed(v) => { Player.tune("noise", v); }
+                    }
+                    Fix {
+                        text: "تصویر نرم و تار است";
+                        value: Player.picture.sharp;
+                        changed(v) => { Player.tune("sharp", v); }
+                    }
+                    Heading { text: "برای همهٔ فیلم‌ها"; }
+                    Switch {
+                        text: "بزرگ‌نمایی باکیفیت";
+                        note: "فیلم کم‌کیفیت روی نمایشگر بزرگ تمیزتر دیده می‌شود. کار کارت گرافیک را بیشتر می‌کند.";
+                        checked: Player.fine-scaling;
+                        toggled => { Player.toggle-fine-scaling(); }
+                    }
+                    Switch {
+                        text: "صاف کردن پله‌های رنگ";
+                        note: "آسمان و سایه بدون نوارهای رنگی";
+                        checked: Player.debanding;
+                        toggled => { Player.toggle-debanding(); }
+                    }
+                    Heading { text: "فاز بعد، در همین بخش"; }
+                    Coming {
+                        icon: "motion";
+                        text: "حرکت روان‌تر";
+                        note: "ساختن فریم‌های میانی برای صحنه‌های پرتحرک";
+                    }
+                    Coming {
+                        icon: "sun";
+                        text: "تنظیم خودکار هر صحنه";
+                        note: "نور و رنگ مناسب برای هر صحنه، جدا";
+                    }
+                }
+            }
+
+            if root.panel == Panel.find: VerticalLayout {
+                padding-top: 14px * Theme.k;
+                HorizontalLayout {
+                    padding-left: root.side;
+                    padding-right: root.side;
+                    query := Field {
+                        placeholder: "تکه‌ای از جمله";
+                        edited(text) => { Player.find(text); }
+                        accepted => { if (Player.hits.length > 0) { Player.choose-hit(0); } }
+                        changed has-focus => { root.finding = self.has-focus; }
+                        init => { root.finding = true; Player.find(""); }
+                    }
+                    // کادر تا چیده نشده باشد نشانگر نوشتن را نمی‌گیرد.
+                    settle := Timer {
+                        interval: 10ms;
+                        triggered => {
+                            settle.running = false;
+                            root.finding = true;
+                            query.take-focus();
+                        }
+                    }
+                }
+                results := Body {
+                    vertical-stretch: 1;
+                    inner: found.preferred-height;
+                    found := VerticalLayout {
+                        x: root.side - 7px * Theme.k;
+                        y: 0;
+                        width: root.width - 2 * self.x;
+                        height: self.preferred-height;
+                        padding-bottom: 18px * Theme.k;
+                        spacing: 2px * Theme.k;
+                        HorizontalLayout {
+                            padding: 7px * Theme.k;
+                            padding-top: 16px * Theme.k;
+                            Heading {
+                                text: Player.hits-title;
+                                wrap: word-wrap;
+                            }
+                        }
+                        for hit[i] in Player.hits: Rectangle {
+                            min-height: 72px * Theme.k;
+                            border-radius: Theme.radius;
+                            background: choose.has-hover ? Theme.hover : transparent;
+                            accessible-role: list-item;
+                            accessible-label: hit.text;
+                            accessible-action-default => { Player.choose-hit(i); }
+                            HorizontalLayout {
+                                padding: 7px * Theme.k;
+                                spacing: 12px * Theme.k;
+                                VerticalLayout {
+                                    alignment: center;
+                                    horizontal-stretch: 1;
+                                    Text {
+                                        text: hit.text;
+                                        color: Theme.ink;
+                                        font-size: Theme.text;
+                                        font-weight: 500;
+                                        horizontal-alignment: right;
+                                        wrap: word-wrap;
+                                    }
+                                    Note { text: Fmt.clock(hit.time); }
+                                }
+                                VerticalLayout {
+                                    alignment: center;
+                                    Rectangle {
+                                        width: 104px * Theme.k;
+                                        height: 58px * Theme.k;
+                                        border-radius: 5px * Theme.k;
+                                        background: black;
+                                        clip: true;
+                                        Image {
+                                            width: 100%;
+                                            height: 100%;
+                                            source: hit.picture;
+                                            image-fit: cover;
+                                        }
+                                    }
+                                }
+                            }
+                            choose := TouchArea {
+                                mouse-cursor: pointer;
+                                clicked => { Player.choose-hit(i); }
+                            }
+                        }
+                        if Player.subtitles.length == 0 && Player.has-file: Button {
+                            text: "افزودن فایل زیرنویس";
+                            icon: "plus";
+                            filled: true;
+                            clicked => { Player.add-subtitle(); }
+                        }
+                    }
+                }
+            }
+
+            if root.panel == Panel.tracks: Body {
+                width: 100%;
+                height: 100%;
+                inner: tracks.preferred-height;
+                tracks := VerticalLayout {
+                    y: 0;
+                    x: root.side - 8px * Theme.k;
+                    width: root.width - 2 * self.x;
+                    height: self.preferred-height;
+                    padding-top: 10px * Theme.k;
+                    padding-bottom: 18px * Theme.k;
+                    spacing: 2px * Theme.k;
+                    Row {
+                        text: "بدون زیرنویس";
+                        selected: !Player.subtitle-shown;
+                        clicked => { Player.choose-subtitle(0); }
+                    }
+                    for entry in Player.subtitles: Row {
+                        text: entry.label;
+                        selected: entry.selected;
+                        clicked => { Player.choose-subtitle(entry.id); }
+                    }
+                    Stepper {
+                        text: "زمان";
+                        value: Player.subtitle-delay;
+                        enabled: Player.subtitle-shown;
+                        step(by) => { Player.step-subtitle-delay(by); }
+                    }
+                    Stepper {
+                        text: "اندازه";
+                        value: Fmt.number(Player.subtitle-size) + "٪";
+                        step(by) => { Player.step-subtitle-size(by); }
+                    }
+                    if Player.qualities.length > 1: Heading { text: "کیفیت پخش از وب"; }
+                    for entry in Player.qualities: Row {
+                        text: entry.label;
+                        selected: entry.selected;
+                        clicked => { Player.choose-quality(entry.id); }
+                    }
+                }
+            }
+
+            if root.panel == Panel.audio: Body {
+                width: 100%;
+                height: 100%;
+                inner: voices.preferred-height;
+                voices := VerticalLayout {
+                    y: 0;
+                    x: root.side - 8px * Theme.k;
+                    width: root.width - 2 * self.x;
+                    height: self.preferred-height;
+                    padding-top: 10px * Theme.k;
+                    padding-bottom: 18px * Theme.k;
+                    spacing: 2px * Theme.k;
+                    if Player.audios.length == 0: Note { text: "این فیلم صدا ندارد."; }
+                    for entry in Player.audios: Row {
+                        text: entry.label;
+                        note: entry.note;
+                        selected: entry.selected;
+                        clicked => { Player.choose-audio(entry.id); }
+                    }
+                    Stepper {
+                        text: "زمان";
+                        value: Player.audio-delay;
+                        enabled: Player.audios.length > 0;
+                        step(by) => { Player.step-audio-delay(by); }
+                    }
+                }
+            }
+
+            if root.panel == Panel.playlist: Body {
+                width: 100%;
+                height: 100%;
+                inner: list.preferred-height;
+                list := VerticalLayout {
+                    y: 0;
+                    x: root.side - 8px * Theme.k;
+                    width: root.width - 2 * self.x;
+                    height: self.preferred-height;
+                    padding-top: 10px * Theme.k;
+                    padding-bottom: 18px * Theme.k;
+                    spacing: 2px * Theme.k;
+                    if Player.playlist.length == 0: Note { text: "هنوز فیلمی باز نشده است."; }
+                    for entry[i] in Player.playlist: Row {
+                        text: entry.name;
+                        note: entry.current ? "" : Fmt.number(i + 1);
+                        selected: entry.current;
+                        icon: entry.current ? "play" : "";
+                        clicked => { Player.select(i); }
+                    }
+                }
+            }
+
+            if root.panel == Panel.open: Body {
+                width: 100%;
+                height: 100%;
+                inner: sources.preferred-height;
+                sources := VerticalLayout {
+                    y: 0;
+                    x: root.side;
+                    width: root.width - 2 * root.side;
+                    height: self.preferred-height;
+                    padding-bottom: 18px * Theme.k;
+                    spacing: 8px * Theme.k;
+                    Heading { text: "از این کامپیوتر"; }
+                    Button {
+                        text: "انتخاب فیلم";
+                        icon: "open";
+                        filled: true;
+                        clicked => { Player.choose-file(); }
+                    }
+                    Heading { text: "از وب"; }
+                    address := Field {
+                        latin: true;
+                        placeholder: "https://";
+                        accepted => { Player.open-web(self.text); }
+                        changed has-focus => { root.linking = self.has-focus; }
+                        init => { root.linking = true; }
+                    }
+                    ready := Timer {
+                        interval: 10ms;
+                        triggered => {
+                            ready.running = false;
+                            root.linking = true;
+                            address.take-focus();
+                        }
+                    }
+                    Button {
+                        text: "پخش از وب";
+                        icon: "web";
+                        primary: true;
+                        clicked => { Player.open-web(address.text); }
+                    }
+                    Note {
+                        text: Player.web-note != "" ? Player.web-note
+                            : "لینک مستقیم فیلم، پخش زندهٔ m3u8 و دوربین RTSP پخش می‌شود. فیلم کامل دانلود نمی‌شود.";
+                    }
+                    if Player.films.length > 0: Heading { text: "تازه دیده‌اید"; }
+                    for film[i] in Player.films: Row {
+                        text: film.name;
+                        note: film.left;
+                        icon: film.web ? "web" : "resume";
+                        clicked => { Player.open-film(i); }
+                    }
+                }
+            }
+
+            if root.panel == Panel.settings: Body {
+                width: 100%;
+                height: 100%;
+                inner: options.preferred-height;
+                options := VerticalLayout {
+                    y: 0;
+                    x: root.side;
+                    width: root.width - 2 * root.side;
+                    height: self.preferred-height;
+                    padding-bottom: 18px * Theme.k;
+                    spacing: 8px * Theme.k;
+                    Heading { text: "ماندن روی پنجره‌های دیگر"; }
+                    Segment {
+                        options: ["خاموش", "هنگام پخش", "همیشه"];
+                        current: Player.top-mode;
+                        chosen(i) => { Player.choose-top-mode(i); }
+                    }
+                    Heading { text: "فایل تازه کجا باز شود؟"; }
+                    Segment {
+                        options: ["همین پنجره", "پنجرهٔ مستقل"];
+                        current: Player.new-window ? 1 : 0;
+                        chosen(i) => { Player.choose-new-window(i == 1); }
+                    }
+                    Heading { text: "فهرست پخش"; }
+                    Switch {
+                        text: "افزودن خودکار ویدئوهای همان پوشه";
+                        note: "قسمت‌های سریال به ترتیب درست پشت سر هم می‌آیند.";
+                        checked: Player.auto-add;
+                        toggled => { Player.toggle-auto-add(); }
+                    }
+                    Heading { text: "پخش از وب"; }
+                    Switch {
+                        text: "یوتیوب و سایت‌های مشابه";
+                        note: Player.sites-note;
+                        checked: Player.sites;
+                        toggled => { Player.toggle-sites(); }
+                    }
+                    if Player.sites-ready: Button {
+                        text: "به‌روز کردن افزونه";
+                        filled: true;
+                        clicked => { Player.refresh-sites(); }
+                    }
+                    Heading { text: "یادِ فیلم‌ها"; }
+                    Note { text: "جای تماشا و تنظیم صدا و تصویر هر فیلم فقط روی همین کامپیوتر می‌ماند."; }
+                    Button {
+                        text: Player.films.length > 0 ? "پاک کردن همهٔ یادها" : "چیزی در یاد نمانده است";
+                        filled: true;
+                        enabled: Player.films.length > 0;
+                        clicked => { Player.clear-films(); }
+                    }
+                }
+            }
+
+            if root.panel == Panel.keys: Body {
+                width: 100%;
+                height: 100%;
+                inner: keys.preferred-height;
+                keys := VerticalLayout {
+                    y: 0;
+                    x: root.side;
+                    width: root.width - 2 * root.side;
+                    height: self.preferred-height;
+                    padding-top: 14px * Theme.k;
+                    padding-bottom: 18px * Theme.k;
+                    Note {
+                        text: Player.keys-note != "" ? Player.keys-note
+                            : "روی هر کلید بزنید و کلید، دکمه یا چرخ موس را بزنید. کلیک چپ را روی خود فیلم بزنید.";
+                    }
+                    Rectangle {
+                        height: 50px * Theme.k;
+                        Rectangle {
+                            y: 0;
+                            height: 1px;
+                            background: Theme.line;
+                        }
+                        HorizontalLayout {
+                            alignment: space-between;
+                            Text { text: "عددهای ۰ تا ۹"; color: Theme.muted; font-size: Theme.small; vertical-alignment: center; }
+                            Text { text: "پرش به ۰ تا ۹۰ درصد فیلم"; color: Theme.ink; font-size: Theme.text; font-weight: 500; vertical-alignment: center; }
+                        }
+                    }
+                    for entry[i] in Player.keys: Rectangle {
+                        height: 50px * Theme.k;
+                        Rectangle {
+                            y: 0;
+                            height: 1px;
+                            background: Theme.fill;
+                        }
+                        HorizontalLayout {
+                            spacing: 6px * Theme.k;
+                            if entry.first != "": VerticalLayout {
+                                alignment: center;
+                                Cap {
+                                    text: entry.second;
+                                    recording: Player.recording == i && Player.recording-slot == 1;
+                                    clicked => { Player.record(i, 1); }
+                                }
+                            }
+                            VerticalLayout {
+                                alignment: center;
+                                Cap {
+                                    text: entry.first;
+                                    recording: Player.recording == i && Player.recording-slot == 0;
+                                    clicked => { Player.record(i, 0); }
+                                }
+                            }
+                            Text {
+                                horizontal-stretch: 1;
+                                min-width: 0px;
+                                text: entry.title;
+                                color: Theme.ink;
+                                font-size: Theme.text;
+                                font-weight: 500;
+                                horizontal-alignment: right;
+                                vertical-alignment: center;
+                                overflow: elide;
+                            }
+                        }
+                    }
+                }
+            }
+        }
+
+        // پایین
+        if root.has-footer: Rectangle {
+            height: 64px * Theme.k;
+            Rectangle {
+                y: 0;
+                height: 1px;
+                background: Theme.line;
+            }
+            HorizontalLayout {
+                padding: 10px * Theme.k;
+                padding-left: root.side;
+                padding-right: root.side;
+                spacing: 8px * Theme.k;
+                if root.tuning || root.panel == Panel.keys: Button {
+                    horizontal-stretch: 1;
+                    filled: true;
+                    text: root.panel == Panel.keys ? "برگرداندن کلیدهای اولیه" : "از نو";
+                    clicked => { Player.reset(root.panel); }
+                }
+                if root.tuning: Button {
+                    horizontal-stretch: 2;
+                    filled: true;
+                    text: root.panel == Panel.sound ? "نگه دارید: صدای اصلی" : "نگه دارید: اصلی";
+                    pressed-changed(on) => { Player.hold(on); }
+                }
+                if root.panel == Panel.enhance: Button {
+                    horizontal-stretch: 1;
+                    filled: true;
+                    active: Player.magnified;
+                    text: "ذره‌بین";
+                    clicked => { Player.magnify(); }
+                }
+                if root.panel == Panel.playlist: Button {
+                    horizontal-stretch: 1;
+                    filled: true;
+                    text: "باز کردن فیلم";
+                    icon: "open";
+                    clicked => { Player.choose-file(); }
+                }
+                if root.panel == Panel.audio: Button {
+                    horizontal-stretch: 1;
+                    filled: true;
+                    enabled: Player.has-file;
+                    text: "افزودن دوبله";
+                    clicked => { Player.add-audio(); }
+                }
+                if root.panel == Panel.tracks: Button {
+                    horizontal-stretch: 1;
+                    filled: true;
+                    enabled: Player.has-file;
+                    text: "افزودن زیرنویس";
+                    clicked => { Player.add-subtitle(); }
+                }
+            }
+        }
+    }
+}

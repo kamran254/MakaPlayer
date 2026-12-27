@@ -5,17 +5,21 @@
 //!
 //! همهٔ فرمان‌ها ناهمگام‌اند تا نخ رابط کاربری هیچ‌وقت منتظر mpv نماند.
 
+mod analysis;
 mod sys;
+mod tracks;
 
 use std::cell::RefCell;
 use std::ffi::{CStr, CString, c_char, c_int, c_void};
 use std::fmt;
-use std::path::Path;
+use std::path::{Path, PathBuf};
 use std::ptr;
 use std::sync::Arc;
 
+pub use analysis::{Analysis, Finding, Thumbnail};
 use maka_core::PlaybackState;
 use sys::Api;
+pub use tracks::{Track, TrackKind};
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum PlayerError {
@@ -88,6 +92,9 @@ impl Handle {
     }
 }
 
+/// کدهای زبان فارسی در فایل‌های ویدئو.
+const PERSIAN: &str = "fa,fas,per,pes";
+
 const OPTIONS: &[(&str, &str)] = &[
     ("vo", "libmpv"),
     ("hwdec", "auto-safe"),
@@ -96,8 +103,20 @@ const OPTIONS: &[(&str, &str)] = &[
     // زمان نمایش را رابط تعیین می‌کند؛ mpv نباید نخ رابط را معطل کند.
     ("video-timing-offset", "0"),
     ("keep-open", "yes"),
-    ("sub-auto", "fuzzy"),
+    // «شبیه بودن» کافی نیست: زیرنویس «قسمت 10» نباید روی «قسمت 1» بیفتد.
+    ("sub-auto", "exact"),
+    // زیرنویس‌های قدیمی فارسی یونیکد نیستند؛ فایل UTF-8 همچنان همان UTF-8 خوانده می‌شود.
+    ("sub-codepage", "cp1256"),
+    // جهت هر جمله از خود متن شناخته شود، تا نقطهٔ پایان فارسی به آخر جمله برود.
+    ("sub-ass-force-style", "Encoding=-1"),
+    ("sub-font-size", "44"),
+    ("sub-border-size", "2.2"),
+    ("sub-shadow-offset", "1"),
+    ("sub-shadow-color", "#80000000"),
+    ("slang", PERSIAN),
     ("volume-max", "100"),
+    // بدون دستگاه صدا هم ویدئو پخش شود و ترک صدا انتخاب‌شده بماند.
+    ("audio-fallback-to-null", "yes"),
     // رفتار برنامه نباید به تنظیمات یا اسکریپت‌های mpv نصب‌شده وابسته باشد.
     ("config", "no"),
     ("load-scripts", "no"),
@@ -116,6 +135,16 @@ const OBSERVED: &[(&CStr, c_int)] = &[
     (c"duration", sys::FORMAT_DOUBLE),
     (c"volume", sys::FORMAT_DOUBLE),
     (c"frame-drop-count", sys::FORMAT_DOUBLE),
+    (c"sub-delay", sys::FORMAT_DOUBLE),
+    (c"audio-delay", sys::FORMAT_DOUBLE),
+    (c"speed", sys::FORMAT_DOUBLE),
+    (c"dwidth", sys::FORMAT_DOUBLE),
+    (c"dheight", sys::FORMAT_DOUBLE),
+    (c"container-fps", sys::FORMAT_DOUBLE),
+    (c"paused-for-cache", sys::FORMAT_FLAG),
+    (c"seekable", sys::FORMAT_FLAG),
+    (c"partially-seekable", sys::FORMAT_FLAG),
+    (c"track-list", sys::FORMAT_NODE),
 ];
 
 /// آخرین وضعیت شناخته‌شدهٔ پخش.
@@ -127,6 +156,18 @@ pub struct Status {
     pub volume: f64,
     pub muted: bool,
     pub dropped_frames: u64,
+    pub speed: f64,
+    /// اندازهٔ نمایش تصویر؛ تا پیش از اولین فریم صفر است.
+    pub picture: (f64, f64),
+    /// فریم در ثانیه، از روی خود فایل؛ صفر یعنی معلوم نیست.
+    pub fps: f64,
+    /// پخش از وب منتظر رسیدن داده است.
+    pub buffering: bool,
+    /// سرور فقط از اول تا آخر می‌فرستد؛ ترک دیگری را وسط پخش نمی‌شود از آن گرفت.
+    pub one_way: bool,
+    /// ثانیه؛ عدد مثبت یعنی دیرتر از تصویر.
+    pub subtitle_delay: f64,
+    pub audio_delay: f64,
     /// علت پخش نشدن فایل، اگر `state` برابر `Stopped` باشد.
     pub error: Option<String>,
 }
@@ -146,6 +187,19 @@ struct Model {
     volume: f64,
     muted: bool,
     dropped: f64,
+    fps: f64,
+    speed: f64,
+    width: f64,
+    height: f64,
+    buffering: bool,
+    seekable: bool,
+    /// فقط در حافظهٔ خود mpv می‌شود جابه‌جا شد.
+    partial: bool,
+    subtitle_delay: f64,
+    audio_delay: f64,
+    tracks: Vec<Track>,
+    /// کاربر زیرنویس را خاموش کرده است؛ در فایل بعدی هم خاموش می‌ماند.
+    subtitles_off: bool,
     error: Option<String>,
 }
 
@@ -162,6 +216,17 @@ impl Default for Model {
             volume: 100.0,
             muted: false,
             dropped: 0.0,
+            fps: 0.0,
+            speed: 1.0,
+            width: 0.0,
+            height: 0.0,
+            buffering: false,
+            seekable: true,
+            partial: false,
+            subtitle_delay: 0.0,
+            audio_delay: 0.0,
+            tracks: Vec::new(),
+            subtitles_off: false,
             error: None,
         }
     }
@@ -174,6 +239,8 @@ impl Model {
             wants_play: true,
             volume: self.volume,
             muted: self.muted,
+            speed: self.speed,
+            subtitles_off: self.subtitles_off,
             ..Self::default()
         };
     }
@@ -203,6 +270,9 @@ impl Model {
             "pause" => self.paused = value.unwrap_or(self.paused),
             "eof-reached" => self.ended = value.unwrap_or(false),
             "mute" => self.muted = value.unwrap_or(self.muted),
+            "seekable" => self.seekable = value.unwrap_or(false),
+            "partially-seekable" => self.partial = value.unwrap_or(false),
+            "paused-for-cache" => self.buffering = value.unwrap_or(false),
             _ => {}
         }
     }
@@ -212,18 +282,39 @@ impl Model {
             "time-pos" => self.position = value.unwrap_or(0.0),
             "duration" => self.duration = value.unwrap_or(0.0),
             "volume" => self.volume = value.unwrap_or(self.volume),
+            "speed" => self.speed = value.unwrap_or(self.speed),
+            "dwidth" => self.width = value.unwrap_or(0.0),
+            "dheight" => self.height = value.unwrap_or(0.0),
+            "container-fps" => self.fps = value.unwrap_or(0.0),
+            "sub-delay" => self.subtitle_delay = value.unwrap_or(0.0),
+            "audio-delay" => self.audio_delay = value.unwrap_or(0.0),
             "frame-drop-count" => self.dropped = value.unwrap_or(0.0),
             _ => {}
         }
     }
 }
 
+/// بخشی از mpv که تصویر را می‌کشد؛ مثل `vo/libmpv/opengl` یا `libmpv_render`.
+fn is_picture_part(prefix: &str) -> bool {
+    prefix.starts_with("vo") || prefix.starts_with("libmpv_render")
+}
+
 /// آنچه لایهٔ رابط باید پس از [`Player::poll`] انجام دهد.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+#[derive(Debug, Clone, PartialEq, Eq, Default)]
 pub struct Poll {
     /// فایل آمادهٔ نمایش است؛ پس از کشیدن اولین فریم [`Player::begin`] صدا زده شود.
     pub ready: bool,
+    /// فایلی که با [`Player::add_track`] داده شد زیرنویس یا صدای قابل استفاده‌ای نداشت.
+    pub track_rejected: bool,
+    /// خطاهای کشیدن تصویر؛ تا وقتی سایه‌زن خراب کنار نرود، mpv به‌جای فیلم صفحهٔ آبی می‌کشد.
+    pub picture_errors: Vec<String>,
 }
+
+/// نام زنجیرهٔ صدا در mpv.
+const SOUND: &str = "maka";
+
+/// نشانهٔ پاسخ [`Player::add_track`] در رویدادهای mpv.
+const ADD_TRACK: u64 = 1;
 
 /// یک پخش‌کنندهٔ مستقل؛ هر پنجره یکی دارد.
 pub struct Player {
@@ -259,6 +350,7 @@ impl Player {
         }
         unsafe {
             handle.check((handle.api.initialize)(raw))?;
+            handle.check((handle.api.request_log_messages)(raw, c"error".as_ptr()))?;
             for (name, format) in OBSERVED {
                 handle.check((handle.api.observe_property)(
                     raw,
@@ -279,11 +371,54 @@ impl Player {
     ///
     /// باید پس از ساخت [`VideoRenderer`] صدا زده شود، وگرنه mpv تصویر را کنار می‌گذارد.
     pub fn open(&self, file: &Path) -> Result<(), PlayerError> {
-        let file = file.to_str().ok_or(PlayerError::InvalidPath)?;
+        self.open_address(file.to_str().ok_or(PlayerError::InvalidPath)?, 0.0)
+    }
+
+    /// مثل [`Player::open`]، برای نشانی وب یا ادامه از ثانیهٔ `start`.
+    pub fn open_address(&self, address: &str, start: f64) -> Result<(), PlayerError> {
         self.model.borrow_mut().opening();
         // با مکث باز می‌شود تا آماده شدن پردازندهٔ گرافیک فریم‌های اول را نیندازد.
         self.set_flag("pause", true)?;
-        self.command(&["loadfile", file, "replace"])
+        // انتخاب و تأخیر فایل قبلی به این فایل ربطی ندارد؛ زبان ترجیحی می‌ماند.
+        let subtitles = if self.model.borrow().subtitles_off {
+            "no"
+        } else {
+            "auto"
+        };
+        self.set_text("sid", subtitles)?;
+        self.set_text("aid", "auto")?;
+        self.set_subtitle_delay(0.0)?;
+        self.set_audio_delay(0.0)?;
+        self.set_text("start", &format!("{:.3}", start.max(0.0)))?;
+        self.command(&["loadfile", address, "replace"])
+    }
+
+    /// بستن فیلم باز، تا وقتی نشانی فیلم بعدی آماده شود.
+    pub fn stop(&self) -> Result<(), PlayerError> {
+        self.model.borrow_mut().opening();
+        self.command(&["stop"])
+    }
+
+    /// روشن یا خاموش کردن پخش از سایت‌ها با برنامهٔ yt-dlp؛ `script_runner` موتور
+    /// جاوااسکریپتی است که yt-dlp برای یوتیوب لازم دارد.
+    pub fn set_sites(&self, tool: Option<(&Path, &Path)>) -> Result<(), PlayerError> {
+        if let Some((tool, script_runner)) = tool {
+            // %n% یعنی n بایت بعدی عیناً مقدار است، حتی اگر ویرگول داشته باشد.
+            let quoted = |text: String| format!("%{}%{text}", text.len());
+            let text = |path: &Path| {
+                path.to_str()
+                    .map(str::to_owned)
+                    .ok_or(PlayerError::InvalidPath)
+            };
+            self.set_text(
+                "script-opts",
+                &format!("ytdl_hook-ytdl_path={}", quoted(text(tool)?)),
+            )?;
+            let runner = quoted(format!("quickjs:{}", text(script_runner)?));
+            self.set_text("ytdl-raw-options", &format!("js-runtimes={runner}"))?;
+            self.set_text("ytdl-format", "bestvideo[height<=?1080]+bestaudio/best")?;
+        }
+        self.set_flag("ytdl", tool.is_some())
     }
 
     /// شروع واقعی پخش پس از نمایش اولین فریم.
@@ -335,7 +470,68 @@ impl Player {
         if !self.model.borrow().loaded {
             return Ok(());
         }
-        self.command(&["seek", &seconds.to_string(), "relative"])
+        self.command(&["seek", &seconds.to_string(), "relative+exact"])
+    }
+
+    /// پرش دقیق به یک لحظه، برای شروع یک جمله؛ کمی کندتر از [`Player::seek_to`].
+    pub fn seek_exactly(&self, seconds: f64) -> Result<(), PlayerError> {
+        if !self.model.borrow().loaded {
+            return Ok(());
+        }
+        self.command(&["seek", &seconds.max(0.0).to_string(), "absolute+exact"])
+    }
+
+    pub fn play(&self) -> Result<(), PlayerError> {
+        match self.status().state {
+            PlaybackState::Paused | PlaybackState::Ended => self.toggle_pause(),
+            _ => Ok(()),
+        }
+    }
+
+    /// سرعت پخش؛ زیر و بمی صدا عوض نمی‌شود.
+    pub fn set_speed(&self, speed: f64) -> Result<(), PlayerError> {
+        self.set_number("speed", speed.clamp(0.25, 4.0))
+    }
+
+    /// زنجیرهٔ فیلتر صدا به زبان FFmpeg؛ بعد با [`Player::tune_sound`] زنده تنظیم می‌شود.
+    pub fn set_sound_graph(&self, graph: &str) -> Result<(), PlayerError> {
+        self.set_text("af", &format!("@{SOUND}:lavfi=[{graph}]"))
+    }
+
+    /// عوض کردن یک عدد در فیلتر `filter` (مثل `volume@main`) بدون قطع شدن صدا.
+    pub fn tune_sound(&self, filter: &str, name: &str, value: f32) -> Result<(), PlayerError> {
+        self.command(&["af-command", SOUND, name, &value.to_string(), filter])
+    }
+
+    /// بزرگ‌نمایی دقیق‌تر با کار بیشتر برای پردازندهٔ گرافیک.
+    pub fn set_fine_scaling(&self, on: bool) -> Result<(), PlayerError> {
+        let (scale, chroma) = if on {
+            ("ewa_lanczossharp", "ewa_lanczossoft")
+        } else {
+            ("bilinear", "bilinear")
+        };
+        self.set_text("scale", scale)?;
+        self.set_text("cscale", chroma)?;
+        self.set_flag("sigmoid-upscaling", on)
+    }
+
+    /// صاف کردن پله‌های رنگ در آسمان و سایه‌ها.
+    pub fn set_debanding(&self, on: bool) -> Result<(), PlayerError> {
+        self.set_flag("deband", on)
+    }
+
+    /// سایه‌زن‌های mpv به ترتیب اجرا؛ فهرست خالی همه را کنار می‌گذارد.
+    pub fn set_shaders(&self, files: &[PathBuf]) -> Result<(), PlayerError> {
+        let files: Option<Vec<_>> = files.iter().map(|f| f.to_str()).collect();
+        let separator = if cfg!(windows) { ";" } else { ":" };
+        let files = files.ok_or(PlayerError::InvalidPath)?.join(separator);
+        self.set_text("glsl-shaders", &files)
+    }
+
+    /// جای نگه داشتن سایه‌زن‌های آماده‌شده، تا بار بعد فوری اجرا شوند.
+    pub fn set_shader_cache(&self, folder: &Path) -> Result<(), PlayerError> {
+        let folder = folder.to_str().ok_or(PlayerError::InvalidPath)?;
+        self.set_text("gpu-shader-cache-dir", folder)
     }
 
     pub fn set_volume(&self, volume: f64) -> Result<(), PlayerError> {
@@ -351,6 +547,97 @@ impl Player {
         self.set_number("sub-pos", percent.clamp(0.0, 100.0).round())
     }
 
+    /// اندازهٔ متن زیرنویس بر حسب درصد اندازهٔ عادی.
+    pub fn set_subtitle_size(&self, percent: f64) -> Result<(), PlayerError> {
+        self.set_number("sub-scale", percent.clamp(10.0, 1000.0) / 100.0)
+    }
+
+    /// قلم زیرنویس‌هایی که خودشان قلم ندارند، از پوشه‌ای که فایل آن را دارد.
+    pub fn set_subtitle_font(&self, family: &str, folder: &Path) -> Result<(), PlayerError> {
+        let folder = folder.to_str().ok_or(PlayerError::InvalidPath)?;
+        self.set_text("sub-fonts-dir", folder)?;
+        self.set_text("sub-font", family)
+    }
+
+    pub fn set_subtitle_delay(&self, seconds: f64) -> Result<(), PlayerError> {
+        self.set_number("sub-delay", seconds)
+    }
+
+    /// نشان دادن موقت یک زیرنویس، بی‌آنکه انتخاب بیننده برای فیلم بعد عوض شود.
+    pub fn peek_subtitle(&self, id: Option<i64>) -> Result<(), PlayerError> {
+        match id {
+            Some(id) => self.set_text("sid", &id.to_string()),
+            None => self.set_text("sid", "no"),
+        }
+    }
+
+    /// زیرنویس دومی که بالای تصویر هم‌زمان دیده می‌شود.
+    pub fn set_second_subtitle(&self, id: Option<i64>) -> Result<(), PlayerError> {
+        match id {
+            Some(id) => self.set_text("secondary-sid", &id.to_string()),
+            None => self.set_text("secondary-sid", "no"),
+        }
+    }
+
+    pub fn set_audio_delay(&self, seconds: f64) -> Result<(), PlayerError> {
+        self.set_number("audio-delay", seconds)
+    }
+
+    pub fn tracks(&self) -> Vec<Track> {
+        self.model.borrow().tracks.clone()
+    }
+
+    /// انتخاب یک ترک؛ `None` فقط زیرنویس را خاموش می‌کند.
+    ///
+    /// زبان ترک انتخاب‌شده برای فایل‌های بعدی هم ترجیح داده می‌شود.
+    /// زبانی که در باز شدن فایل بعدی، یا دوبارهٔ همین فایل، مقدم است.
+    pub fn prefer(&self, kind: TrackKind, language: &str) -> Result<(), PlayerError> {
+        match kind {
+            TrackKind::Audio => self.set_text(kind.language_option(), language),
+            TrackKind::Subtitle => {
+                self.model.borrow_mut().subtitles_off = false;
+                self.set_text(kind.language_option(), &format!("{language},{PERSIAN}"))
+            }
+        }
+    }
+
+    pub fn select_track(&self, kind: TrackKind, id: Option<i64>) -> Result<(), PlayerError> {
+        let Some(id) = id else {
+            if kind == TrackKind::Subtitle {
+                self.model.borrow_mut().subtitles_off = true;
+                self.set_text("sid", "no")?;
+            }
+            return Ok(());
+        };
+        let language = {
+            let mut model = self.model.borrow_mut();
+            if kind == TrackKind::Subtitle {
+                model.subtitles_off = false;
+            }
+            model
+                .tracks
+                .iter()
+                .find(|t| t.kind == kind && t.id == id)
+                .and_then(|t| t.language.clone())
+        };
+        if let Some(language) = language {
+            self.prefer(kind, &language)?;
+        }
+        self.set_text(kind.selection_property(), &id.to_string())
+    }
+
+    /// افزودن فایل زیرنویس یا دوبله به ویدئوی باز و انتخاب آن.
+    pub fn add_track(&self, kind: TrackKind, file: &Path) -> Result<(), PlayerError> {
+        if !self.model.borrow().loaded {
+            return Ok(());
+        }
+        let file = file.to_str().ok_or(PlayerError::InvalidPath)?;
+        if kind == TrackKind::Subtitle {
+            self.model.borrow_mut().subtitles_off = false;
+        }
+        self.request(ADD_TRACK, &[kind.add_command(), file, "select"])
+    }
+
     pub fn status(&self) -> Status {
         let model = self.model.borrow();
         Status {
@@ -360,6 +647,14 @@ impl Player {
             volume: model.volume,
             muted: model.muted,
             dropped_frames: model.dropped as u64,
+            speed: model.speed,
+            picture: (model.width, model.height),
+            fps: model.fps,
+            buffering: model.buffering,
+            // پخش زنده مدت ندارد و خودش جای تازه را می‌گیرد.
+            one_way: model.duration > 0.0 && (model.partial || !model.seekable),
+            subtitle_delay: model.subtitle_delay,
+            audio_delay: model.audio_delay,
             error: model.error.clone(),
         }
     }
@@ -387,6 +682,18 @@ impl Player {
                 sys::EVENT_COMMAND_REPLY if event.error < 0 => {
                     // مثلاً seek در فایلی که قابل جابه‌جایی نیست؛ پخش ادامه دارد.
                     eprintln!("mpv: {}", self.handle.error_text(event.error));
+                    poll.track_rejected |= event.reply_userdata == ADD_TRACK;
+                }
+                sys::EVENT_LOG_MESSAGE => {
+                    let message = unsafe { &*event.data.cast::<sys::MpvEventLogMessage>() };
+                    let text = |t| unsafe { CStr::from_ptr(t) }.to_string_lossy();
+                    let line = text(message.text).trim_end().to_owned();
+                    let prefix = text(message.prefix);
+                    if is_picture_part(&prefix) {
+                        poll.picture_errors.push(line);
+                    } else {
+                        eprintln!("mpv: {prefix}: {line}");
+                    }
                 }
                 sys::EVENT_PROPERTY_CHANGE => {
                     let property = unsafe { &*event.data.cast::<sys::MpvEventProperty>() };
@@ -401,6 +708,10 @@ impl Player {
                             let value = unsafe { *property.data.cast::<f64>() };
                             model.number(&name, Some(value));
                         }
+                        sys::FORMAT_NODE => {
+                            let node = unsafe { &*property.data.cast::<sys::MpvNode>() };
+                            model.tracks = unsafe { tracks::read_tracks(node) };
+                        }
                         _ => {
                             model.flag(&name, None);
                             model.number(&name, None);
@@ -413,6 +724,10 @@ impl Player {
     }
 
     fn command(&self, args: &[&str]) -> Result<(), PlayerError> {
+        self.request(0, args)
+    }
+
+    fn request(&self, reply: u64, args: &[&str]) -> Result<(), PlayerError> {
         let args = args
             .iter()
             .map(|a| c_string(a))
@@ -421,7 +736,7 @@ impl Player {
         pointers.push(ptr::null());
         // mpv آرگومان‌ها را پیش از برگشت کپی می‌کند.
         let code =
-            unsafe { (self.handle.api.command_async)(self.handle.raw, 0, pointers.as_ptr()) };
+            unsafe { (self.handle.api.command_async)(self.handle.raw, reply, pointers.as_ptr()) };
         self.handle.check(code)
     }
 
@@ -432,6 +747,12 @@ impl Player {
 
     fn set_number(&self, name: &str, mut value: f64) -> Result<(), PlayerError> {
         self.set_property(name, sys::FORMAT_DOUBLE, (&raw mut value).cast())
+    }
+
+    fn set_text(&self, name: &str, value: &str) -> Result<(), PlayerError> {
+        let value = c_string(value)?;
+        let mut pointer = value.as_ptr();
+        self.set_property(name, sys::FORMAT_STRING, (&raw mut pointer).cast())
     }
 
     fn set_property(
@@ -619,6 +940,25 @@ mod tests {
     }
 
     #[test]
+    fn opening_another_file_forgets_tracks_but_not_that_subtitles_are_off() {
+        let mut m = playing();
+        m.subtitles_off = true;
+        m.number("sub-delay", Some(0.5));
+        m.tracks.push(Track {
+            kind: TrackKind::Subtitle,
+            id: 1,
+            title: None,
+            language: None,
+            external_file: None,
+            channels: None,
+            selected: true,
+        });
+        m.opening();
+        assert!(m.subtitles_off && m.tracks.is_empty());
+        assert_eq!(m.subtitle_delay, 0.0);
+    }
+
+    #[test]
     fn unavailable_values_reset_time_but_not_volume() {
         let mut m = playing();
         m.number("time-pos", Some(12.0));
@@ -626,5 +966,67 @@ mod tests {
         m.number("time-pos", None);
         m.number("volume", None);
         assert_eq!((m.position, m.volume), (0.0, 40.0));
+    }
+
+    /// صدای بم با فرمان زنده بلندتر می‌شود، بدون ساخت دوبارهٔ زنجیره.
+    #[test]
+    fn sound_filters_are_tuned_while_the_file_is_open() {
+        use std::time::{Duration, Instant};
+
+        let folder = tempfile::tempdir().unwrap();
+        let (input, output) = (folder.path().join("in.wav"), folder.path().join("out.wav"));
+        let rate = 48_000u32;
+        let samples: Vec<u8> = (0..rate * 2)
+            .map(|i| f64::from(i) * 60.0 * std::f64::consts::TAU / f64::from(rate))
+            .flat_map(|angle| ((angle.sin() * 3000.0) as i16).to_le_bytes())
+            .collect();
+        let mut wav = b"RIFF".to_vec();
+        wav.extend((36 + samples.len() as u32).to_le_bytes());
+        wav.extend(b"WAVEfmt \x10\0\0\0\x01\0\x01\0");
+        wav.extend(rate.to_le_bytes());
+        wav.extend((rate * 2).to_le_bytes());
+        wav.extend(b"\x02\0\x10\0data");
+        wav.extend((samples.len() as u32).to_le_bytes());
+        wav.extend(samples);
+        std::fs::write(&input, wav).unwrap();
+
+        let Ok(player) = Player::new(|| {}) else {
+            eprintln!("libmpv is not installed; skipped");
+            return;
+        };
+        player.set_text("ao", "pcm").unwrap();
+        player
+            .set_text("ao-pcm-file", output.to_str().unwrap())
+            .unwrap();
+        player.set_text("audio-format", "s16").unwrap();
+        player
+            .set_sound_graph("lowshelf@bass=f=95:g=0,equalizer@high=f=3000:g=0")
+            .unwrap();
+        player.open(&input).unwrap();
+        let until = |done: &dyn Fn() -> bool| {
+            let began = Instant::now();
+            while !done() {
+                player.poll();
+                assert!(began.elapsed() < Duration::from_secs(10), "too slow");
+                std::thread::sleep(Duration::from_millis(5));
+            }
+        };
+        until(&|| player.model.borrow().loaded);
+        std::thread::sleep(Duration::from_millis(200));
+        player.tune_sound("lowshelf@bass", "g", 12.0).unwrap();
+        std::thread::sleep(Duration::from_millis(100));
+        player.begin().unwrap();
+        until(&|| player.status().state == PlaybackState::Ended);
+        drop(player);
+
+        let heard = std::fs::read(&output).unwrap();
+        let peak = heard[(heard.len() * 9 / 10) & !1..]
+            .as_chunks::<2>()
+            .0
+            .iter()
+            .map(|b| i16::from_le_bytes(*b).unsigned_abs())
+            .max()
+            .unwrap();
+        assert!(peak > 7000, "peak {peak}");
     }
 }

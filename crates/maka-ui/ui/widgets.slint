@@ -1,181 +1,516 @@
-// اجزای کوچک رابط: رنگ‌ها، دکمه، نوار کشویی و گزینه‌ها.
+// اجزای کوچک رابط.
 
-export global Theme {
-    out property <color> surface: #15161ee6;
-    out property <color> hover: #ffffff1f;
-    out property <color> text: #f2f3f7;
-    out property <color> dim: #a4a8b8;
-    out property <color> accent: #5cc0ff;
-    out property <color> track: #ffffff38;
-    out property <length> bar-height: 92px;
-    out property <length> panel-width: 320px;
+import { Theme, Fmt, Icons } from "theme.slint";
+
+export component Icon inherits Image {
+    in property <string> name;
+    in property <length> size: 22px * Theme.k;
+    source: Icons.get(root.name);
+    colorize: Theme.ink;
+    width: root.size;
+    height: root.size;
 }
 
-// شکل‌ها روی یک شبکهٔ ۲۴ در ۲۴ کشیده شده‌اند.
-export global Icons {
-    out property <string> play: "M7 4 L20 12 L7 20 Z";
-    out property <string> pause: "M6 4 H10 V20 H6 Z M14 4 H18 V20 H14 Z";
-    out property <string> next: "M5 5 L15 12 L5 19 Z M16 5 H19 V19 H16 Z";
-    out property <string> previous: "M19 5 L9 12 L19 19 Z M5 5 H8 V19 H5 Z";
-    out property <string> volume: "M3 9 H7 L12 4 V20 L7 15 H3 Z M15 8 L16.5 7 A7 7 0 0 1 16.5 17 L15 16 A5 5 0 0 0 15 8 Z";
-    out property <string> muted: "M3 9 H7 L12 4 V20 L7 15 H3 Z M15 9.5 L16.4 8 L22 14 L20.6 15.5 Z M20.6 8 L22 9.5 L16.4 15.5 L15 14 Z";
-    out property <string> folder: "M3 5 H10 L12 7 H21 V19 H3 Z";
-    out property <string> list: "M4 5 H20 V7 H4 Z M4 11 H20 V13 H4 Z M4 17 H20 V19 H4 Z";
-    out property <string> settings: "M4 6 H13 V8 H4 Z M17 6 H20 V8 H17 Z M14 4 H16 V10 H14 Z M4 16 H7 V18 H4 Z M11 16 H20 V18 H11 Z M8 14 H10 V20 H8 Z";
-    out property <string> fullscreen: "M4 4 H10 V6 H6 V10 H4 Z M14 4 H20 V10 H18 V6 H14 Z M4 14 H6 V18 H10 V20 H4 Z M18 14 H20 V20 H14 V18 H18 Z";
-    out property <string> close: "M6.4 5 L19 17.6 L17.6 19 L5 6.4 Z M17.6 5 L19 6.4 L6.4 19 L5 17.6 Z";
-}
-
-export component IconButton {
+// دکمه با نشانه و نوشتهٔ دلخواه؛ فعال بودن آن سفید دیده می‌شود.
+export component Button {
     in property <string> icon;
-    in property <string> label;
-    in property <bool> enabled: true;
+    in property <string> text;
+    in property <string> label: root.text;
     in property <bool> active;
+    in property <bool> enabled: true;
+    in property <bool> filled;
+    in property <bool> primary;
+    in property <length> icon-size: 22px * Theme.k;
     callback clicked();
+    callback pressed-changed(bool);
+    property <color> ink: root.active || root.primary ? Theme.dark : Theme.ink;
 
-    width: 38px;
-    height: 38px;
+    height: Theme.button;
+    min-width: Theme.button;
     accessible-role: button;
     accessible-label: root.label;
     accessible-enabled: root.enabled;
     accessible-action-default => { if (root.enabled) { root.clicked(); } }
 
     Rectangle {
-        border-radius: 8px;
-        background: touch.has-hover && root.enabled ? Theme.hover : transparent;
+        border-radius: Theme.radius;
+        background: root.active || root.primary ? (touch.has-hover && root.enabled ? white : Theme.ink)
+            : touch.has-hover && root.enabled ? Theme.hover
+            : root.filled ? Theme.fill : transparent;
     }
-    Path {
-        width: 20px;
-        height: 20px;
-        viewbox-width: 24;
-        viewbox-height: 24;
-        commands: root.icon;
-        fill: root.active ? Theme.accent : Theme.text;
+    HorizontalLayout {
+        alignment: center;
+        spacing: 9px * Theme.k;
+        padding-left: root.text == "" ? 0px : 12px * Theme.k;
+        padding-right: self.padding-left;
         opacity: root.enabled ? 1 : 0.35;
+        if root.text != "": Text {
+            text: root.text;
+            color: root.ink;
+            font-size: Theme.text;
+            font-weight: 500;
+            vertical-alignment: center;
+        }
+        if root.icon != "": VerticalLayout {
+            alignment: center;
+            Icon {
+                name: root.icon;
+                size: root.icon-size;
+                colorize: root.ink;
+            }
+        }
     }
     touch := TouchArea {
         enabled: root.enabled;
         mouse-cursor: pointer;
         clicked => { root.clicked(); }
+        changed pressed => { root.pressed-changed(self.pressed); }
     }
 }
 
-// نوار کشویی چپ‌به‌راست با مقدار ۰ تا ۱.
-export component Bar {
+export component Heading inherits Text {
+    color: Theme.muted;
+    font-size: Theme.text;
+    font-weight: 500;
+    horizontal-alignment: right;
+    height: 38px * Theme.k;
+    vertical-alignment: bottom;
+}
+
+export component Note inherits Text {
+    color: Theme.muted;
+    font-size: Theme.small;
+    horizontal-alignment: right;
+    wrap: word-wrap;
+}
+
+// نوار کشویی چپ‌به‌راست.
+export component Slider {
     in property <float> value;
+    in property <float> minimum: 0;
+    in property <float> maximum: 1;
     in property <string> label;
     in property <bool> enabled: true;
-    out property <float> shown: touch.pressed ? self.grabbed : root.value;
-    property <float> grabbed;
-    callback dragged(float);
-    callback released(float);
+    // ارزش عادی؛ دوبار کلیک به آن برمی‌گردد.
+    in property <float> rest: root.minimum;
+    // جایی که نوار پر از آن شروع می‌شود.
+    in property <float> from: root.rest;
+    callback moved(float);
+    property <float> part: clamp((root.value - root.minimum) / (root.maximum - root.minimum), 0, 1);
+    property <float> middle: (root.from - root.minimum) / (root.maximum - root.minimum);
 
     function grab() {
-        root.grabbed = clamp(touch.mouse-x / max(track.width, 1px), 0, 1);
-        root.dragged(root.grabbed);
+        root.moved(root.minimum + clamp(touch.mouse-x / max(root.width, 1px), 0, 1) * (root.maximum - root.minimum));
     }
 
-    height: 22px;
+    height: 26px * Theme.k;
+    min-width: 60px;
     accessible-role: slider;
     accessible-label: root.label;
-    accessible-value: round(root.value * 100);
-    accessible-value-minimum: 0;
-    accessible-value-maximum: 100;
+    accessible-value: root.value;
+    accessible-value-minimum: root.minimum;
+    accessible-value-maximum: root.maximum;
 
-    track := Rectangle {
-        height: touch.has-hover ? 6px : 4px;
-        border-radius: 3px;
-        background: Theme.track;
+    Rectangle {
+        height: 4px * Theme.k;
+        border-radius: self.height / 2;
+        background: #ffffff33;
         Rectangle {
-            x: 0;
-            width: parent.width * clamp(root.shown, 0, 1);
-            border-radius: 3px;
-            background: Theme.accent;
+            x: parent.width * min(root.part, root.middle);
+            width: parent.width * abs(root.part - root.middle);
+            border-radius: self.height / 2;
+            background: Theme.ink;
         }
     }
     Rectangle {
-        x: (parent.width - self.width) * clamp(root.shown, 0, 1);
-        width: 14px;
-        height: 14px;
-        border-radius: 7px;
+        x: (parent.width - self.width) * root.part;
+        width: (touch.pressed ? 18px : 16px) * Theme.k;
+        height: self.width;
+        border-radius: self.width / 2;
         background: white;
-        visible: root.enabled && (touch.has-hover || touch.pressed);
     }
     touch := TouchArea {
         enabled: root.enabled;
         mouse-cursor: pointer;
         moved => { if (self.pressed) { root.grab(); } }
         pointer-event(event) => {
+            if (event.button == PointerEventButton.left && event.kind == PointerEventKind.down) { root.grab(); }
+        }
+        double-clicked => { root.moved(root.rest); }
+    }
+}
+
+component Words {
+    in property <color> ink;
+    in property <string> name;
+    in property <string> amount;
+    Text {
+        x: 14px * Theme.k;
+        text: root.amount;
+        color: root.ink;
+        font-size: Theme.text;
+        font-weight: 500;
+        height: 100%;
+        vertical-alignment: center;
+    }
+    Text {
+        x: 74px * Theme.k;
+        width: parent.width - self.x - 14px * Theme.k;
+        height: 100%;
+        text: root.name;
+        color: root.ink;
+        font-size: 15px * Theme.k;
+        font-weight: 500;
+        horizontal-alignment: right;
+        vertical-alignment: center;
+        overflow: elide;
+    }
+}
+
+// یک مشکل با زبان بیننده: کشیدن شدت اصلاح را می‌دهد و کلیک آن را روشن یا خاموش می‌کند.
+export component Fix {
+    in property <string> text;
+    in property <float> value;
+    callback changed(float);
+    property <length> from;
+    property <bool> dragging;
+    property <string> amount: root.value > 0 ? Fmt.number(round(root.value * 100)) + "٪" : "خاموش";
+
+    height: 52px * Theme.k;
+    accessible-role: slider;
+    accessible-label: root.text;
+    accessible-value: round(root.value * 100);
+    accessible-value-minimum: 0;
+    accessible-value-maximum: 100;
+    accessible-action-default => { root.changed(root.value > 0 ? 0 : 0.7); }
+
+    Rectangle {
+        border-radius: 11px * Theme.k;
+        clip: true;
+        background: touch.has-hover ? Theme.hover : Theme.fill;
+        Words {
+            width: parent.width;
+            height: parent.height;
+            name: root.text;
+            amount: root.amount;
+            ink: Theme.ink;
+        }
+        Rectangle {
+            x: parent.width - self.width;
+            width: parent.width * root.value;
+            clip: true;
+            background: Theme.ink;
+            Words {
+                x: -parent.x;
+                width: root.width;
+                height: parent.height;
+                name: root.text;
+                amount: root.amount;
+                ink: Theme.dark;
+            }
+        }
+    }
+    touch := TouchArea {
+        mouse-cursor: ew-resize;
+        moved => {
+            if (self.pressed && abs(self.mouse-x - root.from) > 4px) { root.dragging = true; }
+            if (root.dragging) {
+                // نزدیک لبه یعنی خاموش، تا برگشتن به حالت اصلی راحت باشد.
+                root.changed(self.mouse-x > root.width * 0.97 ? 0 : clamp(1 - self.mouse-x / root.width, 0, 1));
+            }
+        }
+        pointer-event(event) => {
             if (event.button == PointerEventButton.left) {
-                if (event.kind == PointerEventKind.down) { root.grab(); }
-                if (event.kind == PointerEventKind.up) { root.released(root.grabbed); }
+                if (event.kind == PointerEventKind.down) {
+                    root.from = self.mouse-x;
+                    root.dragging = false;
+                }
+                if (event.kind == PointerEventKind.up && !root.dragging) {
+                    root.changed(root.value > 0 ? 0 : 0.7);
+                }
             }
         }
     }
 }
 
-// یک گزینهٔ راست‌چین؛ دایره برای انتخاب یکی از چند، مربع برای روشن/خاموش.
-component Choice {
-    in property <string> text;
-    in property <bool> checked;
-    in property <bool> square;
-    callback clicked();
+// انتخاب یکی از چند گزینه؛ گزینه‌ها از راست به چپ چیده می‌شوند.
+export component Segment {
+    in property <[string]> options;
+    in property <int> current;
+    callback chosen(int);
+    property <length> pad: 3px * Theme.k;
+    property <length> cell: (root.width - 2 * root.pad) / max(root.options.length, 1);
 
-    height: 34px;
-
+    height: Theme.button;
     Rectangle {
-        border-radius: 6px;
-        background: touch.has-hover ? Theme.hover : transparent;
+        border-radius: Theme.radius;
+        background: Theme.fill;
     }
-    mark := Rectangle {
-        x: parent.width - self.width - 8px;
-        width: 18px;
-        height: 18px;
-        border-radius: root.square ? 4px : 9px;
-        border-width: 2px;
-        border-color: root.checked ? Theme.accent : Theme.dim;
-        Rectangle {
-            width: 8px;
-            height: 8px;
-            border-radius: root.square ? 2px : 4px;
-            background: root.checked ? Theme.accent : transparent;
+    for option[i] in root.options: Rectangle {
+        x: root.width - root.pad - (i + 1) * root.cell;
+        y: root.pad;
+        width: root.cell;
+        height: root.height - 2 * root.pad;
+        border-radius: 8px * Theme.k;
+        background: i == root.current ? Theme.ink : touch.has-hover ? Theme.hover : transparent;
+        accessible-role: radio-button;
+        accessible-label: option;
+        accessible-checkable: true;
+        accessible-checked: i == root.current;
+        accessible-action-default => { root.chosen(i); }
+        Text {
+            text: option;
+            color: i == root.current ? Theme.dark : Theme.ink;
+            font-size: Theme.text;
+            font-weight: 500;
+        }
+        touch := TouchArea {
+            mouse-cursor: pointer;
+            clicked => { root.chosen(i); }
         }
     }
+}
+
+export component Switch {
+    in property <string> text;
+    in property <string> note;
+    in property <bool> checked;
+    callback toggled();
+
+    min-height: (root.note == "" ? 46px : 62px) * Theme.k;
+    accessible-role: switch;
+    accessible-label: root.text;
+    accessible-description: root.note;
+    accessible-checkable: true;
+    accessible-checked: root.checked;
+    accessible-action-default => { root.toggled(); }
+
+    Rectangle {
+        border-radius: Theme.radius;
+        background: touch.has-hover ? Theme.fill : transparent;
+    }
+    HorizontalLayout {
+        padding-left: 8px * Theme.k;
+        padding-right: 8px * Theme.k;
+        spacing: 14px * Theme.k;
+        VerticalLayout {
+            alignment: center;
+            Rectangle {
+                width: 46px * Theme.k;
+                height: 26px * Theme.k;
+                border-radius: self.height / 2;
+                background: root.checked ? Theme.ink : #ffffff33;
+                animate background { duration: 120ms; }
+                Rectangle {
+                    x: root.checked ? 3px * Theme.k : parent.width - self.width - 3px * Theme.k;
+                    width: 20px * Theme.k;
+                    height: self.width;
+                    border-radius: self.width / 2;
+                    background: root.checked ? Theme.dark : Theme.ink;
+                    animate x { duration: 120ms; easing: ease-out; }
+                }
+            }
+        }
+        VerticalLayout {
+            horizontal-stretch: 1;
+            alignment: center;
+            Text {
+                text: root.text;
+                color: Theme.ink;
+                font-size: Theme.text;
+                font-weight: 500;
+                horizontal-alignment: right;
+                wrap: word-wrap;
+            }
+            if root.note != "": Note { text: root.note; }
+        }
+    }
+    touch := TouchArea {
+        mouse-cursor: pointer;
+        clicked => { root.toggled(); }
+    }
+}
+
+// یک ردیف قابل انتخاب در فهرست‌ها.
+export component Row {
+    in property <string> text;
+    in property <string> note;
+    in property <bool> selected;
+    in property <bool> enabled: true;
+    in property <string> icon: root.selected ? "check" : "";
+    callback clicked();
+
+    height: Theme.button;
+    accessible-role: list-item;
+    accessible-label: root.text;
+    accessible-item-selected: root.selected;
+    accessible-action-default => { if (root.enabled) { root.clicked(); } }
+    Rectangle {
+        border-radius: Theme.radius;
+        background: root.selected ? Theme.hover : touch.has-hover && root.enabled ? Theme.fill : transparent;
+    }
+    if root.note != "": Text {
+        x: 12px * Theme.k;
+        text: root.note;
+        color: Theme.muted;
+        font-size: Theme.small;
+    }
+    mark := Icon {
+        x: root.width - self.width - 12px * Theme.k;
+        size: 18px * Theme.k;
+        name: root.icon;
+        visible: root.icon != "";
+        opacity: root.enabled ? 1 : 0.4;
+    }
     Text {
-        x: 8px;
-        width: mark.x - 18px;
+        x: (root.note == "" ? 12px : 72px) * Theme.k;
+        width: mark.x - self.x - 10px * Theme.k;
+        height: 100%;
         text: root.text;
-        color: Theme.text;
+        color: Theme.ink;
+        opacity: root.enabled ? 1 : 0.4;
+        font-size: Theme.text;
+        font-weight: root.selected ? 700 : 500;
         horizontal-alignment: right;
         vertical-alignment: center;
         overflow: elide;
     }
     touch := TouchArea {
+        enabled: root.enabled;
         mouse-cursor: pointer;
         clicked => { root.clicked(); }
     }
 }
 
-export component RadioChoice inherits Choice {
-    square: false;
-    accessible-role: radio-button;
-    accessible-label: root.text;
-    accessible-checkable: true;
-    accessible-checked: root.checked;
-    accessible-action-default => { root.clicked(); }
+// یک مقدار با دکمه‌های کم و زیاد؛ کلیک روی مقدار آن را به حالت عادی برمی‌گرداند.
+export component Stepper {
+    in property <string> text;
+    in property <string> value;
+    in property <bool> enabled: true;
+    // گام‌ها ۱ یا منفی ۱ هستند و صفر یعنی حالت عادی.
+    callback step(int);
+
+    height: 48px * Theme.k;
+    HorizontalLayout {
+        spacing: 4px * Theme.k;
+        Button {
+            icon: "minus";
+            icon-size: 16px * Theme.k;
+            label: root.text + "، کمتر";
+            enabled: root.enabled;
+            clicked => { root.step(-1); }
+        }
+        Button {
+            width: 128px * Theme.k;
+            text: root.value;
+            label: root.text + "، " + root.value;
+            enabled: root.enabled;
+            clicked => { root.step(0); }
+        }
+        Button {
+            icon: "plus";
+            icon-size: 16px * Theme.k;
+            label: root.text + "، بیشتر";
+            enabled: root.enabled;
+            clicked => { root.step(1); }
+        }
+        Text {
+            horizontal-stretch: 1;
+            text: root.text;
+            color: Theme.ink;
+            opacity: root.enabled ? 1 : 0.4;
+            font-size: Theme.text;
+            font-weight: 500;
+            horizontal-alignment: right;
+            vertical-alignment: center;
+            overflow: elide;
+        }
+        Rectangle { width: 8px * Theme.k; }
+    }
 }
 
-export component ToggleChoice inherits Choice {
-    square: true;
-    accessible-role: checkbox;
-    accessible-label: root.text;
-    accessible-checkable: true;
-    accessible-checked: root.checked;
-    accessible-action-default => { root.clicked(); }
+export component Field {
+    in-out property <string> text <=> input.text;
+    in property <string> placeholder;
+    in property <bool> latin;
+    out property <bool> has-focus: input.has-focus;
+    callback edited(string);
+    callback accepted();
+    public function take-focus() { input.focus(); }
+
+    height: 50px * Theme.k;
+    Rectangle {
+        border-radius: 11px * Theme.k;
+        background: #ffffff1a;
+        border-width: input.has-focus ? 2px : 0px;
+        border-color: Theme.ink;
+    }
+    Text {
+        x: 16px * Theme.k;
+        width: parent.width - 32px * Theme.k;
+        text: root.placeholder;
+        visible: input.text == "";
+        color: Theme.muted;
+        font-size: 16px * Theme.k;
+        horizontal-alignment: root.latin ? left : right;
+        overflow: elide;
+    }
+    // نوشتهٔ بلندتر از کادر با نشانگر جابه‌جا شود.
+    Rectangle {
+        x: 16px * Theme.k;
+        width: parent.width - 32px * Theme.k;
+        clip: true;
+        input := TextInput {
+            property <length> shift: 0px;
+            x: self.shift;
+            width: max(parent.width, self.preferred-width + 2px);
+            height: parent.height;
+            color: Theme.ink;
+            selection-background-color: Theme.ink;
+            selection-foreground-color: Theme.dark;
+            font-size: 16px * Theme.k;
+            single-line: true;
+            horizontal-alignment: root.latin ? left : right;
+            vertical-alignment: center;
+            accessible-label: root.placeholder;
+            edited => { root.edited(self.text); }
+            accepted => { root.accepted(); }
+            cursor-position-changed(at) => {
+                if (at.x + self.shift < 0px) { self.shift = -at.x; }
+                if (at.x + self.shift > parent.width - 4px) { self.shift = parent.width - 4px - at.x; }
+            }
+        }
+    }
 }
 
-export component Heading inherits Text {
-    color: Theme.dim;
-    font-size: 12px;
-    horizontal-alignment: right;
+// محتوای بلند با نوار پیمایش باریک؛ کشیدن موس صفحه را جابه‌جا نمی‌کند تا با
+// دستگیره‌های داخل آن قاطی نشود.
+export component Scroll {
+    in property <length> content;
+    property <length> hidden: max(0px, root.content - root.height);
+    public function to-top() { flick.content-y = 0px; }
+
+    flick := Flickable {
+        interactive: false;
+        content-height: max(root.content, self.height);
+        @children
+    }
+    if root.hidden > 0px: Rectangle {
+        x: root.width - 9px * Theme.k;
+        width: 9px * Theme.k;
+        property <length> travel: self.height - bar.height;
+        bar := Rectangle {
+            x: 2px * Theme.k;
+            y: -flick.content-y / root.hidden * parent.travel;
+            width: 5px * Theme.k;
+            height: max(40px, parent.height * root.height / root.content);
+            border-radius: self.width / 2;
+            background: grab.has-hover || grab.pressed ? #ffffff80 : #ffffff33;
+        }
+        grab := TouchArea {
+            moved => {
+                flick.content-y = -clamp((self.mouse-y - bar.height / 2) / parent.travel, 0, 1) * root.hidden;
+            }
+        }
+    }
 }

@@ -1,14 +1,40 @@
 //! Maka Player — برنامهٔ گرافیکی.
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 
+mod ai;
 mod app;
+mod film;
+mod input;
+mod labels;
 mod single;
+mod tuning;
 mod video;
+mod web;
+mod window;
+
+/// در لپ‌تاپ‌های دو کارته، راه‌انداز NVIDIA و AMD با دیدن این نام‌ها در فایل برنامه، آن را
+/// روی کارت قوی‌تر اجرا می‌کند. بدون آن، ویندوز کارت کم‌مصرف را می‌دهد.
+#[cfg(windows)]
+mod strong_card {
+    #[used]
+    #[unsafe(no_mangle)]
+    static NvOptimusEnablement: u32 = 1;
+    #[used]
+    #[unsafe(no_mangle)]
+    static AmdPowerXpressRequestHighPerformance: u32 = 1;
+
+    std::arch::global_asm!(
+        ".section .drectve,\"yni\"",
+        ".ascii \" -export:NvOptimusEnablement,data\"",
+        ".ascii \" -export:AmdPowerXpressRequestHighPerformance,data\"",
+        ".text",
+    );
+}
 
 use std::error::Error;
 
 use maka_core::extract_file_args;
-use maka_settings::{SettingsStore, default_settings_path};
+use maka_settings::{History, SettingsStore, default_settings_path};
 use single::Instance;
 
 fn main() -> Result<(), Box<dyn Error>> {
@@ -27,10 +53,14 @@ fn main() -> Result<(), Box<dyn Error>> {
     slint::BackendSelector::new()
         .backend_name("winit".into())
         .renderer_name("femtovg".into())
-        .require_opengl()
+        // بدون نسخه، ویندوز زمینهٔ ۳٫۳ می‌دهد که سایه‌زن محاسباتی ندارد؛ کارت قدیمی‌تر
+        // با همان ۳٫۳ باز می‌شود و فقط بازسازی را ندارد.
+        .require_opengl_with_version(4, 3)
         .select()?;
 
-    app::init(SettingsStore::open(default_settings_path()));
+    let settings = default_settings_path();
+    let history = History::open(settings.with_file_name("history.toml"));
+    app::init(SettingsStore::open(settings), history);
     app::open_from_os(&files)?;
     if let Some(listener) = listener {
         single::listen(listener, |files, done| {

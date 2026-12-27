@@ -70,6 +70,6 @@
 - **libmpv:** به‌طور پیش‌فرض GPLv2 یا بالاتر؛ ساخت با `-Dgpl=false` نسخهٔ LGPLv2.1 یا بالاتر می‌دهد. FFmpeg همراه آن هم باید بررسی شود.
 
 اگر نصب‌کننده libmpv با مجوز GPL داشته باشد، کل بستهٔ منتشرشده باید شرایط GPL را رعایت کند، حتی با اینکه کد خودمان MIT است.
-انتخاب بین ساخت GPL و LGPL پیش از ساخت نصب‌کننده (مرحلهٔ ۴) انجام می‌شود.
+نصب‌کنندهٔ فعلی از ساخت GPL استفاده می‌کند و بستهٔ نصب با شرایط GPLv3 پخش می‌شود؛ [جزئیات](../../installer/README.md).
 
 منابع: [Slint](https://github.com/slint-ui/slint/blob/v1.19.1/LICENSE.md)، [mpv](https://github.com/mpv-player/mpv/blob/master/Copyright)

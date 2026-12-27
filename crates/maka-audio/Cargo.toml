@@ -5,4 +5,4 @@ edition.workspace = true
 license.workspace = true
 authors.workspace = true
 repository.workspace = true
-description = "پردازش حرفه‌ای صدا و اکولایزر"
+description = "اصلاح صدا و اکولایزر"

@@ -9,7 +9,12 @@
 //! مقادیر نامعتبر در فایل تنظیمات نادیده گرفته می‌شوند و فقط همان فیلد به
 //! پیش‌فرض برمی‌گردد؛ بقیهٔ تنظیمات سالم می‌مانند.
 
+mod history;
+
+pub use history::{Film, History};
+
 use serde::{Deserialize, Serialize};
+use std::collections::BTreeMap;
 use std::fs;
 use std::io;
 use std::path::{Path, PathBuf};
@@ -85,7 +90,28 @@ pub struct Settings {
     pub always_on_top: AlwaysOnTop,
     pub open_mode: OpenMode,
     pub auto_add_folder_videos: bool,
+    /// اندازهٔ متن زیرنویس، بر حسب درصد اندازهٔ عادی.
+    pub subtitle_size: u32,
+    /// بلندی صدا، ۰ تا ۱۰۰؛ برای بار بعد به یاد می‌ماند.
+    pub volume: u32,
+    /// بزرگ‌نمایی باکیفیت تصویر
+    pub fine_scaling: bool,
+    /// صاف کردن پله‌های رنگ
+    pub debanding: bool,
+    /// بازسازی تصویر با هوش مصنوعی
+    pub ai: bool,
+    /// `auto` یا نام یکی از سطح‌های `maka_ai::Level`
+    pub ai_level: String,
+    /// درصد، ۰ تا ۱۰۰
+    pub ai_strength: u32,
+    /// پخش از سایت‌هایی مثل یوتیوب با افزونهٔ yt-dlp
+    pub sites: bool,
+    /// ورودی هر کار، فقط آن‌ها که با حالت اولیه فرق دارند.
+    pub keys: BTreeMap<String, Vec<String>>,
 }
+
+/// بازهٔ مجاز [`Settings::subtitle_size`].
+pub const SUBTITLE_SIZES: std::ops::RangeInclusive<u32> = 50..=200;
 
 impl Default for Settings {
     fn default() -> Self {
@@ -93,6 +119,15 @@ impl Default for Settings {
             always_on_top: AlwaysOnTop::Off,
             open_mode: OpenMode::Replace,
             auto_add_folder_videos: true,
+            subtitle_size: 100,
+            volume: 90,
+            fine_scaling: false,
+            debanding: false,
+            ai: false,
+            ai_level: "auto".to_owned(),
+            ai_strength: 50,
+            sites: false,
+            keys: BTreeMap::new(),
         }
     }
 }
@@ -122,6 +157,46 @@ impl Settings {
             .and_then(|v| v.as_bool())
         {
             settings.auto_add_folder_videos = value;
+        }
+        if let Some(value) = table.get("subtitle_size").and_then(|v| v.as_integer())
+            && let Ok(value) = u32::try_from(value)
+            && SUBTITLE_SIZES.contains(&value)
+        {
+            settings.subtitle_size = value;
+        }
+        if let Some(value) = table.get("volume").and_then(|v| v.as_integer())
+            && (0..=100).contains(&value)
+        {
+            settings.volume = value as u32;
+        }
+        if let Some(value) = table.get("ai_level").and_then(|v| v.as_str()) {
+            settings.ai_level = value.to_owned();
+        }
+        if let Some(value) = table.get("ai_strength").and_then(|v| v.as_integer())
+            && (0..=100).contains(&value)
+        {
+            settings.ai_strength = value as u32;
+        }
+        for (name, field) in [
+            ("fine_scaling", &mut settings.fine_scaling),
+            ("debanding", &mut settings.debanding),
+            ("ai", &mut settings.ai),
+            ("sites", &mut settings.sites),
+        ] {
+            if let Some(value) = table.get(name).and_then(|v| v.as_bool()) {
+                *field = value;
+            }
+        }
+        if let Some(keys) = table.get("keys").and_then(|v| v.as_table()) {
+            for (action, inputs) in keys {
+                let Some(inputs) = inputs.as_array() else {
+                    continue;
+                };
+                let inputs = inputs.iter().filter_map(|i| i.as_str());
+                settings
+                    .keys
+                    .insert(action.clone(), inputs.map(str::to_owned).collect());
+            }
         }
 
         settings
@@ -180,15 +255,19 @@ impl SettingsStore {
         self.save()
     }
 
-    /// نوشتن اتمیک: ابتدا فایل موقت کنار فایل اصلی، سپس جایگزینی.
     pub fn save(&self) -> io::Result<()> {
-        if let Some(parent) = self.path.parent() {
-            fs::create_dir_all(parent)?;
-        }
-        let tmp = self.path.with_extension("toml.tmp");
-        fs::write(&tmp, self.settings.to_toml())?;
-        fs::rename(&tmp, &self.path)
+        replace_file(&self.path, &self.settings.to_toml())
     }
+}
+
+/// نوشتن اتمیک، تا قطع برق فایل نیمه‌کاره نگذارد.
+fn replace_file(path: &Path, text: &str) -> io::Result<()> {
+    if let Some(parent) = path.parent() {
+        fs::create_dir_all(parent)?;
+    }
+    let tmp = path.with_extension("toml.tmp");
+    fs::write(&tmp, text)?;
+    fs::rename(&tmp, path)
 }
 
 #[cfg(test)]
@@ -288,6 +367,21 @@ mod tests {
     }
 
     #[test]
+    fn subtitle_size_outside_the_range_is_ignored() {
+        for text in [
+            "subtitle_size = 5",
+            "subtitle_size = -1",
+            "subtitle_size = 9999",
+        ] {
+            assert_eq!(Settings::from_toml(text).subtitle_size, 100, "{text}");
+        }
+        assert_eq!(
+            Settings::from_toml("subtitle_size = 150").subtitle_size,
+            150
+        );
+    }
+
+    #[test]
     fn unknown_keys_are_ignored() {
         let s = Settings::from_toml("future_option = true\nalways_on_top = \"playing\"\n");
         assert_eq!(s.always_on_top, AlwaysOnTop::Playing);
@@ -305,6 +399,10 @@ mod tests {
                 always_on_top: AlwaysOnTop::Playing,
                 open_mode: OpenMode::NewWindow,
                 auto_add_folder_videos: false,
+                subtitle_size: 130,
+                volume: 35,
+                keys: BTreeMap::from([("mute".into(), vec!["KeyB".into()])]),
+                ..Settings::default()
             })
             .unwrap();
         drop(store);
@@ -313,6 +411,9 @@ mod tests {
         assert_eq!(reopened.get().always_on_top, AlwaysOnTop::Playing);
         assert_eq!(reopened.get().open_mode, OpenMode::NewWindow);
         assert!(!reopened.get().auto_add_folder_videos);
+        assert_eq!(reopened.get().subtitle_size, 130);
+        assert_eq!(reopened.get().volume, 35);
+        assert_eq!(reopened.get().keys["mute"], ["KeyB"]);
     }
 
     #[test]

@@ -4,9 +4,9 @@
 
 An open source, customizable video player for Windows 10 and 11, written in Rust.
 
-> **وضعیت:** در مراحل اولیه. ویدئو را پخش می‌کند و فهرست پخش، زیرنویس کنار فایل و سه تنظیم [REQUIREMENTS.md](REQUIREMENTS.md) را دارد. هنوز نصب‌کننده و انتخاب ترک ندارد.
+> **وضعیت:** در مراحل اولیه. ویدئو را از کامپیوتر و وب پخش می‌کند، رنگ و صدا و جمله‌های فیلم را می‌شناسد و فهرست پخش، انتخاب زیرنویس و صدا، نصب‌کننده و سه تنظیم [REQUIREMENTS.md](REQUIREMENTS.md) را دارد.
 >
-> **Status:** early development. It plays video, with a playlist, sidecar subtitles and the three settings in [REQUIREMENTS.md](REQUIREMENTS.md). There is no installer or track selection yet.
+> **Status:** early development. It plays video from disk and the web, knows the film's colours, loudness and lines, and has a playlist, subtitle and audio track selection, an installer and the three settings in [REQUIREMENTS.md](REQUIREMENTS.md).
 
 ## ساخت و اجرا / Build and run
 
@@ -23,17 +23,42 @@ Playback needs `libmpv-2.dll` next to `MakaPlayer.exe`. It is loaded at run time
 
 ### کلیدها / Keys
 
+همه را می‌شود در منوی «میان‌برها» (K) عوض کرد، به کلید یا دکمه و چرخ موس. کلیدها با صفحه‌کلید فارسی هم کار می‌کنند.
+
+Every shortcut can be changed in the shortcuts menu (K), to a key, a mouse button or the wheel.
+
+| موس / Mouse | کار / Action |
+| --- | --- |
+| کلیک / Click | پخش و توقف / Play, pause |
+| دوبار کلیک / Double click | تمام‌صفحه / Full screen |
+| چرخ / Wheel | صدا / Volume |
+| راست‌کلیک / Right click | حلقهٔ فرمان؛ مثل بقیه قابل تغییر، مثلاً به پخش و توقف / Command ring; can be changed, e.g. to play and pause |
+| راست‌کلیک نگه‌دار و چرخ / Hold right + wheel | ۵ ثانیه عقب و جلو / Seek 5 s |
+| فشار چرخ / Middle click | «چی گفت؟» / Replay the last line slower and clearer |
+| دکمه‌های کناری / Side buttons | جملهٔ قبل و بعد / Previous, next line |
+
 | کلید / Key | کار / Action |
 | --- | --- |
-| Space | پخش و مکث / Play, pause |
-| ← → | ۵ ثانیه عقب و جلو / Seek 5 s |
-| ↑ ↓ | صدا / Volume |
-| M | بی‌صدا / Mute |
-| Page Up, Page Down | ویدئوی قبلی و بعدی / Previous, next |
-| F, F11 | تمام‌صفحه / Full screen |
-| L | فهرست پخش / Playlist |
-| Ctrl+O | باز کردن فایل / Open file |
-| Esc | بستن پنل یا خروج از تمام‌صفحه / Close panel, leave full screen |
+| Space، ← →، ↑ ↓، M | پخش، ۵ ثانیه، صدا، بی‌صدا / Play, seek, volume, mute |
+| Ctrl + ← → | یک دقیقه / Seek 1 min |
+| 0 … 9 | پرش به ۰ تا ۹۰ درصد / Jump to 0–90% |
+| R، comma، period | چی گفت؟، جملهٔ قبل، جملهٔ بعد / Replay, previous, next line |
+| F | پیدا کردن صحنه با جمله / Find a scene by its line |
+| Enter, F11 | تمام‌صفحه / Full screen |
+| D | نمای راه دور / View from a distance |
+| N | حالت بعدی صدا / Next sound mood |
+| S، P، I | صدا، نور و رنگ، بهبود تصویر / Sound, picture, enhancement |
+| A | سطح بازسازی با هوش مصنوعی / AI enhancement level |
+| V، B | زیرنویس بعدی، زبان بعدی صدا / Next subtitle, next audio language |
+| T، L، G، K | زیرنویس و زبان، فهرست، تنظیمات، میان‌برها / Tracks, playlist, settings, shortcuts |
+| O، Ctrl+O | پخش از وب، باز کردن فایل / Play from the web, open a file |
+| Esc | یک قدم به عقب / One step back |
+
+### بازسازی با هوش مصنوعی / AI enhancement
+
+در منوی «بهبود تصویر» (I) روشن می‌شود و لبه‌ها و جزئیات فیلم را هنگام پخش با شبکهٔ عصبی دوباره می‌سازد. چهار سطح دارد، از «سبک» تا «حداکثر»، و یک لغزندهٔ شدت. در حالت «خودکار»، پلیر زمان کار کارت گرافیک را می‌سنجد و سنگین‌ترین سطحی را برمی‌دارد که فیلم را کند نکند؛ سطح دستی هم اگر سنگین باشد موقتاً سبک‌تر می‌شود. کارت گرافیک باید OpenGL 4.3 داشته باشد. مدل‌ها و مجوزشان در [crates/maka-ai/models](crates/maka-ai/models/README.md) است.
+
+Turn it on in the enhancement menu (I). Neural networks rebuild edges and detail during playback, at four levels plus a strength slider. In automatic mode the player times the graphics card and uses the heaviest level that keeps the film smooth; a level you pick yourself is lowered for a while if it is too heavy. It needs OpenGL 4.3.
 
 ## مستندات / Documentation
 
@@ -45,4 +70,6 @@ Playback needs `libmpv-2.dll` next to `MakaPlayer.exe`. It is loaded at run time
 
 ## مجوز / License
 
-[MIT](LICENSE)
+کد: [MIT](LICENSE)، به‌جز [مدل‌های CuNNy](crates/maka-ai/models/README.md) که LGPL-3.0 دارند. بستهٔ نصب ویندوز به‌خاطر libmpv با شرایط GPLv3 پخش می‌شود؛ [توضیح](installer/README.md).
+
+Code: [MIT](LICENSE), except the [CuNNy models](crates/maka-ai/models/README.md), which are LGPL-3.0. The Windows installer bundles libmpv and is distributed under the GPLv3; see [installer](installer/README.md).
