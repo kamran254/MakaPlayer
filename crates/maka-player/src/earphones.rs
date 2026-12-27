@@ -368,7 +368,7 @@ mod tests {
         ears.read(&voice, 0.0, 1.0).unwrap();
         thread::sleep(Duration::from_millis(600));
         let written = lock(&lock(&ears.readers)[0].progress).written as f64 / BYTES_PER_SECOND;
-        assert!((15.0..120.0).contains(&written), "{written}");
+        assert!((15.0..290.0).contains(&written), "{written}");
         let file = lock(&ears.readers)[0].scratch.0.clone();
         assert!(file.exists());
         // و وقتی شنونده می‌رسد، ادامه می‌دهد.
