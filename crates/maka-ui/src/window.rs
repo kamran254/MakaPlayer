@@ -30,7 +30,8 @@ use crate::app::{self, change_settings, settings};
 use crate::film::{Film, MapView, SCENES};
 use crate::input::Input;
 use crate::labels::{
-    channels_label, clock, delay_label, persian, short_label, signed, speed_label, track_label,
+    channels_label, clock, counted_label, delay_label, persian, short_label, signed, speed_label,
+    track_label,
 };
 use crate::tuning::{Tuning, curve, mood_name};
 use crate::video::{Video, View};
@@ -111,6 +112,7 @@ pub struct PlayerWindow {
     tuning: RefCell<Tuning>,
     /// زنجیرهٔ صدا فقط وقتی ساخته می‌شود که لازم شود، و بعد می‌ماند.
     sound_ready: Cell<bool>,
+    mentioned: Cell<bool>,
     /// دکمهٔ «نگه دارید» فشرده است و فیلم اصلی دیده و شنیده می‌شود.
     holding: Cell<bool>,
     magnified: Cell<bool>,
@@ -176,6 +178,7 @@ impl PlayerWindow {
             hits: RefCell::default(),
             tuning: RefCell::default(),
             sound_ready: Cell::new(false),
+            mentioned: Cell::new(false),
             holding: Cell::new(false),
             magnified: Cell::new(false),
             split: Cell::new(0.5),
@@ -453,10 +456,10 @@ impl PlayerWindow {
         on!(model, on_choose_file, |this| this.ask_for_files());
         on!(model, on_choose_subtitle, |this, id| {
             let id = (id > 0).then_some(i64::from(id));
-            this.run(|p| p.select_track(TrackKind::Subtitle, id))
+            this.choose_track(TrackKind::Subtitle, id);
         });
         on!(model, on_choose_audio, |this, id| {
-            this.run(|p| p.select_track(TrackKind::Audio, Some(id.into())))
+            this.choose_track(TrackKind::Audio, Some(id.into()));
         });
         on!(model, on_add_subtitle, |this| this
             .ask_for_track(TrackKind::Subtitle));
@@ -820,41 +823,79 @@ impl PlayerWindow {
         self.osd("speed", &speed_label(speed as f32), None);
     }
 
+    fn tracks_of(&self, kind: TrackKind) -> Vec<Track> {
+        let tracks = self.tracks.borrow();
+        tracks.iter().filter(|t| t.kind == kind).cloned().collect()
+    }
+
     fn next_subtitle(&self) {
-        let tracks: Vec<_> = self
-            .tracks
-            .borrow()
-            .iter()
-            .filter(|t| t.kind == TrackKind::Subtitle)
-            .cloned()
-            .collect();
-        let next = match tracks.iter().position(|t| t.selected) {
-            Some(i) => i + 1,
-            None => 0,
-        };
-        let track = tracks.get(next);
-        self.run(|p| p.select_track(TrackKind::Subtitle, track.map(|t| t.id)));
-        let label = track.map(|t| track_label(t, next + 1));
-        self.osd("subtitle", label.as_deref().unwrap_or("بدون زیرنویس"), None);
+        let tracks = self.tracks_of(TrackKind::Subtitle);
+        if tracks.is_empty() {
+            self.osd("subtitle", "این فیلم زیرنویس ندارد", None);
+            return;
+        }
+        let next = tracks.iter().position(|t| t.selected).map_or(0, |i| i + 1);
+        let id = tracks.get(next).map(|t| t.id);
+        if self.choose_track(TrackKind::Subtitle, id) {
+            let label = tracks.get(next).map_or("بدون زیرنویس".to_owned(), |t| {
+                format!("زیرنویس: {}", counted_label(t, next + 1, tracks.len()))
+            });
+            self.osd("subtitle", &label, None);
+        }
     }
 
     fn next_audio(&self) {
-        let tracks: Vec<_> = self
-            .tracks
-            .borrow()
-            .iter()
-            .filter(|t| t.kind == TrackKind::Audio)
-            .cloned()
-            .collect();
+        let tracks = self.tracks_of(TrackKind::Audio);
         if tracks.len() < 2 {
-            self.osd("language", "این فیلم فقط یک صدا دارد", None);
+            let text = if tracks.is_empty() {
+                "این فیلم صدا ندارد"
+            } else {
+                "این فیلم فقط یک صدا دارد"
+            };
+            self.osd("language", text, None);
             return;
         }
         let now = tracks.iter().position(|t| t.selected);
         let next = now.map_or(0, |i| (i + 1) % tracks.len());
-        self.run(|p| p.select_track(TrackKind::Audio, Some(tracks[next].id)));
-        let label = track_label(&tracks[next], next + 1);
-        self.osd("language", &format!("صدا: {label}"), None);
+        if self.choose_track(TrackKind::Audio, Some(tracks[next].id)) {
+            let label = counted_label(&tracks[next], next + 1, tracks.len());
+            self.osd("language", &format!("صدا: {label}"), None);
+        }
+    }
+
+    /// اگر سرور لینک اجازهٔ تعویض وسط پخش ندهد، `false` برمی‌گرداند و دلیل را می‌گوید.
+    fn choose_track(&self, kind: TrackKind, id: Option<i64>) -> bool {
+        let tracks = self.tracks_of(kind);
+        let track = id.and_then(|id| tracks.iter().find(|t| t.id == id));
+        let one_way = self.player.as_ref().is_some_and(|p| p.status().one_way);
+        let locked = one_way
+            && is_web(&self.address.borrow())
+            && track.is_some_and(|t| !t.selected && t.external_file.is_none());
+        if !locked {
+            self.run(|p| p.select_track(kind, id));
+            return true;
+        }
+        let why = "سرور این لینک اجازه نمی‌دهد وسط پخش عوض شود.";
+        match track.and_then(|t| t.language.as_deref()) {
+            Some(language) => {
+                self.run(|p| p.prefer(kind, language));
+                self.notify(&format!(
+                    "{why} لینک را دوباره باز کنید تا با زبان تازه پخش شود."
+                ));
+            }
+            None => self.notify(why),
+        }
+        false
+    }
+
+    /// یک بار در هر اجرا گفته شود که فیلم چند زبان دارد و کجا عوض می‌شود.
+    fn mention_languages(&self) {
+        let count = self.tracks_of(TrackKind::Audio).len();
+        if count > 1 && !self.mentioned.replace(true) {
+            self.notify(&persian(&format!(
+                "این فیلم {count} صدا دارد. از دکمهٔ «صدا» در نوار پایین عوضش کنید."
+            )));
+        }
     }
 
     pub fn set_fullscreen(&self, on: bool) {
@@ -1548,6 +1589,7 @@ impl PlayerWindow {
                 if let Some(this) = weak.upgrade() {
                     this.run(Player::begin);
                     this.study();
+                    this.mention_languages();
                 }
             });
         }

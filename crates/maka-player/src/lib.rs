@@ -142,6 +142,8 @@ const OBSERVED: &[(&CStr, c_int)] = &[
     (c"dheight", sys::FORMAT_DOUBLE),
     (c"container-fps", sys::FORMAT_DOUBLE),
     (c"paused-for-cache", sys::FORMAT_FLAG),
+    (c"seekable", sys::FORMAT_FLAG),
+    (c"partially-seekable", sys::FORMAT_FLAG),
     (c"track-list", sys::FORMAT_NODE),
 ];
 
@@ -161,6 +163,8 @@ pub struct Status {
     pub fps: f64,
     /// پخش از وب منتظر رسیدن داده است.
     pub buffering: bool,
+    /// سرور فقط از اول تا آخر می‌فرستد؛ ترک دیگری را وسط پخش نمی‌شود از آن گرفت.
+    pub one_way: bool,
     /// ثانیه؛ عدد مثبت یعنی دیرتر از تصویر.
     pub subtitle_delay: f64,
     pub audio_delay: f64,
@@ -188,6 +192,9 @@ struct Model {
     width: f64,
     height: f64,
     buffering: bool,
+    seekable: bool,
+    /// فقط در حافظهٔ خود mpv می‌شود جابه‌جا شد.
+    partial: bool,
     subtitle_delay: f64,
     audio_delay: f64,
     tracks: Vec<Track>,
@@ -214,6 +221,8 @@ impl Default for Model {
             width: 0.0,
             height: 0.0,
             buffering: false,
+            seekable: true,
+            partial: false,
             subtitle_delay: 0.0,
             audio_delay: 0.0,
             tracks: Vec::new(),
@@ -261,6 +270,8 @@ impl Model {
             "pause" => self.paused = value.unwrap_or(self.paused),
             "eof-reached" => self.ended = value.unwrap_or(false),
             "mute" => self.muted = value.unwrap_or(self.muted),
+            "seekable" => self.seekable = value.unwrap_or(false),
+            "partially-seekable" => self.partial = value.unwrap_or(false),
             "paused-for-cache" => self.buffering = value.unwrap_or(false),
             _ => {}
         }
@@ -579,6 +590,17 @@ impl Player {
     /// انتخاب یک ترک؛ `None` فقط زیرنویس را خاموش می‌کند.
     ///
     /// زبان ترک انتخاب‌شده برای فایل‌های بعدی هم ترجیح داده می‌شود.
+    /// زبانی که در باز شدن فایل بعدی، یا دوبارهٔ همین فایل، مقدم است.
+    pub fn prefer(&self, kind: TrackKind, language: &str) -> Result<(), PlayerError> {
+        match kind {
+            TrackKind::Audio => self.set_text(kind.language_option(), language),
+            TrackKind::Subtitle => {
+                self.model.borrow_mut().subtitles_off = false;
+                self.set_text(kind.language_option(), &format!("{language},{PERSIAN}"))
+            }
+        }
+    }
+
     pub fn select_track(&self, kind: TrackKind, id: Option<i64>) -> Result<(), PlayerError> {
         let Some(id) = id else {
             if kind == TrackKind::Subtitle {
@@ -599,11 +621,7 @@ impl Player {
                 .and_then(|t| t.language.clone())
         };
         if let Some(language) = language {
-            let languages = match kind {
-                TrackKind::Audio => language,
-                TrackKind::Subtitle => format!("{language},{PERSIAN}"),
-            };
-            self.set_text(kind.language_option(), &languages)?;
+            self.prefer(kind, &language)?;
         }
         self.set_text(kind.selection_property(), &id.to_string())
     }
@@ -633,6 +651,8 @@ impl Player {
             picture: (model.width, model.height),
             fps: model.fps,
             buffering: model.buffering,
+            // پخش زنده مدت ندارد و خودش جای تازه را می‌گیرد.
+            one_way: model.duration > 0.0 && (model.partial || !model.seekable),
             subtitle_delay: model.subtitle_delay,
             audio_delay: model.audio_delay,
             error: model.error.clone(),

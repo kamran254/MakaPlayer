@@ -35,6 +35,12 @@ pub fn short_label(track: &Track, number: usize) -> String {
     }
 }
 
+/// نام ترک همراه با جای آن، مثل «فارسی، ۲ از ۳»
+pub fn counted_label(track: &Track, number: usize, count: usize) -> String {
+    let place = persian(&format!("{number} از {count}"));
+    format!("{}، {place}", track_label(track, number))
+}
+
 /// چیدمان بلندگوها؛ دو صدای هم‌زبان را از هم جدا می‌کند.
 pub fn channels_label(track: &Track) -> String {
     match track.channels {
