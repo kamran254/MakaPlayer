@@ -112,6 +112,8 @@ pub struct Settings {
     pub phone: bool,
     /// کلید داخل کد QR؛ ثابت می‌ماند تا گوشی هر بار از نو کد نخواند.
     pub phone_key: String,
+    /// شبکه‌هایی که بیننده کنترل با گوشی را در آن‌ها روشن کرده است
+    pub phone_networks: Vec<String>,
     /// ورودی هر کار، فقط آن‌ها که با حالت اولیه فرق دارند.
     pub keys: BTreeMap<String, Vec<String>>,
 }
@@ -136,6 +138,7 @@ impl Default for Settings {
             sites: false,
             phone: false,
             phone_key: String::new(),
+            phone_networks: Vec::new(),
             keys: BTreeMap::new(),
         }
     }
@@ -183,6 +186,10 @@ impl Settings {
         }
         if let Some(value) = table.get("phone_key").and_then(|v| v.as_str()) {
             settings.phone_key = value.to_owned();
+        }
+        if let Some(values) = table.get("phone_networks").and_then(|v| v.as_array()) {
+            let ids = values.iter().filter_map(|v| v.as_str());
+            settings.phone_networks = ids.map(str::to_owned).collect();
         }
         if let Some(value) = table.get("ai_strength").and_then(|v| v.as_integer())
             && (0..=100).contains(&value)

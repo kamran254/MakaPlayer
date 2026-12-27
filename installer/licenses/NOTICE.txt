@@ -30,3 +30,6 @@ Picture rebuilding models, built into MakaPlayer.exe
                                                  (CuNNy-LGPL-3.0.txt)
   The models as used here, with our changes described:
     https://github.com/kamran254/MakaPlayer/tree/main/crates/maka-ai/models
+
+Speech detection model, built into MakaPlayer.exe
+  Silero VAD 6.3  https://github.com/snakers4/silero-vad  MIT (Silero-VAD-MIT.txt)

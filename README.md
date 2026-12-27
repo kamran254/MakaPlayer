@@ -50,16 +50,23 @@ Every shortcut can be changed in the shortcuts menu (K), to a key, a mouse butto
 | S، P، I | صدا، نور و رنگ، بهبود تصویر / Sound, picture, enhancement |
 | A | سطح بازسازی با هوش مصنوعی / AI enhancement level |
 | V، B | زیرنویس بعدی، زبان بعدی صدا / Next subtitle, next audio language |
+| Y | هماهنگ کردن زیرنویس با صدا، یا برگرداندن آن / Sync the subtitle to the audio, or undo it |
 | T، L، G، K | زیرنویس و زبان، فهرست، تنظیمات، میان‌برها / Tracks, playlist, settings, shortcuts |
 | H | کنترل با گوشی / Phone remote |
 | O، Ctrl+O | پخش از وب، باز کردن فایل / Play from the web, open a file |
 | Esc | یک قدم به عقب / One step back |
 
+### زیرنویس هماهنگ با صدا / Subtitles that sync themselves
+
+برنامه گفتار فیلم را پیدا می‌کند و اگر زیرنویس جلو، عقب، یا برای نسخه‌ای با نرخ فریم دیگر باشد، خودش آن را میزان می‌کند. فقط وقتی نتیجه مطمئن است چیزی عوض می‌شود، پیام کوتاهی آن را خبر می‌دهد، و Y آن را برمی‌گرداند. برای فیلم‌های روی کامپیوتر و زیرنویس متنی با دست‌کم ۲۴ جمله کار می‌کند و در تنظیمات خاموش می‌شود. همه چیز روی همین کامپیوتر انجام می‌شود.
+
+The player listens for speech in the film. If a text subtitle is early, late, or made for a version with another frame rate, it is corrected, but only when the result is certain. A short notice says so and Y undoes it. It works for local files and subtitles of at least 24 lines, runs entirely on this computer, and can be turned off in the settings.
+
 ### کنترل با گوشی / Phone remote
 
-در منوی «گوشی» (H) روشن می‌شود. دوربین گوشی را روی کد بگیرید تا صفحهٔ کنترل در مرورگر باز شود: پخش، صدا، نقشهٔ فیلم، زبان صدا و زیرنویس، «چی گفت؟» و پیدا کردن صحنه با نوشتن یک جمله. نصب برنامه و اینترنت لازم نیست؛ فقط گوشی و کامپیوتر باید به یک شبکه وصل باشند. تا روشنش نکنید هیچ درگاهی باز نمی‌شود، فقط نشانی‌های شبکهٔ داخلی پذیرفته می‌شوند، و هر فرمان باید کلیدِ داخل کد را داشته باشد. ارتباط HTTP ساده و بدون رمزنگاری است، پس روی وای‌فای عمومی روشنش نکنید. «کد تازه» گوشی‌های قبلی را قطع می‌کند.
+در منوی «گوشی» (H) روشن می‌شود. دوربین گوشی را روی کد بگیرید تا صفحهٔ کنترل در مرورگر باز شود: پخش، صدا، نقشهٔ فیلم، زبان صدا و زیرنویس، «چی گفت؟» و پیدا کردن صحنه با نوشتن یک جمله. نصب برنامه و اینترنت لازم نیست؛ فقط گوشی و کامپیوتر باید به یک شبکه وصل باشند. تا روشنش نکنید هیچ درگاهی باز نمی‌شود، فقط نشانی‌های شبکهٔ داخلی پذیرفته می‌شوند، و هر فرمان باید کلیدِ داخل کد را داشته باشد. ارتباط HTTP ساده و بدون رمزنگاری است، پس روی وای‌فای عمومی روشنش نکنید. در ویندوز، کنترل با گوشی فقط در همان شبکه‌ای باز است که روشنش کرده‌اید و در وای‌فای دیگر بسته می‌ماند. «کد تازه» گوشی‌های قبلی را قطع می‌کند.
 
-Turn it on in the phone menu (H) and point the phone's camera at the code. The remote opens in the browser, with no app and no internet; both devices only need to be on the same network. No port is open until you turn it on, only private network addresses are accepted, and every command needs the key in the code. Traffic is plain, unencrypted HTTP, so don't use it on public Wi-Fi. A new code disconnects earlier phones.
+Turn it on in the phone menu (H) and point the phone's camera at the code. The remote opens in the browser, with no app and no internet; both devices only need to be on the same network. No port is open until you turn it on, only private network addresses are accepted, and every command needs the key in the code. Traffic is plain, unencrypted HTTP, so don't use it on public Wi-Fi. On Windows the remote only opens in the network where you turned it on. A new code disconnects earlier phones.
 
 ### بازسازی با هوش مصنوعی / AI enhancement
 
@@ -77,6 +84,6 @@ Turn it on in the enhancement menu (I). Neural networks rebuild edges and detail
 
 ## مجوز / License
 
-کد: [MIT](LICENSE)، به‌جز [مدل‌های CuNNy](crates/maka-ai/models/README.md) که LGPL-3.0 دارند. بستهٔ نصب ویندوز به‌خاطر libmpv با شرایط GPLv3 پخش می‌شود؛ [توضیح](installer/README.md).
+کد: [MIT](LICENSE)، به‌جز [مدل‌های CuNNy](crates/maka-ai/models/README.md) که LGPL-3.0 دارند. [مدل گفتار](crates/maka-speech/model/README.md) هم MIT است. بستهٔ نصب ویندوز به‌خاطر libmpv با شرایط GPLv3 پخش می‌شود؛ [توضیح](installer/README.md).
 
 Code: [MIT](LICENSE), except the [CuNNy models](crates/maka-ai/models/README.md), which are LGPL-3.0. The Windows installer bundles libmpv and is distributed under the GPLv3; see [installer](installer/README.md).

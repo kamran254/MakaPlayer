@@ -3,12 +3,12 @@
 use std::cell::RefCell;
 use std::io;
 use std::rc::Rc;
-use std::sync::mpsc::Sender;
+use std::sync::mpsc::{Receiver, RecvTimeoutError, Sender, channel};
 use std::time::{Duration, Instant};
 
 use maka_input::Action;
 use maka_player::TrackKind;
-use maka_remote::Server;
+use maka_remote::{Host, Server, look_around};
 use serde_json::{Value, json};
 use slint::{Image, Rgba8Pixel, SharedPixelBuffer, Timer, TimerMode};
 
@@ -46,12 +46,16 @@ const ALLOWED: [Action; 15] = [
 
 struct Phone {
     server: Server,
-    addresses: Vec<String>,
+    links: Vec<String>,
     /// نشانی‌ای که کدش نشان داده می‌شود.
     shown: usize,
     said: Said,
     connected: usize,
-    looked: Instant,
+    /// آخرین چیزی که از شبکه‌ها دیده شده؛ `None` یعنی هنوز نگاه نشده است.
+    hosts: Option<Vec<Host>>,
+    news: Receiver<Vec<Host>>,
+    /// با رها شدنش، نخ نگهبان شبکه تمام می‌شود.
+    _watching: Sender<()>,
     _timer: Timer,
 }
 
@@ -93,7 +97,13 @@ pub fn stop() {
 }
 
 pub fn toggle() {
-    change_settings(|s| s.phone = !s.phone);
+    change_settings(|s| {
+        s.phone = !s.phone;
+        // روشن کردن یعنی اجازه برای شبکه‌ای که کامپیوتر همین حالا در آن است.
+        if s.phone {
+            s.phone_networks.clear();
+        }
+    });
 }
 
 /// کلید تازه؛ گوشی‌های قبلی دیگر وصل نمی‌شوند.
@@ -105,7 +115,7 @@ pub fn new_code() {
 pub fn next_address() {
     PHONE.with_borrow_mut(|phone| {
         if let Some(phone) = phone {
-            phone.shown = (phone.shown + 1) % phone.addresses.len().max(1);
+            phone.shown = (phone.shown + 1) % phone.links.len().max(1);
         }
     });
     show();
@@ -123,8 +133,9 @@ fn start() -> io::Result<Phone> {
     })?;
     let timer = Timer::default();
     timer.start(TimerMode::Repeated, TICK, tick);
+    let (news, _watching) = watch();
     Ok(Phone {
-        addresses: server.addresses(),
+        links: Vec::new(),
         server,
         shown: 0,
         said: Said {
@@ -136,9 +147,50 @@ fn start() -> io::Result<Phone> {
             map_when: None,
         },
         connected: 0,
-        looked: Instant::now(),
+        hosts: None,
+        news,
+        _watching,
         _timer: timer,
     })
+}
+
+/// نگاه کردن به شبکه‌ها در نخ جدا، چون گاهی کند است؛ وای‌فای هر لحظه ممکن است عوض شود.
+fn watch() -> (Receiver<Vec<Host>>, Sender<()>) {
+    let (tell, news) = channel();
+    let (watching, stopped) = channel::<()>();
+    std::thread::spawn(move || {
+        while tell.send(look_around()).is_ok()
+            && stopped.recv_timeout(LOOK_EVERY) == Err(RecvTimeoutError::Timeout)
+        {}
+    });
+    (news, watching)
+}
+
+/// نشانی‌هایی که گوشی از راه آن‌ها اجازه دارد بیاید، و شبکه‌هایی که باید به یاد بمانند.
+///
+/// شبکهٔ تازه، مثلاً وای‌فای کافه، تا وقتی بیننده خودش آن‌جا روشنش نکند باز نمی‌شود.
+fn choose_doors(hosts: &[Host], allowed: &[String]) -> (Vec<Host>, Vec<String>) {
+    let networks = |hosts: &[Host]| -> Vec<String> {
+        let real = hosts.iter().filter(|h| !h.made_up);
+        real.filter_map(|h| h.network.clone()).collect()
+    };
+    let known = networks(hosts);
+    // ویندوز شبکه‌ها را معرفی نکرده است؛ مثل روی لینوکس.
+    if known.is_empty() {
+        let nowhere = !allowed.is_empty() && cfg!(windows);
+        let open = if nowhere { Vec::new() } else { hosts.to_vec() };
+        return (open, allowed.to_vec());
+    }
+    let allowed = if allowed.is_empty() {
+        known
+    } else {
+        allowed.to_vec()
+    };
+    let open = hosts.iter().filter(|h| {
+        let network = h.network.as_ref();
+        !h.made_up && network.is_some_and(|n| allowed.contains(n))
+    });
+    (open.cloned().collect(), allowed)
 }
 
 fn tell(text: &str) {
@@ -152,8 +204,7 @@ fn tick() {
     let changed = PHONE.with_borrow_mut(|phone| {
         let phone = phone.as_mut()?;
         let connected = phone.server.phones();
-        // وصل شدن به وای‌فای پس از روشن کردن هم دیده شود.
-        let moved = phone.looked.elapsed() > LOOK_EVERY && phone.look();
+        let moved = phone.look();
         phone.publish(window.as_ref(), connected > 0);
         let before = std::mem::replace(&mut phone.connected, connected);
         (moved || before != connected).then_some((before, connected))
@@ -167,15 +218,24 @@ fn tick() {
 }
 
 impl Phone {
-    /// خواندن دوبارهٔ نشانی‌ها؛ `true` یعنی عوض شده‌اند.
+    /// خبر تازه از شبکه‌ها؛ `true` یعنی چیزی عوض شده است.
     fn look(&mut self) -> bool {
-        self.looked = Instant::now();
-        let addresses = self.server.addresses();
-        let moved = addresses != self.addresses;
-        if moved {
-            (self.addresses, self.shown) = (addresses, 0);
+        let Some(hosts) = self.news.try_iter().last() else {
+            return false;
+        };
+        if self.hosts.as_ref() == Some(&hosts) {
+            return false;
         }
-        moved
+        let allowed = settings().phone_networks;
+        let (open, networks) = choose_doors(&hosts, &allowed);
+        if networks != allowed {
+            save_quietly(|s| s.phone_networks = networks);
+        }
+        self.server.answer_on(open.iter().map(|h| h.ip).collect());
+        self.links = open.iter().map(|h| self.server.link(h.ip)).collect();
+        self.shown = 0;
+        self.hosts = Some(hosts);
+        true
     }
 
     fn publish(&mut self, window: Option<&Rc<PlayerWindow>>, heard: bool) {
@@ -269,18 +329,22 @@ fn obey(command: &str, answer: &Sender<String>) {
 
 /// آنچه در منوی گوشی همهٔ پنجره‌ها دیده می‌شود.
 pub fn show() {
-    let (on, code, address, count, connected) = PHONE.with_borrow(|phone| match phone {
+    let (on, code, address, count, connected, strange) = PHONE.with_borrow(|phone| match phone {
         Some(phone) => {
-            let full = phone.addresses.get(phone.shown);
+            let full = phone.links.get(phone.shown);
             let code = full.and_then(|a| draw_code(a)).unwrap_or_default();
             let address = full.map(|a| a.split("/#").next().unwrap_or(a).to_owned());
-            let count = phone.addresses.len();
-            (true, code, address, count, phone.connected)
+            let count = phone.links.len();
+            // شبکه هست، ولی شبکه‌ای نیست که بیننده اجازه داده باشد.
+            let hosts = phone.hosts.iter().flatten();
+            let strange = count == 0 && hosts.clone().any(|h| !h.made_up);
+            (true, code, address, count, phone.connected, strange)
         }
-        None => (false, Image::default(), None, 0, 0),
+        None => (false, Image::default(), None, 0, 0, false),
     });
     let note = match (on, &address, connected) {
         (false, ..) => "گوشی و کامپیوتر باید به یک وای‌فای وصل باشند. نصب برنامه لازم نیست.".to_owned(),
+        (_, None, _) if strange => "این شبکه تازه است و کنترل با گوشی در آن بسته ماند. اگر شبکهٔ خودتان است، یک بار خاموش و روشنش کنید.".to_owned(),
         (_, None, _) => "این کامپیوتر به شبکهٔ خانه وصل نیست. وقتی وصل شود، کد همین‌جا می‌آید.".to_owned(),
         (_, _, 0) => "دوربین گوشی را روی کد بگیرید و پیوند را باز کنید. اگر ویندوز دربارهٔ شبکه پرسید، اجازه بدهید.".to_owned(),
         (_, _, n) => persian(&format!("{n} گوشی وصل است.")),
@@ -307,4 +371,38 @@ fn draw_code(text: &str) -> Option<Image> {
         pixels[y * side + x] = Rgba8Pixel::new(0, 0, 0, 255);
     }
     Some(Image::from_rgba8(buffer))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn host(last: u8, network: Option<&str>, made_up: bool) -> Host {
+        Host {
+            ip: [192, 168, 1, last].into(),
+            network: network.map(str::to_owned),
+            made_up,
+        }
+    }
+
+    #[test]
+    fn only_the_network_it_was_turned_on_in_is_open() {
+        let home = [host(6, Some("home"), false), host(9, Some("vpn"), true)];
+        let (open, allowed) = choose_doors(&home, &[]);
+        assert_eq!(
+            (open, &allowed[..]),
+            (vec![home[0].clone()], &["home".to_owned()][..])
+        );
+        let cafe = [host(6, Some("cafe"), false), host(9, Some("vpn"), true)];
+        assert_eq!(choose_doors(&cafe, &allowed), (vec![], allowed.clone()));
+        assert_eq!(choose_doors(&home, &allowed).0, [home[0].clone()]);
+    }
+
+    #[test]
+    fn unnamed_networks_are_open_only_before_a_choice() {
+        let hosts = [host(6, None, false)];
+        assert_eq!(choose_doors(&hosts, &[]), (hosts.to_vec(), vec![]));
+        let open = choose_doors(&hosts, &["home".to_owned()]).0;
+        assert_eq!(open.is_empty(), cfg!(windows));
+    }
 }
