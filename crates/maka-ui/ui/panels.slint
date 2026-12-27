@@ -889,8 +889,10 @@ export component SidePanel {
                     padding-top: 14px * Theme.k;
                     padding-bottom: 18px * Theme.k;
                     Note {
+                        // جای دو خط، تا با عوض شدن پیام ردیف‌ها زیر موس جابه‌جا نشوند.
+                        min-height: 40px * Theme.k;
                         text: Player.keys-note != "" ? Player.keys-note
-                            : "روی هر کلید بزنید و کلید، دکمه یا چرخ موس را بزنید. کلیک چپ را روی خود فیلم بزنید.";
+                            : "روی خانهٔ هر کار بزنید، بعد کلید تازه را فشار دهید یا همان‌جا با هر دکمه و چرخ موس کلیک کنید.";
                     }
                     Rectangle {
                         height: 50px * Theme.k;

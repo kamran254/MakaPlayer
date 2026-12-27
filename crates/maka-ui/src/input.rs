@@ -34,6 +34,10 @@ pub struct Input {
     click: Timer,
     ignore_clicks: Cell<Option<Instant>>,
     recording: Cell<Option<(Action, usize)>>,
+    /// لحظهٔ شروع ثبت؛ کلیکِ دومِ همان دوبار کلیک، ورودی تازه نیست.
+    recording_since: Cell<Option<Instant>>,
+    /// کلیک چپ روی منو که هنوز معلوم نیست روی خانهٔ در حال ثبت بوده یا انصراف است.
+    doubt: Timer,
     pub bindings: RefCell<Bindings>,
 }
 
@@ -257,8 +261,16 @@ impl PlayerWindow {
                 }
                 return EventResult::Propagate;
             }
-            MouseButton::Left if pressed && self.input.recording.get().is_some() => {
-                self.record_left_click();
+            MouseButton::Left if self.input.recording.get().is_some() => {
+                match (self.over_panel(), pressed) {
+                    (false, true) => {
+                        self.input.ignore_clicks.set(Some(Instant::now()));
+                        self.record_left_click();
+                    }
+                    // منو کمی بعد از این، کلیک روی خانه را خبر می‌دهد.
+                    (true, false) => self.cancel_soon(),
+                    _ => {}
+                }
                 return EventResult::Propagate;
             }
             _ => return EventResult::Propagate,
@@ -355,13 +367,21 @@ impl PlayerWindow {
         }
     }
 
-    /// کلیک روی فیلم ثبت می‌شود و کلیک روی منو انصراف است.
+    /// کلیک در جای دیگری از منو یعنی انصراف.
+    fn cancel_soon(self: &Rc<Self>) {
+        let weak = Rc::downgrade(self);
+        let wait = Duration::from_millis(30);
+        self.input
+            .doubt
+            .start(TimerMode::SingleShot, wait, move || {
+                if let Some(this) = weak.upgrade() {
+                    this.record(None);
+                }
+            });
+    }
+
+    /// کلیک چپ روی فیلم یا روی خودِ خانهٔ در حال ثبت.
     fn record_left_click(self: &Rc<Self>) {
-        if self.over_panel() {
-            self.record(None);
-            return;
-        }
-        self.input.ignore_clicks.set(Some(Instant::now()));
         if self.input.click.running() {
             self.input.click.stop();
             self.record(Some("DoubleClick"));
@@ -412,13 +432,23 @@ impl PlayerWindow {
         }
     }
 
-    pub fn start_recording(&self, action: i32, slot: i32) {
+    pub fn start_recording(self: &Rc<Self>, action: i32, slot: i32) {
         let action = usize::try_from(action)
             .ok()
             .and_then(|i| Action::ALL.get(i).copied());
         let (Some(action), Ok(slot)) = (action, usize::try_from(slot)) else {
             return;
         };
+        self.input.doubt.stop();
+        if self.input.recording.get() == Some((action, slot)) {
+            let since = self.input.recording_since.get();
+            if since.is_none_or(|t| t.elapsed() > DOUBLE_CLICK * 2) {
+                self.record_left_click();
+            }
+            return;
+        }
+        self.input.click.stop();
+        self.input.recording_since.set(Some(Instant::now()));
         self.input.recording.set(Some((action, slot)));
         let player = self.ui.global::<PlayerUi>();
         player.set_recording(
