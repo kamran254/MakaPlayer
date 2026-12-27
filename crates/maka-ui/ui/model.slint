@@ -70,6 +70,9 @@ export global Player {
     in property <string> curve;
     in property <PictureValues> picture;
     in property <image> histogram;
+    in property <bool> sync-subtitles;
+    /// زیرنویس با صدا هماهنگ شده و می‌شود آن را برگرداند.
+    in property <bool> synced;
     in property <bool> fine-scaling;
     in property <bool> debanding;
     in property <AiState> ai;
@@ -122,6 +125,7 @@ export global Player {
     callback choose-top-mode(int);
     callback choose-new-window(bool);
     callback toggle-auto-add();
+    callback toggle-sync-subtitles();
     callback toggle-fine-scaling();
     callback toggle-debanding();
     callback toggle-ai();

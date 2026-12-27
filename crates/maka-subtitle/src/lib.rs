@@ -5,6 +5,7 @@
 
 mod matroska;
 mod parse;
+pub mod sync;
 
 use std::fs;
 use std::io;
@@ -61,6 +62,16 @@ impl Dialogue {
 
     pub fn lines(&self) -> &[Line] {
         &self.lines
+    }
+
+    /// همان جمله‌ها، با زمان‌هایی `speed` برابر.
+    pub fn at_speed(&self, speed: f64) -> Self {
+        let mut stretched = self.clone();
+        for line in &mut stretched.lines {
+            line.start *= speed;
+            line.end *= speed;
+        }
+        stretched
     }
 
     pub fn is_empty(&self) -> bool {

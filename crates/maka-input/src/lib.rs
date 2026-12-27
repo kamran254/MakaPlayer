@@ -53,6 +53,7 @@ actions! {
     Faster, "faster", "تندتر", ["BracketRight"];
     NextMood, "next-mood", "حالت بعدی صدا", ["KeyN"];
     NextSubtitle, "next-subtitle", "زیرنویس بعدی", ["KeyV"];
+    SyncSubtitle, "sync-subtitle", "هماهنگ کردن زیرنویس با صدا", ["KeyY"];
     NextAudio, "next-audio", "زبان بعدی صدا", ["KeyB"];
     PreviousVideo, "previous-video", "ویدئوی قبلی", ["PageUp"];
     NextVideo, "next-video", "ویدئوی بعدی", ["PageDown"];

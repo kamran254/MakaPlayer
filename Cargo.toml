@@ -13,3 +13,7 @@ repository = "https://github.com/kamran254/MakaPlayer"
 serde = { version = "1", features = ["derive"] }
 toml = "0.8"
 tempfile = "3"
+
+# شبکهٔ گفتار بدون بهینه‌سازی از خود فیلم کندتر است.
+[profile.dev.package.maka-speech]
+opt-level = 3

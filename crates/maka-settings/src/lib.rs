@@ -92,6 +92,8 @@ pub struct Settings {
     pub auto_add_folder_videos: bool,
     /// اندازهٔ متن زیرنویس، بر حسب درصد اندازهٔ عادی.
     pub subtitle_size: u32,
+    /// هماهنگ کردن خودکار زیرنویس با گفتار فیلم
+    pub sync_subtitles: bool,
     /// بلندی صدا، ۰ تا ۱۰۰؛ برای بار بعد به یاد می‌ماند.
     pub volume: u32,
     /// بزرگ‌نمایی باکیفیت تصویر
@@ -124,6 +126,7 @@ impl Default for Settings {
             open_mode: OpenMode::Replace,
             auto_add_folder_videos: true,
             subtitle_size: 100,
+            sync_subtitles: true,
             volume: 90,
             fine_scaling: false,
             debanding: false,
@@ -187,6 +190,7 @@ impl Settings {
             settings.ai_strength = value as u32;
         }
         for (name, field) in [
+            ("sync_subtitles", &mut settings.sync_subtitles),
             ("fine_scaling", &mut settings.fine_scaling),
             ("debanding", &mut settings.debanding),
             ("ai", &mut settings.ai),

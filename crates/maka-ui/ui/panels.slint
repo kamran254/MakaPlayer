@@ -657,6 +657,12 @@ export component SidePanel {
                         enabled: Player.subtitle-shown;
                         step(by) => { Player.step-subtitle-delay(by); }
                     }
+                    Button {
+                        text: Player.synced ? "برگرداندن زمان اولیهٔ زیرنویس" : "هماهنگ کردن با صدای فیلم";
+                        filled: true;
+                        enabled: Player.subtitle-shown;
+                        clicked => { Player.run("sync-subtitle"); }
+                    }
                     Stepper {
                         text: "اندازه";
                         value: Fmt.number(Player.subtitle-size) + "٪";
@@ -805,6 +811,13 @@ export component SidePanel {
                         note: "قسمت‌های سریال به ترتیب درست پشت سر هم می‌آیند.";
                         checked: Player.auto-add;
                         toggled => { Player.toggle-auto-add(); }
+                    }
+                    Heading { text: "زیرنویس"; }
+                    Switch {
+                        text: "هماهنگ شدن خودکار با صدای فیلم";
+                        note: "زیرنویسی که جلو یا عقب باشد با حرف زدن بازیگرها میزان می‌شود.";
+                        checked: Player.sync-subtitles;
+                        toggled => { Player.toggle-sync-subtitles(); }
                     }
                     Heading { text: "پخش از وب"; }
                     Switch {

@@ -8,6 +8,7 @@ mod input;
 mod labels;
 mod phone;
 mod single;
+mod sync;
 mod tuning;
 mod video;
 mod web;

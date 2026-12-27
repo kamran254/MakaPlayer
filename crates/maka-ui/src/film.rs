@@ -79,6 +79,8 @@ impl Film {
                 self.loudness.resize((from / step).round() as usize, -90.0);
                 self.loudness.extend(decibels);
             }
+            // گفتار به کار نقشه نمی‌آید؛ زیرنویس با آن هماهنگ می‌شود.
+            Finding::Speech { .. } | Finding::AllHeard => {}
         }
     }
 
