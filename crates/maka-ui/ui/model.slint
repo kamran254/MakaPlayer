@@ -15,6 +15,19 @@ export struct PictureValues {
     bright: float, contrast: float, warm: float, saturation: float,
 }
 
+export struct AiState {
+    able: bool,
+    on: bool,
+    // صفر یعنی خودکار
+    choice: int,
+    strength: float,
+    note: string,
+    // منفی یعنی هنوز سنجیده نشده
+    load: float,
+    load-text: string,
+    card: string,
+}
+
 export global Player {
     // پخش
     in property <bool> has-file;
@@ -56,6 +69,7 @@ export global Player {
     in property <image> histogram;
     in property <bool> fine-scaling;
     in property <bool> debanding;
+    in property <AiState> ai;
     in property <bool> magnified;
 
     // تنظیمات
@@ -102,6 +116,9 @@ export global Player {
     callback toggle-auto-add();
     callback toggle-fine-scaling();
     callback toggle-debanding();
+    callback toggle-ai();
+    callback choose-ai(int);
+    callback set-ai-strength(float);
     callback toggle-sites();
     callback refresh-sites();
     callback choose-quality(int);

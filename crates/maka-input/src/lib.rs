@@ -58,6 +58,7 @@ actions! {
     Sound, "sound", "منوی صدا", ["KeyS"];
     Picture, "picture", "منوی نور و رنگ", ["KeyP"];
     Enhance, "enhance", "بهبود تصویر", ["KeyI"];
+    NextAi, "next-ai", "سطح بازسازی با هوش مصنوعی", ["KeyA"];
     Tracks, "tracks", "زیرنویس و زبان", ["KeyT"];
     Find, "find", "پیدا کردن با جمله", ["KeyF", "Slash"];
     Playlist, "playlist", "فهرست پخش", ["KeyL"];
@@ -268,11 +269,11 @@ mod tests {
         b.assign(Action::Find, 0, "Ctrl+KeyF");
         assert_eq!(Bindings::with_changes(&b.changes()), b);
         let odd = BTreeMap::from([
-            ("no-such-action".to_owned(), vec!["KeyA".to_owned()]),
+            ("no-such-action".to_owned(), vec!["KeyU".to_owned()]),
             ("mute".to_owned(), vec![String::new(), "KeyB".to_owned()]),
         ]);
         let b = Bindings::with_changes(&odd);
-        assert_eq!(b.action("KeyA"), None);
+        assert_eq!(b.action("KeyU"), None);
         assert_eq!(b.inputs(Action::Mute), ["KeyB"]);
     }
 

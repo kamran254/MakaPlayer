@@ -98,6 +98,12 @@ pub struct Settings {
     pub fine_scaling: bool,
     /// صاف کردن پله‌های رنگ
     pub debanding: bool,
+    /// بازسازی تصویر با هوش مصنوعی
+    pub ai: bool,
+    /// `auto` یا نام یکی از سطح‌های `maka_ai::Level`
+    pub ai_level: String,
+    /// درصد، ۰ تا ۱۰۰
+    pub ai_strength: u32,
     /// پخش از سایت‌هایی مثل یوتیوب با افزونهٔ yt-dlp
     pub sites: bool,
     /// ورودی هر کار، فقط آن‌ها که با حالت اولیه فرق دارند.
@@ -117,6 +123,9 @@ impl Default for Settings {
             volume: 90,
             fine_scaling: false,
             debanding: false,
+            ai: false,
+            ai_level: "auto".to_owned(),
+            ai_strength: 50,
             sites: false,
             keys: BTreeMap::new(),
         }
@@ -160,9 +169,18 @@ impl Settings {
         {
             settings.volume = value as u32;
         }
+        if let Some(value) = table.get("ai_level").and_then(|v| v.as_str()) {
+            settings.ai_level = value.to_owned();
+        }
+        if let Some(value) = table.get("ai_strength").and_then(|v| v.as_integer())
+            && (0..=100).contains(&value)
+        {
+            settings.ai_strength = value as u32;
+        }
         for (name, field) in [
             ("fine_scaling", &mut settings.fine_scaling),
             ("debanding", &mut settings.debanding),
+            ("ai", &mut settings.ai),
             ("sites", &mut settings.sites),
         ] {
             if let Some(value) = table.get(name).and_then(|v| v.as_bool()) {

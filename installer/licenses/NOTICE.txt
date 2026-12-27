@@ -23,3 +23,10 @@ Slint
 
 Other Rust libraries are listed, with versions, in Cargo.lock in the source code
 of Maka Player and are available from https://crates.io.
+
+Picture rebuilding models, built into MakaPlayer.exe
+  ArtCNN  https://github.com/Artoriuz/ArtCNN     MIT (ArtCNN-MIT.txt)
+  CuNNy   https://github.com/funnyplanter/CuNNy  LGPL 3.0 or later
+                                                 (CuNNy-LGPL-3.0.txt)
+  The models as used here, with our changes described:
+    https://github.com/kamran254/MakaPlayer/tree/main/crates/maka-ai/models

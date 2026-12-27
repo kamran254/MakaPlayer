@@ -93,9 +93,11 @@ export component Slider {
     in property <bool> enabled: true;
     // ارزش عادی؛ دوبار کلیک به آن برمی‌گردد.
     in property <float> rest: root.minimum;
+    // جایی که نوار پر از آن شروع می‌شود.
+    in property <float> from: root.rest;
     callback moved(float);
     property <float> part: clamp((root.value - root.minimum) / (root.maximum - root.minimum), 0, 1);
-    property <float> middle: (root.rest - root.minimum) / (root.maximum - root.minimum);
+    property <float> middle: (root.from - root.minimum) / (root.maximum - root.minimum);
 
     function grab() {
         root.moved(root.minimum + clamp(touch.mouse-x / max(root.width, 1px), 0, 1) * (root.maximum - root.minimum));

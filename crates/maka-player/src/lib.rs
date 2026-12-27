@@ -12,7 +12,7 @@ mod tracks;
 use std::cell::RefCell;
 use std::ffi::{CStr, CString, c_char, c_int, c_void};
 use std::fmt;
-use std::path::Path;
+use std::path::{Path, PathBuf};
 use std::ptr;
 use std::sync::Arc;
 
@@ -140,6 +140,7 @@ const OBSERVED: &[(&CStr, c_int)] = &[
     (c"speed", sys::FORMAT_DOUBLE),
     (c"dwidth", sys::FORMAT_DOUBLE),
     (c"dheight", sys::FORMAT_DOUBLE),
+    (c"container-fps", sys::FORMAT_DOUBLE),
     (c"paused-for-cache", sys::FORMAT_FLAG),
     (c"track-list", sys::FORMAT_NODE),
 ];
@@ -156,6 +157,8 @@ pub struct Status {
     pub speed: f64,
     /// اندازهٔ نمایش تصویر؛ تا پیش از اولین فریم صفر است.
     pub picture: (f64, f64),
+    /// فریم در ثانیه، از روی خود فایل؛ صفر یعنی معلوم نیست.
+    pub fps: f64,
     /// پخش از وب منتظر رسیدن داده است.
     pub buffering: bool,
     /// ثانیه؛ عدد مثبت یعنی دیرتر از تصویر.
@@ -180,6 +183,7 @@ struct Model {
     volume: f64,
     muted: bool,
     dropped: f64,
+    fps: f64,
     speed: f64,
     width: f64,
     height: f64,
@@ -205,6 +209,7 @@ impl Default for Model {
             volume: 100.0,
             muted: false,
             dropped: 0.0,
+            fps: 0.0,
             speed: 1.0,
             width: 0.0,
             height: 0.0,
@@ -269,6 +274,7 @@ impl Model {
             "speed" => self.speed = value.unwrap_or(self.speed),
             "dwidth" => self.width = value.unwrap_or(0.0),
             "dheight" => self.height = value.unwrap_or(0.0),
+            "container-fps" => self.fps = value.unwrap_or(0.0),
             "sub-delay" => self.subtitle_delay = value.unwrap_or(0.0),
             "audio-delay" => self.audio_delay = value.unwrap_or(0.0),
             "frame-drop-count" => self.dropped = value.unwrap_or(0.0),
@@ -495,6 +501,20 @@ impl Player {
         self.set_flag("deband", on)
     }
 
+    /// سایه‌زن‌های mpv به ترتیب اجرا؛ فهرست خالی همه را کنار می‌گذارد.
+    pub fn set_shaders(&self, files: &[PathBuf]) -> Result<(), PlayerError> {
+        let files: Option<Vec<_>> = files.iter().map(|f| f.to_str()).collect();
+        let separator = if cfg!(windows) { ";" } else { ":" };
+        let files = files.ok_or(PlayerError::InvalidPath)?.join(separator);
+        self.set_text("glsl-shaders", &files)
+    }
+
+    /// جای نگه داشتن سایه‌زن‌های آماده‌شده، تا بار بعد فوری اجرا شوند.
+    pub fn set_shader_cache(&self, folder: &Path) -> Result<(), PlayerError> {
+        let folder = folder.to_str().ok_or(PlayerError::InvalidPath)?;
+        self.set_text("gpu-shader-cache-dir", folder)
+    }
+
     pub fn set_volume(&self, volume: f64) -> Result<(), PlayerError> {
         self.set_number("volume", volume.clamp(0.0, 100.0))
     }
@@ -603,6 +623,7 @@ impl Player {
             dropped_frames: model.dropped as u64,
             speed: model.speed,
             picture: (model.width, model.height),
+            fps: model.fps,
             buffering: model.buffering,
             subtitle_delay: model.subtitle_delay,
             audio_delay: model.audio_delay,

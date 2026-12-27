@@ -138,6 +138,84 @@ component Equalizer {
     }
 }
 
+component Strength {
+    in property <float> value;
+    callback changed(float);
+    height: 58px * Theme.k;
+    Text {
+        x: parent.width - self.width;
+        y: 6px * Theme.k;
+        text: "شدت بازسازی";
+        color: Theme.ink;
+        font-size: Theme.text;
+        font-weight: 500;
+    }
+    Text {
+        x: 0;
+        y: 6px * Theme.k;
+        text: Fmt.number(round(root.value * 100)) + "٪";
+        color: Theme.muted;
+        font-size: Theme.text;
+    }
+    Slider {
+        y: 30px * Theme.k;
+        width: 100%;
+        label: "شدت بازسازی";
+        value: root.value;
+        rest: 0.5;
+        from: 0;
+        moved(v) => { root.changed(v); }
+    }
+}
+
+// سهم کارت گرافیک از زمان هر فریم؛ خط نشانه جایی است که سطح سبک‌تر انتخاب می‌شود.
+component Load {
+    height: 52px * Theme.k;
+    accessible-role: progress-indicator;
+    accessible-label: "کار کارت گرافیک";
+    accessible-value: Player.ai.load-text;
+    property <bool> known: Player.ai.load >= 0;
+    Text {
+        x: parent.width - self.width;
+        y: 4px * Theme.k;
+        text: "کار کارت گرافیک";
+        color: Theme.ink;
+        font-size: Theme.text;
+        font-weight: 500;
+    }
+    Text {
+        x: 0;
+        y: 4px * Theme.k;
+        width: parent.width * 0.6;
+        overflow: elide;
+        horizontal-alignment: left;
+        text: Player.ai.card + (root.known ? "   " + Player.ai.load-text : "");
+        color: Theme.muted;
+        font-size: Theme.small;
+    }
+    Rectangle {
+        y: 34px * Theme.k;
+        height: 6px * Theme.k;
+        border-radius: self.height / 2;
+        background: Theme.fill;
+        clip: true;
+        Rectangle {
+            x: parent.width - self.width;
+            width: parent.width * clamp(Player.ai.load, 0, 1);
+            border-radius: parent.border-radius;
+            background: Player.ai.load > 0.8 ? #ffb454 : Theme.ink;
+            animate width { duration: 300ms; easing: ease-out; }
+        }
+    }
+    Rectangle {
+        x: parent.width * 0.2;
+        y: 31px * Theme.k;
+        width: 2px;
+        height: 12px * Theme.k;
+        background: Theme.muted;
+    }
+}
+
 component Coming {
     in property <string> icon;
     in property <string> text;
@@ -386,6 +464,23 @@ export component SidePanel {
                     height: self.preferred-height;
                     padding-bottom: 18px * Theme.k;
                     spacing: 8px * Theme.k;
+                    Heading { text: "هوش مصنوعی"; }
+                    Switch {
+                        text: "بازسازی فیلم هنگام پخش";
+                        note: Player.ai.note;
+                        checked: Player.ai.on;
+                        toggled => { if (Player.ai.able) { Player.toggle-ai(); } }
+                    }
+                    if Player.ai.on: Segment {
+                        options: ["خودکار", "سبک", "متعادل", "قوی", "حداکثر"];
+                        current: Player.ai.choice;
+                        chosen(i) => { Player.choose-ai(i); }
+                    }
+                    if Player.ai.on: Strength {
+                        value: Player.ai.strength;
+                        changed(v) => { Player.set-ai-strength(v); }
+                    }
+                    if Player.ai.on: Load { }
                     Heading { text: "چه چیزی اذیتتان می‌کند؟"; }
                     Fix {
                         text: "تصویر دانه‌دانه و پر از نویز است";
@@ -411,11 +506,6 @@ export component SidePanel {
                         toggled => { Player.toggle-debanding(); }
                     }
                     Heading { text: "فاز بعد، در همین بخش"; }
-                    Coming {
-                        icon: "scale";
-                        text: "بزرگ‌نمایی با هوش مصنوعی";
-                        note: "ساختن جزئیات برای فیلم‌های قدیمی";
-                    }
                     Coming {
                         icon: "motion";
                         text: "حرکت روان‌تر";

@@ -25,6 +25,7 @@ use slint::{
     Rgba8Pixel, SharedPixelBuffer, Timer, TimerMode, VecModel,
 };
 
+use crate::ai::{Ai, Card};
 use crate::app::{self, change_settings, settings};
 use crate::film::{Film, MapView, SCENES};
 use crate::input::Input;
@@ -118,6 +119,7 @@ pub struct PlayerWindow {
 
     pub input: Input,
     pub web: Web,
+    pub ai: Ai,
     remembered: Cell<Instant>,
     was_ended: Cell<bool>,
     hide_timer: Timer,
@@ -180,6 +182,7 @@ impl PlayerWindow {
             want_histogram: Cell::new(false),
             input: Input::default(),
             web: Web::default(),
+            ai: Ai::default(),
             remembered: Cell::new(Instant::now()),
             was_ended: Cell::new(false),
             hide_timer: Timer::default(),
@@ -198,6 +201,7 @@ impl PlayerWindow {
         this.connect_panels();
         this.connect_window_events();
         this.run(|p| p.set_volume(settings().volume.into()));
+        this.run(|p| p.set_shader_cache(&default_settings_path().with_file_name("shaders")));
         match subtitle_font() {
             Ok(folder) => this.run(|p| p.set_subtitle_font("Vazirmatn Medium", &folder)),
             Err(e) => eprintln!("font: {e}"),
@@ -274,6 +278,9 @@ impl PlayerWindow {
         };
         match Video::new(player, api, redraw) {
             Ok(video) => {
+                let (name, able) = video.card();
+                self.ai.set_card(Card { name, able });
+                self.show_ai();
                 self.video.replace(Some(video));
                 // بیرون از رندر جاری باز شود.
                 let weak = Rc::downgrade(self);
@@ -334,8 +341,9 @@ impl PlayerWindow {
             zoom: if magnified { MAGNIFIER } else { 1.0 },
             focus: if magnified {
                 (
-                    (at.0 / self.ui.get_stage_width()).clamp(0.0, 1.0),
-                    (at.1 / height).clamp(0.0, 1.0),
+                    // موس بیرون از فیلم هم گوشهٔ خود فیلم را بزرگ می‌کند.
+                    (at.0 / self.ui.get_stage_width()).clamp(frame[0], frame[2]),
+                    (at.1 / height).clamp(frame[1], frame[3]),
                 )
             } else {
                 (0.5, 0.5)
@@ -350,7 +358,7 @@ impl PlayerWindow {
         }
     }
 
-    fn draw(&self) {
+    fn draw(self: &Rc<Self>) {
         let stage = self.stage();
         let view = self.view(stage);
         let [left, top, right, bottom] = view.frame;
@@ -359,9 +367,11 @@ impl PlayerWindow {
         self.ui.set_film_right(right);
         self.ui.set_film_bottom(bottom);
         let mut histogram = None;
+        let times;
         let drawn = match &mut *self.video.borrow_mut() {
             Some(video) => {
                 let drawn = video.draw(stage, view);
+                times = video.times();
                 if self.want_histogram.take() {
                     histogram = video.sample();
                 }
@@ -374,6 +384,7 @@ impl PlayerWindow {
             Ok(None) => {}
             Err(e) => eprintln!("draw: {e}"),
         }
+        self.measured(&times);
         if let Some(sample) = histogram {
             self.model().set_histogram(draw_histogram(&sample));
         }
@@ -411,6 +422,7 @@ impl PlayerWindow {
         on!(self.ui, on_move_split, |this, at| {
             this.split.set(at.clamp(0.02, 0.98));
             this.ui.set_split_at(this.split.get());
+            this.refresh_ai();
         });
         on!(model, on_run, |this, name| match Action::from_key(&name) {
             Some(action) => this.act(action),
@@ -566,6 +578,14 @@ impl PlayerWindow {
         model.on_toggle_fine_scaling(|| {
             change_settings(|s| s.fine_scaling = !s.fine_scaling);
         });
+        model.on_toggle_ai(|| change_settings(|s| s.ai = !s.ai));
+        on!(on_choose_ai, |this, choice| this.choose_ai(choice));
+        model.on_set_ai_strength(|v| {
+            let strength = (v.clamp(0.0, 1.0) * 20.0).round() as u32 * 5;
+            if settings().ai_strength != strength {
+                change_settings(|s| s.ai_strength = strength);
+            }
+        });
         model.on_toggle_debanding(|| change_settings(|s| s.debanding = !s.debanding));
         model.on_toggle_sites(web::toggle_sites);
         model.on_refresh_sites(web::get_sites);
@@ -669,6 +689,7 @@ impl PlayerWindow {
                 self.tune(|t| t.sound = mood.sound());
                 self.osd("mood", &format!("حالت {}", mood_name(mood)), None);
             }
+            Action::NextAi => self.next_ai(),
             Action::NextSubtitle if has_file => self.next_subtitle(),
             Action::PreviousVideo => self.go(|list| list.go_previous().is_some()),
             Action::NextVideo => self.go(|list| list.go_next().is_some()),
@@ -697,17 +718,37 @@ impl PlayerWindow {
     }
 
     /// هماهنگ کردن آنچه به باز بودن منو بستگی دارد؛ منو از داخل رابط هم عوض می‌شود.
+    /// چیزی روی تصویر عوض شده که با فیلم اصلی سنجیدنی باشد.
+    fn can_compare(&self) -> bool {
+        let panel = self.ui.get_panel();
+        let ai = panel == Panel::Enhance && settings().ai && self.ai.is_running();
+        matches!(panel, Panel::Picture | Panel::Enhance)
+            && (ai || !self.tuning.borrow().look.is_plain())
+            && !self.holding.get()
+            && !self.is_empty()
+    }
+
+    pub fn is_holding(&self) -> bool {
+        self.holding.get()
+    }
+
+    pub fn is_comparing(&self) -> bool {
+        self.ui.get_comparing()
+    }
+
+    /// مرز مقایسه، بین چپ (۰) و راست (۱) خود فیلم
+    pub fn split_at(&self) -> f32 {
+        self.split.get()
+    }
+
     fn refresh_comparison(&self) {
         let panel = self.ui.get_panel();
         if panel != Panel::Enhance && self.magnified.get() {
             self.magnified.set(false);
         }
         self.model().set_magnified(self.magnified.get());
-        let comparing = matches!(panel, Panel::Picture | Panel::Enhance)
-            && !self.tuning.borrow().look.is_plain()
-            && !self.holding.get()
-            && !self.is_empty();
-        self.ui.set_comparing(comparing);
+        self.ui.set_comparing(self.can_compare());
+        self.refresh_ai();
         if panel != Panel::Find && !self.query.borrow().is_empty() {
             self.query.borrow_mut().clear();
             self.hits.borrow_mut().clear();
@@ -1564,6 +1605,11 @@ impl PlayerWindow {
             self.show_map();
         }
         self.place_subtitles();
+        let stage = self.stage();
+        let frame = self.film_frame(stage);
+        let film_width = f64::from(frame[2] - frame[0]) * f64::from(stage.0);
+        self.watch_ai(&status, film_width);
+        self.refresh_ai();
         self.refresh_panel_state();
         if self.remembered.get().elapsed() > REMEMBER_EVERY && model.get_playing() {
             self.remember();
@@ -1574,7 +1620,7 @@ impl PlayerWindow {
         }
         if std::env::var_os("MAKA_STATS").is_some() {
             println!(
-                "window={} state={:?} t={:.2} dropped={} top={} speed={:.2} lines={} vol={} muted={} panel={:?} ring={} typing={} osd={:?} full={} tuning={:?}",
+                "window={} state={:?} t={:.2} dropped={} top={} speed={:.2} lines={} vol={} muted={} panel={:?} ring={} typing={} osd={:?} full={} ai={} tuning={:?}",
                 self.id,
                 status.state,
                 status.position,
@@ -1593,6 +1639,7 @@ impl PlayerWindow {
                     Default::default()
                 },
                 self.ui.get_fullscreen(),
+                self.ai.describe(),
                 self.tuning.borrow().changes(),
             );
         }
@@ -1600,9 +1647,7 @@ impl PlayerWindow {
 
     fn refresh_panel_state(&self) {
         let panel = self.ui.get_panel();
-        let comparing = self.ui.get_comparing();
-        let look_panel = matches!(panel, Panel::Picture | Panel::Enhance);
-        if comparing != (look_panel && !self.tuning.borrow().look.is_plain() && !self.holding.get())
+        if self.ui.get_comparing() != self.can_compare()
             || self.magnified.get() && panel != Panel::Enhance
             || !self.query.borrow().is_empty() && panel != Panel::Find
         {
@@ -1676,6 +1721,7 @@ impl PlayerWindow {
         model.set_debanding(debanding);
         self.show_keys();
         self.show_sites(sites);
+        self.refresh_ai();
         self.run(|p| {
             p.set_subtitle_size(subtitle_size.into())?;
             p.set_fine_scaling(fine_scaling)?;
@@ -1721,7 +1767,7 @@ impl PlayerWindow {
     }
 
     /// بازخورد بزرگ و کوتاه یک کار.
-    fn osd(&self, icon: &str, text: &str, bar: Option<f64>) {
+    pub fn osd(&self, icon: &str, text: &str, bar: Option<f64>) {
         self.ui.set_osd_icon(icon.into());
         self.ui.set_osd(text.into());
         self.ui.set_osd_bar(bar.map_or(-1.0, |b| b as f32));

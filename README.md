@@ -32,7 +32,7 @@ Every shortcut can be changed in the shortcuts menu (K), to a key, a mouse butto
 | کلیک / Click | پخش و توقف / Play, pause |
 | دوبار کلیک / Double click | تمام‌صفحه / Full screen |
 | چرخ / Wheel | صدا / Volume |
-| راست‌کلیک / Right click | حلقهٔ فرمان / Command ring |
+| راست‌کلیک / Right click | حلقهٔ فرمان؛ مثل بقیه قابل تغییر، مثلاً به پخش و توقف / Command ring; can be changed, e.g. to play and pause |
 | راست‌کلیک نگه‌دار و چرخ / Hold right + wheel | ۵ ثانیه عقب و جلو / Seek 5 s |
 | فشار چرخ / Middle click | «چی گفت؟» / Replay the last line slower and clearer |
 | دکمه‌های کناری / Side buttons | جملهٔ قبل و بعد / Previous, next line |
@@ -48,9 +48,16 @@ Every shortcut can be changed in the shortcuts menu (K), to a key, a mouse butto
 | D | نمای راه دور / View from a distance |
 | N | حالت بعدی صدا / Next sound mood |
 | S، P، I | صدا، نور و رنگ، بهبود تصویر / Sound, picture, enhancement |
+| A | سطح بازسازی با هوش مصنوعی / AI enhancement level |
 | T، L، G، K | زیرنویس، فهرست، تنظیمات، میان‌برها / Tracks, playlist, settings, shortcuts |
 | O، Ctrl+O | پخش از وب، باز کردن فایل / Play from the web, open a file |
 | Esc | یک قدم به عقب / One step back |
+
+### بازسازی با هوش مصنوعی / AI enhancement
+
+در منوی «بهبود تصویر» (I) روشن می‌شود و لبه‌ها و جزئیات فیلم را هنگام پخش با شبکهٔ عصبی دوباره می‌سازد. چهار سطح دارد، از «سبک» تا «حداکثر»، و یک لغزندهٔ شدت. در حالت «خودکار»، پلیر زمان کار کارت گرافیک را می‌سنجد و سنگین‌ترین سطحی را برمی‌دارد که فیلم را کند نکند؛ سطح دستی هم اگر سنگین باشد موقتاً سبک‌تر می‌شود. کارت گرافیک باید OpenGL 4.3 داشته باشد. مدل‌ها و مجوزشان در [crates/maka-ai/models](crates/maka-ai/models/README.md) است.
+
+Turn it on in the enhancement menu (I). Neural networks rebuild edges and detail during playback, at four levels plus a strength slider. In automatic mode the player times the graphics card and uses the heaviest level that keeps the film smooth; a level you pick yourself is lowered for a while if it is too heavy. It needs OpenGL 4.3.
 
 ## مستندات / Documentation
 
@@ -62,6 +69,6 @@ Every shortcut can be changed in the shortcuts menu (K), to a key, a mouse butto
 
 ## مجوز / License
 
-کد: [MIT](LICENSE). بستهٔ نصب ویندوز به‌خاطر libmpv با شرایط GPLv3 پخش می‌شود؛ [توضیح](installer/README.md).
+کد: [MIT](LICENSE)، به‌جز [مدل‌های CuNNy](crates/maka-ai/models/README.md) که LGPL-3.0 دارند. بستهٔ نصب ویندوز به‌خاطر libmpv با شرایط GPLv3 پخش می‌شود؛ [توضیح](installer/README.md).
 
-Code: [MIT](LICENSE). The Windows installer bundles libmpv and is distributed under the GPLv3; see [installer](installer/README.md).
+Code: [MIT](LICENSE), except the [CuNNy models](crates/maka-ai/models/README.md), which are LGPL-3.0. The Windows installer bundles libmpv and is distributed under the GPLv3; see [installer](installer/README.md).

@@ -1,5 +1,6 @@
 //! کشیدن فریم‌های mpv در بافت OpenGL و دادن آن به صحنهٔ Slint.
 
+use std::collections::VecDeque;
 use std::ffi::{CStr, c_void};
 use std::num::NonZeroU32;
 
@@ -234,6 +235,72 @@ pub struct Video {
     /// ساختن سایه‌زن اگر شکست بخورد، دوباره امتحان نمی‌شود.
     pass: Option<Result<Pass, String>>,
     drawn: Option<((u32, u32), View)>,
+    clock: Clock,
+}
+
+/// زمان واقعی کار کارت گرافیک. جواب هر سنجش یکی دو فریم بعد می‌رسد و منتظر آن نمی‌مانیم.
+struct Clock {
+    /// `None` اگر کارت گرافیک زمان‌سنج نداشته باشد.
+    free: Option<Vec<[glow::Query; 2]>>,
+    running: VecDeque<[glow::Query; 2]>,
+    /// فقط برای آزمایش: ضریبی که کارت کندتر یا تندتر را شبیه‌سازی می‌کند.
+    factor: f64,
+}
+
+impl Clock {
+    unsafe fn new(gl: &glow::Context) -> Self {
+        let version = gl.version();
+        let able = (version.major, version.minor) >= (3, 3) && !version.is_embedded;
+        let pairs = (0..4).map(|_| unsafe { Ok([gl.create_query()?, gl.create_query()?]) });
+        Self {
+            free: able
+                .then(|| pairs.collect::<Result<_, String>>().ok())
+                .flatten(),
+            running: VecDeque::new(),
+            factor: std::env::var("MAKA_GPU_TIME")
+                .ok()
+                .and_then(|f| f.parse().ok())
+                .unwrap_or(1.0),
+        }
+    }
+
+    unsafe fn start(&mut self, gl: &glow::Context) -> Option<[glow::Query; 2]> {
+        let pair = self.free.as_mut()?.pop()?;
+        unsafe { gl.query_counter(pair[0], glow::TIMESTAMP) };
+        Some(pair)
+    }
+
+    unsafe fn stop(&mut self, gl: &glow::Context, pair: Option<[glow::Query; 2]>) {
+        if let Some(pair) = pair {
+            unsafe { gl.query_counter(pair[1], glow::TIMESTAMP) };
+            self.running.push_back(pair);
+        }
+    }
+
+    /// سنجش‌هایی که جوابشان رسیده، بر حسب ثانیه
+    unsafe fn read(&mut self, gl: &glow::Context) -> Vec<f64> {
+        let mut times = Vec::new();
+        while let Some(&[start, end]) = self.running.front() {
+            unsafe {
+                if gl.get_query_parameter_u32(end, glow::QUERY_RESULT_AVAILABLE) == 0 {
+                    break;
+                }
+                let start = gl.get_query_parameter_u64(start, glow::QUERY_RESULT);
+                let end = gl.get_query_parameter_u64(end, glow::QUERY_RESULT);
+                times.push(end.saturating_sub(start) as f64 / 1e9 * self.factor);
+            }
+            let pair = self.running.pop_front();
+            self.free.get_or_insert_default().extend(pair);
+        }
+        times
+    }
+
+    unsafe fn delete(self, gl: &glow::Context) {
+        let pairs = self.free.into_iter().flatten().chain(self.running);
+        for query in pairs.flatten() {
+            unsafe { gl.delete_query(query) };
+        }
+    }
 }
 
 impl Video {
@@ -255,6 +322,7 @@ impl Video {
                 present_without_waiting(get_proc_address);
             }
             Ok(Self {
+                clock: Clock::new(&gl),
                 renderer: VideoRenderer::new(player, get_proc_address, on_frame)?,
                 gl,
                 targets: [None, None],
@@ -265,6 +333,26 @@ impl Video {
                 drawn: None,
             })
         }
+    }
+
+    /// نام کارت گرافیک، و اینکه بازسازی با هوش مصنوعی روی آن اجرا می‌شود یا نه
+    pub fn card(&self) -> (String, bool) {
+        // زمینهٔ OpenGL مثل `new` فعال است.
+        let name = unsafe { self.gl.get_parameter_string(glow::RENDERER) };
+        let version = self.gl.version();
+        let extensions = self.gl.supported_extensions();
+        let able = !version.is_embedded
+            && ((version.major, version.minor) >= (4, 3)
+                || extensions.contains("GL_ARB_compute_shader"));
+        // نام‌ها دنباله‌هایی مثل «/PCIe/SSE2» و «(LLVM …)» دارند.
+        let short = name.split(['/', '(']).next().unwrap_or_default().trim();
+        (short.to_owned(), able)
+    }
+
+    /// زمان کشیدن فریم‌های تازهٔ فیلم که تا کنون معلوم شده، بر حسب ثانیه
+    pub fn times(&mut self) -> Vec<f64> {
+        // مثل draw فقط در RenderingState::BeforeRendering صدا زده می‌شود.
+        unsafe { self.clock.read(&self.gl) }
     }
 
     /// اگر فریم تازه‌ای رسیده یا اندازه و تنظیم تصویر عوض شده باشد، تصویر تازه می‌دهد.
@@ -284,6 +372,11 @@ impl Video {
             let mut viewport = [0; 4];
             gl.get_parameter_i32_slice(glow::VIEWPORT, &mut viewport);
             let target = fit(gl, &mut self.targets[self.next], size)?;
+            let timing = if new_frame {
+                self.clock.start(gl)
+            } else {
+                None
+            };
             let pass = if view.is_plain() {
                 None
             } else {
@@ -302,6 +395,7 @@ impl Video {
                     rendered
                 }
             };
+            self.clock.stop(gl, timing);
             gl.bind_framebuffer(glow::FRAMEBUFFER, old_fbo);
             gl.viewport(viewport[0], viewport[1], viewport[2], viewport[3]);
             rendered.map_err(|e| e.to_string())?;
@@ -370,6 +464,7 @@ impl Video {
         for target in [first, second, self.raw, self.sample].into_iter().flatten() {
             unsafe { target.delete(&self.gl) };
         }
+        unsafe { self.clock.delete(&self.gl) };
         if let Some(Ok(pass)) = self.pass {
             unsafe { pass.delete(&self.gl) };
         }
