@@ -35,6 +35,7 @@ macro_rules! actions {
 
 actions! {
     PlayPause, "play-pause", "پخش و توقف", ["Click", "Space"];
+    Ring, "ring", "حلقهٔ فرمان، دور موس", ["RightClick"];
     Back, "back", "پنج ثانیه عقب", ["ArrowLeft", "Right+WheelDown"];
     Forward, "forward", "پنج ثانیه جلو", ["ArrowRight", "Right+WheelUp"];
     FarBack, "far-back", "یک دقیقه عقب", ["Ctrl+ArrowLeft"];
@@ -177,6 +178,7 @@ pub fn input_label(input: &str) -> String {
         let name = match part {
             "Right" => "راست‌کلیک نگه‌دار",
             "Click" => "کلیک",
+            "RightClick" => "راست‌کلیک",
             "DoubleClick" => "دوبار کلیک",
             "WheelUp" => "چرخ بالا",
             "WheelDown" => "چرخ پایین",
@@ -219,6 +221,19 @@ pub fn input_label(input: &str) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn right_click_can_play_and_pause() {
+        let mut b = Bindings::default();
+        assert_eq!(b.action("RightClick"), Some(Action::Ring));
+        assert_eq!(
+            b.assign(Action::PlayPause, 1, "RightClick"),
+            Some(Action::Ring)
+        );
+        assert_eq!(b.action("RightClick"), Some(Action::PlayPause));
+        assert!(b.inputs(Action::Ring).is_empty());
+        assert_eq!(Bindings::with_changes(&b.changes()), b);
+    }
 
     #[test]
     fn default_inputs_are_unique_and_fit() {

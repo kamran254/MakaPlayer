@@ -721,15 +721,7 @@ export component SidePanel {
                     padding-bottom: 18px * Theme.k;
                     Note {
                         text: Player.keys-note != "" ? Player.keys-note
-                            : "روی هر کلید بزنید و کلید، دکمهٔ موس یا چرخ تازه را فشار دهید.";
-                    }
-                    Rectangle {
-                        height: 50px * Theme.k;
-                        HorizontalLayout {
-                            alignment: space-between;
-                            Text { text: "راست‌کلیک"; color: Theme.muted; font-size: Theme.small; vertical-alignment: center; }
-                            Text { text: "حلقهٔ فرمان، دور موس"; color: Theme.ink; font-size: Theme.text; font-weight: 500; vertical-alignment: center; }
-                        }
+                            : "روی هر کلید بزنید و کلید، دکمه یا چرخ موس را بزنید. کلیک چپ را روی خود فیلم بزنید.";
                     }
                     Rectangle {
                         height: 50px * Theme.k;

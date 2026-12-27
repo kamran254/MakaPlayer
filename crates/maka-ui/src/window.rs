@@ -682,6 +682,7 @@ impl PlayerWindow {
             Action::Web => self.show_panel(Panel::Open),
             Action::Settings => self.show_panel(Panel::Settings),
             Action::Keys => self.show_panel(Panel::Keys),
+            Action::Ring => self.open_ring(),
             Action::PlayPause
             | Action::FromStart
             | Action::WhatWasSaid

@@ -84,6 +84,7 @@ impl PlayerWindow {
                 self.pointer_moved();
             }
             WindowEvent::Focused(false) => {
+                self.input.wheeled.set(false);
                 self.input.right.set(None);
                 self.input.modifiers.set(ModifiersState::empty());
             }
@@ -220,11 +221,13 @@ impl PlayerWindow {
         } else {
             self.modifiers() + turned
         };
+        if held {
+            self.input.wheeled.set(true);
+        }
         if self.input.recording.get().is_some() {
             self.record(Some(&input));
         } else {
             if held {
-                self.input.wheeled.set(true);
                 self.close_ring();
             }
             self.act_on(&input);
@@ -239,9 +242,14 @@ impl PlayerWindow {
             MouseButton::Back => "MouseBack",
             MouseButton::Forward => "MouseForward",
             MouseButton::Right => {
-                if pressed && self.input.recording.get().is_some() {
-                    // راست‌کلیک همراه چرخ ثبت می‌شود.
-                    self.input.right.set(Some(self.input.pointer.get()));
+                if self.input.recording.get().is_some() {
+                    // با رها شدن دکمه معلوم می‌شود راست‌کلیک تنهاست یا همراه چرخ.
+                    if pressed {
+                        self.input.right.set(Some(self.input.pointer.get()));
+                        self.input.wheeled.set(false);
+                    } else if self.input.right.get().is_some() {
+                        self.record(Some(&(self.modifiers() + "RightClick")));
+                    }
                     return EventResult::PreventDefault;
                 }
                 if !pressed {
@@ -250,7 +258,7 @@ impl PlayerWindow {
                 return EventResult::Propagate;
             }
             MouseButton::Left if pressed && self.input.recording.get().is_some() => {
-                self.record(None);
+                self.record_left_click();
                 return EventResult::Propagate;
             }
             _ => return EventResult::Propagate,
@@ -272,6 +280,14 @@ impl PlayerWindow {
         let at = self.input.pointer.get();
         self.input.right.set(Some(at));
         self.input.wheeled.set(false);
+        let input = self.modifiers() + "RightClick";
+        if self.input.bindings.borrow().action(&input) == Some(Action::Ring) {
+            self.open_ring();
+        }
+    }
+
+    pub fn open_ring(&self) {
+        let at = self.input.pointer.get();
         // حلقه نزدیک لبه هم کامل دیده شود.
         let scale = self.scale();
         let size = self.ui.window().size();
@@ -311,6 +327,10 @@ impl PlayerWindow {
             return;
         };
         if !self.ui.get_ring() {
+            if !self.input.wheeled.get() {
+                self.act_on(&(self.modifiers() + "RightClick"));
+                self.pointer_moved();
+            }
             return;
         }
         let at = self.input.pointer.get();
@@ -335,7 +355,33 @@ impl PlayerWindow {
         }
     }
 
+    /// کلیک روی فیلم ثبت می‌شود و کلیک روی منو انصراف است.
+    fn record_left_click(self: &Rc<Self>) {
+        if self.over_panel() {
+            self.record(None);
+            return;
+        }
+        self.input.ignore_clicks.set(Some(Instant::now()));
+        if self.input.click.running() {
+            self.input.click.stop();
+            self.record(Some("DoubleClick"));
+            return;
+        }
+        let weak = Rc::downgrade(self);
+        self.input
+            .click
+            .start(TimerMode::SingleShot, DOUBLE_CLICK, move || {
+                if let Some(this) = weak.upgrade() {
+                    this.input.ignore_clicks.set(Some(Instant::now()));
+                    this.record(Some("Click"));
+                }
+            });
+    }
+
     pub fn stage_clicked(self: &Rc<Self>) {
+        if self.input.recording.get().is_some() {
+            return;
+        }
         if self
             .input
             .ignore_clicks
@@ -356,8 +402,14 @@ impl PlayerWindow {
 
     pub fn stage_double_clicked(self: &Rc<Self>) {
         self.input.click.stop();
-        self.input.ignore_clicks.set(Some(Instant::now()));
-        self.act_on("DoubleClick");
+        let recorded = self
+            .input
+            .ignore_clicks
+            .replace(Some(Instant::now()))
+            .is_some_and(|t| t.elapsed() < DOUBLE_CLICK);
+        if !recorded {
+            self.act_on("DoubleClick");
+        }
     }
 
     pub fn start_recording(&self, action: i32, slot: i32) {
