@@ -33,15 +33,21 @@ fn main() -> Result<(), Box<dyn Error>> {
     app::init(SettingsStore::open(default_settings_path()));
     app::open_from_os(&files)?;
     if let Some(listener) = listener {
-        single::listen(listener, |files| {
+        single::listen(listener, |files, done| {
             let _ = slint::invoke_from_event_loop(move || {
+                if app::is_quitting() {
+                    return;
+                }
                 if let Err(e) = app::open_from_os(&files) {
                     eprintln!("{e}");
                 }
+                let _ = done.send(());
             });
         });
     }
-    // با بسته شدن آخرین پنجره تمام می‌شود.
-    slint::run_event_loop()?;
+    // app پس از بسته شدن آخرین پنجره و موتور پخش آن، حلقه را تمام می‌کند.
+    let result = slint::run_event_loop_until_quit();
+    app::shut_down();
+    result?;
     Ok(())
 }

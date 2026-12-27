@@ -328,12 +328,28 @@ pub fn display_name(name: &str) -> String {
     if !name.chars().any(is_rtl_letter) {
         return name.to_owned();
     }
+    wrap_latin_words(name, '\u{2066}', '\u{2069}')
+}
+
+/// نام فایل برای نوار عنوان ویندوز.
+///
+/// نوار عنوان نویسه‌های جداساز [`display_name`] را نادیده می‌گیرد، ولی نویسه‌های
+/// قدیمی‌تر «جاسازی» را می‌فهمد.
+pub fn title_name(name: &str) -> String {
+    if !name.chars().any(is_rtl_letter) {
+        return name.to_owned();
+    }
+    let words = wrap_latin_words(name, '\u{202A}', '\u{202C}');
+    format!("\u{202B}{words}\u{202C}")
+}
+
+fn wrap_latin_words(name: &str, open: char, close: char) -> String {
     name.split(' ')
         .map(|word| {
             if word.is_empty() || word.chars().any(is_rtl_letter) {
                 word.to_owned()
             } else {
-                format!("\u{2066}{word}\u{2069}")
+                format!("{open}{word}{close}")
             }
         })
         .collect::<Vec<_>>()
@@ -388,6 +404,15 @@ mod tests {
         assert_eq!(display_name("Episode 2.mp4"), "Episode 2.mp4");
         assert_eq!(display_name("قسمت۲.mp4"), "قسمت۲.mp4");
         assert_eq!(display_name("۲.mp4"), "۲.mp4");
+    }
+
+    #[test]
+    fn title_name_embeds_persian_names_only() {
+        assert_eq!(
+            title_name("قسمت 2.mp4"),
+            "\u{202B}قسمت \u{202A}2.mp4\u{202C}\u{202C}"
+        );
+        assert_eq!(title_name("Episode 2.mp4"), "Episode 2.mp4");
     }
 
     use super::*;

@@ -5,6 +5,7 @@
 
 use std::io::{self, Read, Write};
 use std::path::PathBuf;
+use std::sync::mpsc::{self, Sender};
 use std::thread;
 use std::time::Duration;
 
@@ -48,7 +49,8 @@ pub fn start(files: &[PathBuf]) -> Instance {
     };
     // دو نسخه که هم‌زمان اجرا شوند ممکن است هر دو اتصال را ناموفق ببینند؛
     // فقط یکی شنونده می‌شود و دیگری در تلاش بعدی وصل می‌شود.
-    for _ in 0..10 {
+    // نسخه‌ای که در حال بسته شدن است پاسخ نمی‌دهد؛ تا رفتنش صبر می‌شود تا فایل گم نشود.
+    for _ in 0..60 {
         if let Ok(mut stream) = Stream::connect(name.clone())
             && send(&mut stream, files).is_ok()
         {
@@ -63,13 +65,21 @@ pub fn start(files: &[PathBuf]) -> Instance {
 }
 
 /// گوش دادن در یک نخ جدا؛ `on_open` از همان نخ صدا زده می‌شود.
-pub fn listen(listener: Listener, on_open: impl Fn(Vec<PathBuf>) + Send + 'static) {
+///
+/// `on_open` پس از باز شدن فایل‌ها باید به فرستندهٔ همراهش پیام بدهد. بدون این پیام،
+/// نسخهٔ دوم می‌فهمد که فایلش باز نشده است.
+pub fn listen(listener: Listener, on_open: impl Fn(Vec<PathBuf>, Sender<()>) + Send + 'static) {
     thread::spawn(move || {
         for stream in listener.incoming() {
-            let received = stream.and_then(|mut s| receive(&mut s));
-            match received {
-                Ok(files) => on_open(files),
-                Err(e) => eprintln!("open request: {e}"),
+            let handled = stream.and_then(|mut stream| {
+                let files = receive(&mut stream)?;
+                let (done, opened) = mpsc::channel();
+                on_open(files, done);
+                opened.recv().map_err(io::Error::other)?;
+                acknowledge(&mut stream)
+            });
+            if let Err(e) = handled {
+                eprintln!("open request: {e}");
             }
         }
     });
@@ -89,7 +99,12 @@ fn send(stream: &mut (impl Read + Write), files: &[PathBuf]) -> io::Result<()> {
     stream.read_exact(&mut ack)
 }
 
-fn receive(stream: &mut (impl Read + Write)) -> io::Result<Vec<PathBuf>> {
+fn acknowledge(stream: &mut impl Write) -> io::Result<()> {
+    stream.write_all(&[ACK])?;
+    stream.flush()
+}
+
+fn receive(stream: &mut impl Read) -> io::Result<Vec<PathBuf>> {
     let mut length = [0; 4];
     stream.read_exact(&mut length)?;
     let length = u32::from_le_bytes(length);
@@ -99,8 +114,6 @@ fn receive(stream: &mut (impl Read + Write)) -> io::Result<Vec<PathBuf>> {
     let mut message = vec![0; length as usize];
     stream.read_exact(&mut message)?;
     let message = String::from_utf8(message).map_err(io::Error::other)?;
-    stream.write_all(&[ACK])?;
-    stream.flush()?;
     Ok(message
         .split('\0')
         .filter(|path| !path.is_empty())
@@ -136,6 +149,7 @@ mod tests {
         send(&mut client, files).unwrap();
         let mut server = Duplex(Cursor::new(client.1), Vec::new());
         let received = receive(&mut server).unwrap();
+        acknowledge(&mut server).unwrap();
         assert_eq!(server.1, [ACK]);
         received
     }

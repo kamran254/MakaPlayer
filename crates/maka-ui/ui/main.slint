@@ -15,6 +15,7 @@ export component Main inherits Window {
 
     // وضعیت پخش
     in property <string> name;
+    in property <string> title-name;
     in property <string> message;
     in property <string> notice;
     in property <bool> has-file;
@@ -54,7 +55,7 @@ export component Main inherits Window {
     callback choose-auto-add(bool);
     pure callback clock(float) -> string;
 
-    title: root.name == "" ? "Maka Player" : root.name + " — Maka Player";
+    title: root.title-name == "" ? "Maka Player" : root.title-name + " — Maka Player";
     preferred-width: 960px;
     preferred-height: 600px;
     min-width: 620px;
@@ -65,14 +66,14 @@ export component Main inherits Window {
     forward-focus: keys;
     init => { Palette.color-scheme = ColorScheme.dark; }
 
-    function show-panel(which: Panel) {
+    public function show-panel(which: Panel) {
         root.panel = root.panel == which ? Panel.none : which;
     }
 
     keys := FocusScope {
         key-pressed(event) => {
             if (event.modifiers.control) {
-                if (event.text == "o") { root.open-file(); return accept; }
+                if (event.text.to-lowercase() == "o") { root.open-file(); return accept; }
                 return reject;
             }
             if (event.text == " ") { root.toggle-pause(); return accept; }
@@ -82,9 +83,9 @@ export component Main inherits Window {
             if (event.text == Key.DownArrow) { root.set-volume(max(root.volume - 5, 0)); return accept; }
             if (event.text == Key.PageUp) { root.previous(); return accept; }
             if (event.text == Key.PageDown) { root.next(); return accept; }
-            if (event.text == "f" || event.text == Key.F11) { root.toggle-fullscreen(); return accept; }
-            if (event.text == "m") { root.toggle-mute(); return accept; }
-            if (event.text == "l") { root.show-panel(Panel.playlist); return accept; }
+            if (event.text.to-lowercase() == "f" || event.text == Key.F11) { root.toggle-fullscreen(); return accept; }
+            if (event.text.to-lowercase() == "m") { root.toggle-mute(); return accept; }
+            if (event.text.to-lowercase() == "l") { root.show-panel(Panel.playlist); return accept; }
             if (event.text == Key.Escape) {
                 if (root.panel != Panel.none) { root.panel = Panel.none; } else { root.leave-fullscreen(); }
                 return accept;

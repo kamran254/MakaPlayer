@@ -1,5 +1,6 @@
 //! کشیدن فریم‌های mpv در بافت OpenGL و دادن آن به صحنهٔ Slint.
 
+use std::ffi::{CStr, c_void};
 use std::num::NonZeroU32;
 
 use glow::HasContext;
@@ -62,6 +63,24 @@ impl Target {
     }
 }
 
+/// نشان دادن فریم بدون معطل کردن نخ رابط تا نوبت بعدی نمایشگر.
+///
+/// # Safety
+/// زمینهٔ OpenGL پنجره باید فعال باشد.
+#[cfg(windows)]
+unsafe fn present_without_waiting(loader: &dyn Fn(&CStr) -> *const c_void) {
+    type SwapInterval = unsafe extern "system" fn(i32) -> i32;
+    let address = loader(c"wglSwapIntervalEXT");
+    // wglGetProcAddress برای تابع ناموجود یکی از این مقدارها را می‌دهد.
+    if !matches!(address as isize, -1..=3) {
+        let set = unsafe { std::mem::transmute::<*const c_void, SwapInterval>(address) };
+        println!("swap interval 0: {}", unsafe { set(0) });
+    }
+}
+
+#[cfg(not(windows))]
+unsafe fn present_without_waiting(_: &dyn Fn(&CStr) -> *const c_void) {}
+
 pub struct Video {
     gl: glow::Context,
     renderer: VideoRenderer,
@@ -85,6 +104,9 @@ impl Video {
             let gl = glow::Context::from_loader_function_cstr(get_proc_address);
             if std::env::var_os("MAKA_STATS").is_some() {
                 println!("OpenGL: {}", gl.get_parameter_string(glow::VERSION));
+            }
+            if std::env::var_os("MAKA_NO_VSYNC").is_some() {
+                present_without_waiting(get_proc_address);
             }
             Ok(Self {
                 renderer: VideoRenderer::new(player, get_proc_address, on_frame)?,

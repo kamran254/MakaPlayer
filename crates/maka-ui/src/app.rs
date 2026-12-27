@@ -12,10 +12,13 @@ use std::time::Duration;
 use maka_core::{
     OpenDecision, OpenSource, PlaybackState, WindowContext, WindowId, always_on_top, decide_open,
 };
-use maka_library::{Playlist, VIDEO_EXTENSIONS, display_name};
+use maka_library::{Playlist, VIDEO_EXTENSIONS, display_name, title_name};
 use maka_player::{Player, PlayerError};
 use maka_settings::{AlwaysOnTop, OpenMode, Settings, SettingsStore};
-use slint::winit_030::{EventResult, WinitWindowAccessor, winit::event::WindowEvent};
+use slint::winit_030::winit::dpi::{LogicalPosition, LogicalSize};
+use slint::winit_030::winit::event::{ElementState, KeyEvent, WindowEvent};
+use slint::winit_030::winit::keyboard::{Key, KeyCode, PhysicalKey};
+use slint::winit_030::{EventResult, WinitWindowAccessor, winit::window::Window as WinitWindow};
 use slint::{
     CloseRequestResponse, ComponentHandle, ModelRc, PlatformError, RenderingState, Timer,
     TimerMode, VecModel,
@@ -35,6 +38,8 @@ struct App {
     windows: BTreeMap<WindowId, Rc<PlayerWindow>>,
     context: WindowContext,
     next_id: WindowId,
+    /// آخرین پنجره بسته شده و برنامه در حال پایان است.
+    quitting: bool,
 }
 
 thread_local! {
@@ -52,7 +57,21 @@ pub fn init(settings: SettingsStore) {
         windows: BTreeMap::new(),
         context: WindowContext::default(),
         next_id: 1,
+        quitting: false,
     }));
+}
+
+/// بستن همهٔ پنجره‌ها و موتورهای پخش، پس از پایان حلقهٔ رویداد.
+///
+/// اگر این کار به پاک‌سازی خودکار پایان نخ سپرده شود، mpv زیر قفل بارگذار ویندوز
+/// منتظر پایان نخ‌های خودش می‌ماند و برنامه گاهی بسته نمی‌شود.
+pub fn shut_down() {
+    let app = APP.take();
+    if std::env::var_os("MAKA_STATS").is_some() {
+        let open = app.as_ref().map_or(0, |app| app.windows.len());
+        println!("shut_down: {open} open");
+    }
+    drop(app);
 }
 
 fn settings() -> Settings {
@@ -61,6 +80,11 @@ fn settings() -> Settings {
 
 fn window(id: WindowId) -> Option<Rc<PlayerWindow>> {
     with_app(|app| app.windows.get(&id).cloned())
+}
+
+/// برنامه در حال پایان است و فایل تازه را باید نسخهٔ بعدی باز کند.
+pub fn is_quitting() -> bool {
+    with_app(|app| app.quitting)
 }
 
 /// درخواست از طرف ویندوز؛ بدون فایل، پنجرهٔ موجود جلو می‌آید یا پنجرهٔ خالی باز می‌شود.
@@ -162,10 +186,26 @@ impl PlayerWindow {
             app.context.last_active = Some(id);
         });
         if let Err(e) = this.ui.show() {
-            forget(id);
+            drop(forget(id));
             return Err(e);
         }
+        this.fit_to_screen();
         Ok(this)
+    }
+
+    /// پنجره نباید زیر نوار وظیفه باز شود؛ در نمایشگر با بزرگ‌نمایی زیاد جا کم است.
+    fn fit_to_screen(self: &Rc<Self>) {
+        let weak = Rc::downgrade(self);
+        let result = slint::spawn_local(async move {
+            let Some(this) = weak.upgrade() else { return };
+            match this.ui.window().winit_window().await {
+                Ok(window) => place_window(&window, this.id),
+                Err(e) => eprintln!("window: {e}"),
+            }
+        });
+        if let Err(e) = result {
+            eprintln!("window: {e}");
+        }
     }
 
     fn connect_rendering(self: &Rc<Self>) {
@@ -301,13 +341,19 @@ impl PlayerWindow {
     fn connect_window_events(self: &Rc<Self>) {
         let id = self.id;
         self.ui.window().on_close_requested(move || {
-            // پس از پنهان شدن پنجره حذف شود، نه وسط رویداد خودش.
-            Timer::single_shot(Duration::ZERO, move || forget(id));
+            // از همین لحظه فایل تازه‌ای به این پنجره نرسد؛ خودش پس از پنهان شدن
+            // آزاد شود، نه وسط رویداد خودش.
+            let closed = forget(id);
+            Timer::single_shot(Duration::ZERO, move || {
+                drop(closed);
+                quit_after_last_window();
+            });
             CloseRequestResponse::HideWindow
         });
 
         let weak = Rc::downgrade(self);
         // چند فایلی که با هم رها شوند، جدا جدا ولی پشت سر هم می‌رسند.
+        let control = Cell::new(false);
         let dropped = Rc::new(RefCell::new(Vec::<PathBuf>::new()));
         self.ui.window().on_winit_window_event(move |_, event| {
             let Some(this) = weak.upgrade() else {
@@ -322,9 +368,18 @@ impl PlayerWindow {
                         app.context.focused = None;
                     }
                 }),
-                WindowEvent::CursorMoved { .. }
-                | WindowEvent::MouseInput { .. }
-                | WindowEvent::KeyboardInput { .. } => this.pointer_moved(),
+                WindowEvent::ModifiersChanged(modifiers) => {
+                    control.set(modifiers.state().control_key());
+                }
+                WindowEvent::KeyboardInput { event, .. } => {
+                    this.pointer_moved();
+                    if this.letter_shortcut(event, control.get()) {
+                        return EventResult::PreventDefault;
+                    }
+                }
+                WindowEvent::CursorMoved { .. } | WindowEvent::MouseInput { .. } => {
+                    this.pointer_moved()
+                }
                 WindowEvent::Resized(_) => this.place_subtitles(),
                 WindowEvent::DroppedFile(path) => {
                     let first = dropped.borrow().is_empty();
@@ -343,6 +398,23 @@ impl PlayerWindow {
             EventResult::Propagate
         });
         self.pointer_moved();
+    }
+
+    /// میان‌برهای حرفی وقتی صفحه‌کلید فارسی یا هر خط غیرلاتین دیگری است.
+    ///
+    /// با صفحه‌کلید لاتین، خود رابط حرف را می‌شناسد و این تابع کاری نمی‌کند.
+    fn letter_shortcut(&self, event: &KeyEvent, control: bool) -> bool {
+        if event.state != ElementState::Pressed || event.repeat || is_latin(&event.logical_key) {
+            return false;
+        }
+        match (event.physical_key, control) {
+            (PhysicalKey::Code(KeyCode::KeyO), true) => self.ui.invoke_open_file(),
+            (PhysicalKey::Code(KeyCode::KeyF), false) => self.ui.invoke_toggle_fullscreen(),
+            (PhysicalKey::Code(KeyCode::KeyM), false) => self.ui.invoke_toggle_mute(),
+            (PhysicalKey::Code(KeyCode::KeyL), false) => self.ui.invoke_show_panel(Panel::Playlist),
+            _ => return false,
+        }
+        true
     }
 
     fn is_empty(&self) -> bool {
@@ -523,6 +595,13 @@ impl PlayerWindow {
         self.ui.set_has_previous(playlist.has_previous());
         self.ui.set_has_next(playlist.has_next());
         self.ui.set_has_file(playlist.current().is_some());
+        self.ui.set_title_name(
+            playlist
+                .current()
+                .map(|item| title_name(&item.name))
+                .unwrap_or_default()
+                .into(),
+        );
         self.ui.set_name(
             playlist
                 .current()
@@ -575,9 +654,11 @@ impl PlayerWindow {
     }
 }
 
-/// حذف پنجرهٔ بسته‌شده؛ موتور پخش آن هم بسته می‌شود.
-fn forget(id: WindowId) {
-    let closed = with_app(|app| {
+/// بیرون آوردن پنجرهٔ بسته‌شده از فهرست. با آزاد شدن نتیجه، موتور پخش آن بسته می‌شود؛
+/// این کار باید بیرون از `with_app` باشد، چون بستن موتور ممکن است رویداد بفرستد.
+#[must_use]
+fn forget(id: WindowId) -> Option<Rc<PlayerWindow>> {
+    with_app(|app| {
         if app.context.focused == Some(id) {
             app.context.focused = None;
         }
@@ -586,9 +667,55 @@ fn forget(id: WindowId) {
             app.context.last_active = app.windows.keys().next_back().copied();
         }
         closed
+    })
+}
+
+fn quit_after_last_window() {
+    let last = with_app(|app| {
+        app.quitting = app.windows.is_empty();
+        app.quitting
     });
-    // بیرون از قرض APP آزاد شود، چون بستن موتور ممکن است رویداد بفرستد.
-    drop(closed);
+    if last && let Err(e) = slint::quit_event_loop() {
+        eprintln!("quit: {e}");
+    }
+}
+
+fn is_latin(key: &Key) -> bool {
+    match key {
+        Key::Character(text) => text.is_ascii(),
+        Key::Named(_) => true,
+        _ => false,
+    }
+}
+
+fn place_window(window: &WinitWindow, id: WindowId) {
+    let Some(monitor) = window
+        .current_monitor()
+        .or_else(|| window.primary_monitor())
+    else {
+        return;
+    };
+    let scale = monitor.scale_factor();
+    let screen = monitor.size().to_logical::<f64>(scale);
+    let origin = monitor.position().to_logical::<f64>(scale);
+    let (x, y, width, height) = initial_place((screen.width, screen.height), id);
+    let _ = window.request_inner_size(LogicalSize::new(width, height));
+    window.set_outer_position(LogicalPosition::new(origin.x + x, origin.y + y));
+}
+
+/// جا و اندازهٔ آغازین پنجره در نمایشگر: وسط، با جابه‌جایی کوچک برای پنجره‌های بعدی.
+fn initial_place((width, height): (f64, f64), id: WindowId) -> (f64, f64, f64, f64) {
+    /// جای نوار عنوان و نوار وظیفه.
+    const RESERVED: f64 = 100.0;
+    const STEP: f64 = 28.0;
+    const STEPS: u64 = 3;
+    let room = height - RESERVED - STEP * (STEPS - 1) as f64;
+    let h = room.min(600.0).min(width * 0.85 / 1.6).max(360.0);
+    let w = (h * 1.6).max(620.0);
+    let offset = ((id - 1) % STEPS) as f64 * STEP;
+    let x = ((width - w) / 2.0).max(0.0) + offset;
+    let y = ((room - h) / 2.0).max(0.0) + offset;
+    (x, y, w, h)
 }
 
 fn clock(seconds: f64) -> String {
@@ -613,7 +740,23 @@ fn playback_error(reason: &str) -> String {
 
 #[cfg(test)]
 mod tests {
-    use super::clock;
+    use super::{clock, initial_place};
+
+    #[test]
+    fn windows_open_above_the_taskbar() {
+        // 2560x1440 با بزرگ‌نمایی ۲۰۰٪، 1920x1080 با ۱۰۰٪ و 1366x768.
+        for screen in [(1280.0, 720.0), (1920.0, 1080.0), (1366.0, 768.0)] {
+            for id in 1..=4 {
+                let (x, y, w, h) = initial_place(screen, id);
+                let title_and_taskbar = 32.0 + 48.0;
+                assert!(x >= 0.0 && x + w <= screen.0, "{screen:?} {id}");
+                assert!(
+                    y >= 0.0 && y + h + title_and_taskbar <= screen.1,
+                    "{screen:?} {id}"
+                );
+            }
+        }
+    }
 
     #[test]
     fn clock_shows_hours_only_when_needed() {
