@@ -5,6 +5,7 @@
 //!
 //! همهٔ فرمان‌ها ناهمگام‌اند تا نخ رابط کاربری هیچ‌وقت منتظر mpv نماند.
 
+mod analysis;
 mod sys;
 mod tracks;
 
@@ -15,6 +16,7 @@ use std::path::Path;
 use std::ptr;
 use std::sync::Arc;
 
+pub use analysis::{Analysis, Finding, Thumbnail};
 use maka_core::PlaybackState;
 use sys::Api;
 pub use tracks::{Track, TrackKind};

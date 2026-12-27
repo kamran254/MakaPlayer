@@ -5,4 +5,11 @@ edition.workspace = true
 license.workspace = true
 authors.workspace = true
 repository.workspace = true
-description = "مدیریت زیرنویس (SRT، ASS، SSA، VTT، SUB، PGS)"
+description = "خواندن جمله‌های زیرنویس برای جست‌وجو و پرش"
+
+[dependencies]
+encoding_rs = "0.8"
+flate2 = "1"
+
+[dev-dependencies]
+tempfile.workspace = true
