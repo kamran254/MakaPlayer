@@ -12,6 +12,25 @@ mod video;
 mod web;
 mod window;
 
+/// در لپ‌تاپ‌های دو کارته، راه‌انداز NVIDIA و AMD با دیدن این نام‌ها در فایل برنامه، آن را
+/// روی کارت قوی‌تر اجرا می‌کند. بدون آن، ویندوز کارت کم‌مصرف را می‌دهد.
+#[cfg(windows)]
+mod strong_card {
+    #[used]
+    #[unsafe(no_mangle)]
+    static NvOptimusEnablement: u32 = 1;
+    #[used]
+    #[unsafe(no_mangle)]
+    static AmdPowerXpressRequestHighPerformance: u32 = 1;
+
+    std::arch::global_asm!(
+        ".section .drectve,\"yni\"",
+        ".ascii \" -export:NvOptimusEnablement,data\"",
+        ".ascii \" -export:AmdPowerXpressRequestHighPerformance,data\"",
+        ".text",
+    );
+}
+
 use std::error::Error;
 
 use maka_core::extract_file_args;
