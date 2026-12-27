@@ -130,6 +130,20 @@ impl Film {
             .collect()
     }
 
+    /// بلندی و رنگ هر خط، برای نقشه‌ای که جای دیگری کشیده می‌شود.
+    pub fn bars(&self, count: usize, duration: f64) -> Vec<(f32, [f32; 3])> {
+        if duration <= 0.0 || self.is_unknown() {
+            return Vec::new();
+        }
+        let levels = self.levels(count, duration).into_iter().enumerate();
+        let bar = |(i, level): (usize, Option<f32>)| {
+            let scene = self.nearest((i as f64 + 0.5) / count as f64);
+            let level = level.map_or(0.1, |l| l.powf(1.7));
+            (level, scene.map_or([150.0; 3], |s| s.color))
+        };
+        levels.map(bar).collect()
+    }
+
     pub fn draw_map(&self, view: &MapView) -> SharedPixelBuffer<Rgba8Pixel> {
         let (width, height) = (view.width.max(1), view.height.max(1));
         let mut buffer = SharedPixelBuffer::<Rgba8Pixel>::new(width, height);

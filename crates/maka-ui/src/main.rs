@@ -6,6 +6,7 @@ mod app;
 mod film;
 mod input;
 mod labels;
+mod phone;
 mod single;
 mod tuning;
 mod video;
@@ -62,6 +63,7 @@ fn main() -> Result<(), Box<dyn Error>> {
     let history = History::open(settings.with_file_name("history.toml"));
     app::init(SettingsStore::open(settings), history);
     app::open_from_os(&files)?;
+    phone::refresh();
     if let Some(listener) = listener {
         single::listen(listener, |files, done| {
             let _ = slint::invoke_from_event_loop(move || {

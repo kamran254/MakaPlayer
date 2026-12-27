@@ -258,6 +258,13 @@ export component Main inherits Window {
                         clicked => { Player.run("web"); }
                     }
                     Button {
+                        text: "کنترل با گوشی";
+                        icon: "phone";
+                        filled: true;
+                        height: 50px * Theme.k;
+                        clicked => { Player.run("phone"); }
+                    }
+                    Button {
                         text: "باز کردن فیلم";
                         icon: "open";
                         primary: true;
@@ -425,7 +432,7 @@ export component Main inherits Window {
                     vertical-alignment: center;
                 }
                 Rectangle { horizontal-stretch: 1; }
-                if !hud.tiny: Slot { Button { icon: "settings"; label: "تنظیمات"; active: root.panel == Panel.settings || root.panel == Panel.keys; clicked => { Player.run("settings"); } } }
+                if !hud.tiny: Slot { Button { icon: "settings"; label: "تنظیمات"; active: root.panel == Panel.settings || root.panel == Panel.keys || root.panel == Panel.phone; clicked => { Player.run("settings"); } } }
                 if !hud.narrow && !hud.tight: Slot { Button { icon: "open"; label: "باز کردن"; active: root.panel == Panel.open; clicked => { Player.run("web"); } } }
                 if !hud.narrow: Slot { Button { icon: "list"; label: "فهرست پخش"; active: root.panel == Panel.playlist; clicked => { Player.run("playlist"); } } }
                 if Player.audios.length > 1 || !hud.tiny: Slot {

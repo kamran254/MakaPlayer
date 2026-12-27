@@ -66,6 +66,7 @@ actions! {
     OpenFile, "open-file", "باز کردن فایل", ["Ctrl+KeyO"];
     Web, "web", "باز کردن از وب", ["KeyO"];
     Settings, "settings", "تنظیمات", ["KeyG"];
+    Phone, "phone", "کنترل با گوشی", ["KeyH"];
     Keys, "keys", "میان‌برها", ["KeyK", "F1"];
 }
 

@@ -106,6 +106,10 @@ pub struct Settings {
     pub ai_strength: u32,
     /// پخش از سایت‌هایی مثل یوتیوب با افزونهٔ yt-dlp
     pub sites: bool,
+    /// کنترل فیلم با گوشی، در شبکهٔ خانه
+    pub phone: bool,
+    /// کلید داخل کد QR؛ ثابت می‌ماند تا گوشی هر بار از نو کد نخواند.
+    pub phone_key: String,
     /// ورودی هر کار، فقط آن‌ها که با حالت اولیه فرق دارند.
     pub keys: BTreeMap<String, Vec<String>>,
 }
@@ -127,6 +131,8 @@ impl Default for Settings {
             ai_level: "auto".to_owned(),
             ai_strength: 50,
             sites: false,
+            phone: false,
+            phone_key: String::new(),
             keys: BTreeMap::new(),
         }
     }
@@ -172,6 +178,9 @@ impl Settings {
         if let Some(value) = table.get("ai_level").and_then(|v| v.as_str()) {
             settings.ai_level = value.to_owned();
         }
+        if let Some(value) = table.get("phone_key").and_then(|v| v.as_str()) {
+            settings.phone_key = value.to_owned();
+        }
         if let Some(value) = table.get("ai_strength").and_then(|v| v.as_integer())
             && (0..=100).contains(&value)
         {
@@ -182,6 +191,7 @@ impl Settings {
             ("debanding", &mut settings.debanding),
             ("ai", &mut settings.ai),
             ("sites", &mut settings.sites),
+            ("phone", &mut settings.phone),
         ] {
             if let Some(value) = table.get(name).and_then(|v| v.as_bool()) {
                 *field = value;

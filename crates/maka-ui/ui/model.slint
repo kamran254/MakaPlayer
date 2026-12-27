@@ -1,6 +1,6 @@
 // داده‌ها و فرمان‌هایی که بین برنامه و رابط رد و بدل می‌شود.
 
-export enum Panel { none, sound, picture, enhance, find, tracks, audio, playlist, open, settings, keys }
+export enum Panel { none, sound, picture, enhance, find, tracks, audio, playlist, open, settings, keys, phone }
 
 export struct PlaylistEntry { name: string, current: bool }
 export struct TrackEntry { id: int, label: string, note: string, selected: bool }
@@ -88,6 +88,11 @@ export global Player {
     in property <bool> sites;
     in property <bool> sites-ready;
     in property <string> sites-note;
+    in property <bool> phone;
+    in property <image> phone-code;
+    in property <string> phone-address;
+    in property <bool> phone-more;
+    in property <string> phone-note;
 
     // نام کار در maka-input
     callback run(string);
@@ -124,6 +129,9 @@ export global Player {
     callback set-ai-strength(float);
     callback toggle-sites();
     callback refresh-sites();
+    callback toggle-phone();
+    callback next-phone-address();
+    callback new-phone-code();
     callback choose-quality(int);
     callback record(int, int);
 }
