@@ -1,456 +1,634 @@
-import { ListView, Palette } from "std-widgets.slint";
-import { Theme, Icons, IconButton, Bar, RadioChoice, ToggleChoice, Heading, Stepper, LinkButton } from "widgets.slint";
+import { Palette } from "std-widgets.slint";
+import { Theme, Fmt, Icons } from "theme.slint";
+import { Panel, Player, PlaylistEntry, TrackEntry, Hit, FilmEntry, KeyEntry, SoundValues, PictureValues } from "model.slint";
+import { Icon, Button, Slider } from "widgets.slint";
+import { SidePanel } from "panels.slint";
 
-export struct PlaylistEntry {
-    name: string,
-    current: bool,
+export { Theme, Fmt, Panel, Player, PlaylistEntry, TrackEntry, Hit, FilmEntry, KeyEntry, SoundValues, PictureValues }
+
+component Slot inherits VerticalLayout { alignment: center; }
+
+component Shadowed {
+    in property <string> text;
+    in property <length> size: Theme.text;
+    in property <int> weight: 500;
+    in property <TextWrap> wrap: no-wrap;
+    Text {
+        text: root.text;
+        color: white;
+        font-size: root.size;
+        font-weight: root.weight;
+        horizontal-alignment: center;
+        wrap: root.wrap;
+        stroke: #000000b0;
+        stroke-width: 3px;
+        stroke-style: outside;
+    }
 }
 
-export struct TrackEntry {
-    id: int,
-    label: string,
-    selected: bool,
-}
+// نقشهٔ فیلم: بلندی هر خط صدای آن لحظه و رنگش رنگ همان صحنه است.
+component FilmMap {
+    out property <bool> has-hover: touch.has-hover || touch.pressed;
+    out property <float> at: clamp(touch.mouse-x / max(root.width, 1px), 0, 1);
 
-export enum TopMode { off, playing, always }
-export enum Panel { none, playlist, tracks, settings }
+    accessible-role: slider;
+    accessible-label: "جای پخش";
+    accessible-value: Player.position;
+    accessible-value-minimum: 0;
+    accessible-value-maximum: Player.duration;
+    height: Theme.map;
+
+    // پیش از شناخته شدن فیلم هم جای پخش دیده شود.
+    Rectangle {
+        y: 76px * Theme.k;
+        height: 2px * Theme.k;
+        background: #ffffff40;
+    }
+    Image {
+        width: 100%;
+        height: 100%;
+        source: Player.map;
+        image-fit: fill;
+    }
+    if Player.duration > 0: Rectangle {
+        x: parent.width * clamp(Player.position / Player.duration, 0, 1) - self.width / 2;
+        y: 4px * Theme.k;
+        width: 6px * Theme.k;
+        height: 84px * Theme.k;
+        border-radius: self.width / 2;
+        background: #000000a0;
+        Rectangle {
+            width: 2.5px * Theme.k;
+            border-radius: self.width / 2;
+            background: white;
+        }
+    }
+    if root.has-hover && Player.duration > 0: Rectangle {
+        x: root.at * parent.width;
+        y: 8px * Theme.k;
+        width: 1px;
+        height: 80px * Theme.k;
+        background: #ffffffa0;
+    }
+    touch := TouchArea {
+        mouse-cursor: pointer;
+        enabled: Player.duration > 0;
+        changed mouse-x => { if (root.has-hover) { Player.hover(root.at); } }
+        changed has-hover => { Player.hover(root.has-hover ? root.at : -1); }
+        moved => { if (self.pressed) { Player.seek(root.at); } }
+        pointer-event(event) => {
+            if (event.button == PointerEventButton.left && event.kind == PointerEventKind.down) { Player.seek(root.at); }
+        }
+    }
+}
 
 export component Main inherits Window {
-    // ویدئو
     in property <image> frame;
-
-    // وضعیت پخش
-    in property <string> name;
-    in property <string> title-name;
+    in property <string> window-title: "Maka Player";
+    in property <string> film-name;
     in property <string> message;
     in property <string> notice;
-    in property <bool> has-file;
-    in property <bool> playing;
-    in property <bool> muted;
-    in property <float> volume;
-    in property <float> position;
-    in property <float> duration;
-    in property <bool> has-previous;
-    in property <bool> has-next;
-    in property <[PlaylistEntry]> playlist;
-
-    // زیرنویس و صدا
-    in property <[TrackEntry]> subtitles;
-    in property <[TrackEntry]> audios;
-    in property <bool> has-tracks;
-    in property <bool> subtitle-shown;
-    in property <string> subtitle-delay;
-    in property <string> audio-delay;
-    in property <int> subtitle-size;
-
-    // تنظیمات
     in property <bool> on-top;
-    in property <TopMode> top-mode;
-    in property <bool> open-in-new-window;
-    in property <bool> auto-add;
-
     in property <bool> fullscreen;
+    in property <bool> is-far;
     in property <bool> pointer-active: true;
     in-out property <Panel> panel;
-    out property <bool> controls-shown: !root.playing || root.pointer-active || root.panel != Panel.none;
+    in-out property <Panel> last-tuning: Panel.sound;
 
-    callback open-file();
-    callback toggle-pause();
-    callback previous();
-    callback next();
-    callback select(int);
-    callback seek(float);
-    callback seek-by(float);
-    callback set-volume(float);
-    callback toggle-mute();
-    callback toggle-fullscreen();
-    callback leave-fullscreen();
-    callback choose-subtitle(int);
-    callback choose-audio(int);
-    callback add-subtitle();
-    callback add-audio();
-    // گام‌ها ۱ یا منفی ۱ هستند و صفر یعنی حالت عادی.
-    callback step-subtitle-delay(int);
-    callback step-audio-delay(int);
-    callback step-subtitle-size(int);
-    callback choose-top-mode(TopMode);
-    callback choose-new-window(bool);
-    callback choose-auto-add(bool);
-    pure callback clock(float) -> string;
+    in property <string> osd;
+    in property <string> osd-icon;
+    in property <float> osd-bar: -1;
+    in property <bool> osd-shown;
 
-    title: root.title-name == "" ? "Maka Player" : root.title-name + " — Maka Player";
+    // جمله‌ای که دوباره گفته می‌شود
+    in property <bool> comparing;
+    in property <float> split-at;
+    // جای خود فیلم در صحنه
+    in property <float> film-left;
+    in property <float> film-top;
+    in property <float> film-right: 1;
+    in property <float> film-bottom: 1;
+    callback move-split(float);
+
+    in property <bool> ring;
+    in property <length> ring-x;
+    in property <length> ring-y;
+    in property <int> ring-hot: -1;
+    callback ring-clicked();
+
+    callback stage-pressed(PointerEventButton);
+    callback stage-clicked();
+    callback stage-double-clicked();
+
+    out property <bool> typing: side.typing;
+    out property <bool> docked: root.panel != Panel.none && root.width >= 860px * Theme.k;
+    out property <length> stage-width: root.docked ? root.width - Theme.panel : root.width;
+    out property <length> map-width: map.width;
+    out property <length> panel-width: root.panel == Panel.none ? 0px : Theme.panel;
+    out property <bool> controls-shown: root.message != "" || !Player.has-file || !Player.playing || Player.replaying
+        || root.pointer-active || root.panel != Panel.none || map.has-hover;
+
+    property <[{icon: string, text: string, action: string}]> ring-items: [
+        { icon: "say", text: "چی گفت؟", action: "what-was-said" },
+        { icon: "next-line", text: "جملهٔ بعد", action: "next-line" },
+        { icon: "enhance", text: "بهبود تصویر", action: "enhance" },
+        { icon: "full", text: "تمام‌صفحه", action: "fullscreen" },
+        { icon: "mood", text: "حالت صدا", action: "next-mood" },
+        { icon: "tune", text: "منوی صدا", action: "sound" },
+        { icon: "previous-line", text: "جملهٔ قبل", action: "previous-line" },
+        { icon: "find", text: "پیدا کردن", action: "find" },
+        { icon: "play-pause", text: "", action: "play-pause" },
+    ];
+    public pure function ring-action(index: int) -> string { return root.ring-items[index].action; }
+
+    title: root.window-title;
     icon: @image-url("icon.png");
-    preferred-width: 960px;
-    preferred-height: 600px;
-    min-width: 620px;
-    min-height: 360px;
+    preferred-width: 1120px;
+    preferred-height: 660px;
+    min-width: 640px;
+    min-height: 400px;
     background: black;
     always-on-top: root.on-top;
-    default-font-size: 14px;
+    default-font-family: "Vazirmatn";
+    default-font-size: Theme.text;
     forward-focus: keys;
     init => { Palette.color-scheme = ColorScheme.dark; }
 
     public function show-panel(which: Panel) {
+        if (which == Panel.sound || which == Panel.picture) { root.last-tuning = which; }
         root.panel = root.panel == which ? Panel.none : which;
+        if (root.panel != Panel.find && root.panel != Panel.open) { keys.focus(); }
     }
 
-    keys := FocusScope {
-        key-pressed(event) => {
-            if (event.modifiers.control) {
-                if (event.text.to-lowercase() == "o") { root.open-file(); return accept; }
-                return reject;
-            }
-            if (event.text == " ") { root.toggle-pause(); return accept; }
-            if (event.text == Key.LeftArrow) { root.seek-by(-5); return accept; }
-            if (event.text == Key.RightArrow) { root.seek-by(5); return accept; }
-            if (event.text == Key.UpArrow) { root.set-volume(min(root.volume + 5, 100)); return accept; }
-            if (event.text == Key.DownArrow) { root.set-volume(max(root.volume - 5, 0)); return accept; }
-            if (event.text == Key.PageUp) { root.previous(); return accept; }
-            if (event.text == Key.PageDown) { root.next(); return accept; }
-            if (event.text.to-lowercase() == "f" || event.text == Key.F11) { root.toggle-fullscreen(); return accept; }
-            if (event.text.to-lowercase() == "m") { root.toggle-mute(); return accept; }
-            if (event.text.to-lowercase() == "l") { root.show-panel(Panel.playlist); return accept; }
-            if (event.text.to-lowercase() == "s") { root.show-panel(Panel.tracks); return accept; }
-            if (event.text == Key.Escape) {
-                if (root.panel != Panel.none) { root.panel = Panel.none; } else { root.leave-fullscreen(); }
-                return accept;
-            }
-            reject
+    // کلیدها در برنامه خوانده می‌شوند؛ این‌جا فقط تمرکز از کادر متن برداشته می‌شود.
+    keys := FocusScope { }
+
+    stage := Rectangle {
+        x: 0;
+        width: root.stage-width;
+        clip: true;
+
+        Image {
+            width: 100%;
+            height: 100%;
+            source: root.frame;
+            image-fit: fill;
+            visible: Player.has-file;
         }
-    }
 
-    Image {
-        width: 100%;
-        height: 100%;
-        source: root.frame;
-        visible: root.has-file;
-    }
-
-    TouchArea {
-        mouse-cursor: root.controls-shown ? default : none;
-        double-clicked => { root.toggle-fullscreen(); }
-    }
-
-    if !root.has-file || root.message != "": VerticalLayout {
-        width: min(parent.width - 40px, 520px);
-        y: (parent.height - Theme.bar-height - self.height) / 2;
-        height: self.preferred-height;
-        spacing: 16px;
-        Text {
-            text: root.message != "" ? root.message : "یک ویدئو باز کنید یا آن را اینجا رها کنید";
-            color: Theme.text;
-            font-size: 18px;
-            wrap: word-wrap;
-            horizontal-alignment: center;
+        TouchArea {
+            mouse-cursor: root.controls-shown ? default : none;
+            clicked => { keys.focus(); root.stage-clicked(); }
+            double-clicked => { root.stage-double-clicked(); }
+            pointer-event(event) => {
+                if (event.kind == PointerEventKind.down) { root.stage-pressed(event.button); }
+            }
         }
-        HorizontalLayout {
-            alignment: center;
+
+        if root.comparing: Rectangle {
+            property <length> film-width: (root.film-right - root.film-left) * stage.width;
+            x: root.film-left * stage.width + root.split-at * self.film-width - self.width / 2;
+            y: root.film-top * stage.height;
+            width: 44px * Theme.k;
+            height: (root.film-bottom - root.film-top) * stage.height;
             Rectangle {
-                width: 150px;
-                height: 40px;
-                border-radius: 8px;
-                background: open-touch.has-hover ? Theme.accent.brighter(15%) : Theme.accent;
-                accessible-role: button;
-                accessible-label: "باز کردن ویدئو";
-                accessible-action-default => { root.open-file(); }
-                Text { text: "باز کردن ویدئو"; color: #0b1220; }
-                open-touch := TouchArea {
-                    mouse-cursor: pointer;
-                    clicked => { root.open-file(); }
+                width: 2px * Theme.k;
+                background: white;
+                drop-shadow-blur: 8px;
+                drop-shadow-color: #00000080;
+            }
+            Rectangle {
+                y: parent.height * 0.42;
+                width: 36px * Theme.k;
+                height: self.width;
+                border-radius: self.width / 2;
+                background: white;
+                Icon { name: "split"; size: 20px * Theme.k; colorize: Theme.dark; }
+            }
+            for side-label[i] in ["فیلم اصلی", "با تنظیم شما"]: Rectangle {
+                x: i == 0 ? parent.width / 2 - self.width - 14px * Theme.k : parent.width / 2 + 14px * Theme.k;
+                y: 16px * Theme.k;
+                width: label.preferred-width + 24px * Theme.k;
+                height: 30px * Theme.k;
+                border-radius: 7px * Theme.k;
+                background: #000000aa;
+                label := Text { text: side-label; color: white; font-size: Theme.text; font-weight: 500; }
+            }
+            grip := TouchArea {
+                mouse-cursor: ew-resize;
+                moved => {
+                    root.move-split(root.split-at + (self.mouse-x - self.width / 2) / parent.film-width);
                 }
             }
         }
-    }
 
-    if root.notice != "": Rectangle {
-        y: 16px;
-        width: min(notice-text.preferred-width + 32px, parent.width - 32px);
-        height: 38px;
-        border-radius: 8px;
-        background: Theme.surface;
-        notice-text := Text {
-            width: parent.width - 32px;
-            text: root.notice;
-            color: Theme.text;
-            horizontal-alignment: center;
-            overflow: elide;
-        }
-    }
-
-    if root.panel != Panel.none: Rectangle {
-        x: parent.width - self.width;
-        y: 0;
-        width: Theme.panel-width;
-        height: parent.height - Theme.bar-height;
-        background: Theme.surface;
-        TouchArea { }
-
-        VerticalLayout {
-            padding: 14px;
-            spacing: 8px;
-            HorizontalLayout {
-                IconButton {
-                    icon: Icons.close;
-                    label: "بستن پنل";
-                    clicked => { root.panel = Panel.none; }
-                }
+        if !Player.has-file || root.message != "": Rectangle {
+            property <length> side: min(64px * Theme.k, parent.width * 0.06);
+            VerticalLayout {
+                x: parent.side;
+                width: parent.width - 2 * parent.side;
+                y: max(24px, (parent.height - (Player.has-file ? Theme.hud : 0px) - self.height) / 2);
+                height: self.preferred-height;
+                spacing: 14px * Theme.k;
                 Text {
-                    text: root.panel == Panel.playlist ? "فهرست پخش" : root.panel == Panel.tracks ? "زیرنویس و صدا" : "تنظیمات";
-                    color: Theme.text;
-                    font-size: 17px;
+                    text: root.message != "" ? "پخش نشد" : "فیلم را اینجا رها کنید";
+                    color: Theme.ink;
+                    font-size: (parent.width > 700px ? 46px : 34px) * Theme.k;
+                    font-weight: 700;
                     horizontal-alignment: right;
-                    vertical-alignment: center;
                 }
-            }
-
-            if root.panel == Panel.playlist && root.playlist.length == 0: Heading {
-                text: "فهرست خالی است";
-            }
-            if root.panel == Panel.playlist: ListView {
-                vertical-stretch: 1;
-                for entry[index] in root.playlist: Rectangle {
-                    height: 38px;
-                    border-radius: 6px;
-                    background: row.has-hover ? Theme.hover : transparent;
-                    accessible-role: list-item;
-                    accessible-label: entry.name;
-                    accessible-action-default => { root.select(index); }
+                Text {
+                    text: root.message != "" ? root.message : "زیرنویس را هم می‌توانید همراه آن رها کنید.";
+                    color: Theme.muted;
+                    font-size: 17px * Theme.k;
+                    horizontal-alignment: right;
+                    wrap: word-wrap;
+                }
+                Rectangle { height: 4px; }
+                HorizontalLayout {
+                    alignment: end;
+                    spacing: 10px * Theme.k;
+                    Button {
+                        text: "پخش از وب";
+                        icon: "web";
+                        filled: true;
+                        height: 50px * Theme.k;
+                        clicked => { Player.run("web"); }
+                    }
+                    Button {
+                        text: "باز کردن فیلم";
+                        icon: "open";
+                        primary: true;
+                        height: 50px * Theme.k;
+                        clicked => { Player.choose-file(); }
+                    }
+                }
+                if Player.films.length > 0 && root.height > 560px * Theme.k: VerticalLayout {
+                    property <int> count: min(Player.films.length, max(1, floor(self.width / (210px * Theme.k))), 4);
+                    property <length> card: min(230px * Theme.k, (self.width - 3 * 14px * Theme.k) / max(self.count, 1));
+                    spacing: 10px * Theme.k;
+                    Rectangle { height: 20px * Theme.k; }
                     Text {
-                        x: 14px;
-                        width: parent.width - 28px;
-                        text: entry.name;
-                        color: entry.current ? Theme.accent : Theme.text;
-                        font-weight: entry.current ? 700 : 400;
+                        text: "ادامهٔ تماشا";
+                        color: Theme.muted;
+                        font-size: Theme.text;
+                        font-weight: 500;
                         horizontal-alignment: right;
-                        vertical-alignment: center;
-                        overflow: elide;
                     }
-                    row := TouchArea {
-                        mouse-cursor: pointer;
-                        clicked => { root.select(index); }
-                    }
-                }
-            }
-
-            if root.panel == Panel.tracks: Flickable {
-                vertical-stretch: 1;
-                content-height: track-options.preferred-height;
-                track-options := VerticalLayout {
-                    alignment: start;
-                    spacing: 2px;
-                    Heading { text: "زیرنویس"; }
-                    RadioChoice {
-                        text: "بدون زیرنویس";
-                        checked: !root.subtitle-shown;
-                        clicked => { root.choose-subtitle(0); }
-                    }
-                    for entry in root.subtitles: RadioChoice {
-                        text: entry.label;
-                        checked: entry.selected;
-                        clicked => { root.choose-subtitle(entry.id); }
-                    }
-                    LinkButton {
-                        text: "افزودن فایل زیرنویس";
-                        enabled: root.has-tracks;
-                        clicked => { root.add-subtitle(); }
-                    }
-                    Stepper {
-                        text: "تأخیر";
-                        value: root.subtitle-delay;
-                        enabled: root.subtitle-shown;
-                        decrease => { root.step-subtitle-delay(-1); }
-                        increase => { root.step-subtitle-delay(1); }
-                        reset => { root.step-subtitle-delay(0); }
-                    }
-                    Stepper {
-                        text: "اندازه";
-                        value: root.subtitle-size + "٪";
-                        decrease => { root.step-subtitle-size(-1); }
-                        increase => { root.step-subtitle-size(1); }
-                        reset => { root.step-subtitle-size(0); }
-                    }
-                    Rectangle { height: 12px; }
-                    Heading { text: "صدا"; }
-                    for entry in root.audios: RadioChoice {
-                        text: entry.label;
-                        checked: entry.selected;
-                        clicked => { root.choose-audio(entry.id); }
-                    }
-                    LinkButton {
-                        text: "افزودن فایل صدا یا دوبله";
-                        enabled: root.has-tracks;
-                        clicked => { root.add-audio(); }
-                    }
-                    Stepper {
-                        text: "تأخیر";
-                        value: root.audio-delay;
-                        enabled: root.audios.length > 0;
-                        decrease => { root.step-audio-delay(-1); }
-                        increase => { root.step-audio-delay(1); }
-                        reset => { root.step-audio-delay(0); }
-                    }
-                }
-            }
-
-            if root.panel == Panel.settings: Flickable {
-                vertical-stretch: 1;
-                content-height: options.preferred-height;
-                options := VerticalLayout {
-                    alignment: start;
-                    spacing: 2px;
-                    Heading { text: "نمایش روی سایر پنجره‌ها"; }
-                    RadioChoice {
-                        text: "خاموش";
-                        checked: root.top-mode == TopMode.off;
-                        clicked => { root.choose-top-mode(TopMode.off); }
-                    }
-                    RadioChoice {
-                        text: "فقط هنگام پخش";
-                        checked: root.top-mode == TopMode.playing;
-                        clicked => { root.choose-top-mode(TopMode.playing); }
-                    }
-                    RadioChoice {
-                        text: "همیشه";
-                        checked: root.top-mode == TopMode.always;
-                        clicked => { root.choose-top-mode(TopMode.always); }
-                    }
-                    Rectangle { height: 12px; }
-                    Heading { text: "باز کردن فایل جدید"; }
-                    RadioChoice {
-                        text: "جایگزینی در همین پنجره";
-                        checked: !root.open-in-new-window;
-                        clicked => { root.choose-new-window(false); }
-                    }
-                    RadioChoice {
-                        text: "پنجرهٔ مستقل";
-                        checked: root.open-in-new-window;
-                        clicked => { root.choose-new-window(true); }
-                    }
-                    Rectangle { height: 12px; }
-                    Heading { text: "فهرست پخش"; }
-                    ToggleChoice {
-                        text: "افزودن خودکار ویدئوهای پوشه";
-                        checked: root.auto-add;
-                        clicked => { root.choose-auto-add(!root.auto-add); }
+                    cards := Rectangle {
+                        property <int> count: parent.count;
+                        property <length> card: parent.card;
+                        height: self.card * 9 / 16 + 56px * Theme.k;
+                        for film[i] in Player.films: Rectangle {
+                            visible: i < cards.count;
+                            x: cards.width - (i + 1) * cards.card - i * 14px * Theme.k;
+                            width: cards.card;
+                            accessible-role: button;
+                            accessible-label: film.name;
+                            accessible-action-default => { Player.open-film(i); }
+                            Rectangle {
+                                y: 0;
+                                height: parent.width * 9 / 16;
+                                border-radius: Theme.radius;
+                                background: Theme.sheet;
+                                clip: true;
+                                Icon {
+                                    name: film.web ? "web" : "film";
+                                    size: 30px * Theme.k;
+                                    colorize: #ffffff50;
+                                }
+                                Image {
+                                    width: 100%;
+                                    height: 100%;
+                                    source: film.picture;
+                                    image-fit: cover;
+                                    opacity: watch.has-hover ? 1 : 0.82;
+                                }
+                                Rectangle {
+                                    y: parent.height - self.height;
+                                    height: 4px * Theme.k;
+                                    background: #00000080;
+                                    Rectangle {
+                                        x: 0;
+                                        width: parent.width * film.progress;
+                                        background: white;
+                                    }
+                                }
+                            }
+                            Text {
+                                y: parent.width * 9 / 16 + 8px * Theme.k;
+                                width: 100%;
+                                text: film.name;
+                                color: Theme.ink;
+                                font-size: Theme.text;
+                                font-weight: 500;
+                                horizontal-alignment: right;
+                                overflow: elide;
+                            }
+                            Text {
+                                y: parent.width * 9 / 16 + 32px * Theme.k;
+                                width: 100%;
+                                text: film.left;
+                                color: Theme.muted;
+                                font-size: Theme.small;
+                                horizontal-alignment: right;
+                            }
+                            watch := TouchArea {
+                                mouse-cursor: pointer;
+                                clicked => { Player.open-film(i); }
+                            }
+                        }
                     }
                 }
             }
         }
-    }
 
-    if root.controls-shown: Rectangle {
-        y: parent.height - self.height;
-        height: Theme.bar-height;
-        background: Theme.surface;
-        TouchArea { }
+        // کنترل‌ها
+        hud := Rectangle {
+            y: parent.height - self.height;
+            height: Theme.hud;
+            visible: self.opacity > 0;
+            opacity: root.controls-shown && Player.has-file ? 1 : 0;
+            animate opacity { duration: 220ms; easing: ease-out; }
+            property <bool> wide: stage.width > 1210px * Theme.k;
+            property <bool> medium: stage.width > 860px * Theme.k;
+            property <bool> narrow: stage.width < 720px * Theme.k;
+            property <bool> tiny: stage.width < 600px * Theme.k;
 
-        VerticalLayout {
-            padding-left: 14px;
-            padding-right: 14px;
-            padding-top: 6px;
-            padding-bottom: 6px;
-            spacing: 4px;
-
-            HorizontalLayout {
-                spacing: 12px;
-                Text {
-                    // عرض ثابت، تا نوار با عوض شدن زمان جابه‌جا نشود.
-                    width: 60px;
-                    horizontal-alignment: center;
-                    text: root.clock(seek-bar.shown * root.duration);
-                    color: Theme.text;
-                    vertical-alignment: center;
-                }
-                seek-bar := Bar {
-                    horizontal-stretch: 1;
-                    label: "جای پخش";
-                    enabled: root.duration > 0;
-                    value: root.duration > 0 ? root.position / root.duration : 0;
-                    released(value) => { root.seek(value * root.duration); }
-                }
-                Text {
-                    // عرض ثابت، تا نوار با عوض شدن زمان جابه‌جا نشود.
-                    width: 60px;
-                    horizontal-alignment: center;
-                    text: root.clock(root.duration);
-                    color: Theme.dim;
-                    vertical-alignment: center;
-                }
+            Rectangle {
+                y: parent.height - self.height;
+                height: 210px * Theme.k;
+                background: @linear-gradient(180deg, #00000000 0%, #00000099 45%, #000000e8 100%);
+            }
+            map := FilmMap {
+                x: 24px * Theme.k;
+                y: 16px * Theme.k;
+                width: parent.width - 48px * Theme.k;
+            }
+            TouchArea {
+                y: map.y + map.height;
+                height: parent.height - self.y;
             }
             HorizontalLayout {
-                spacing: 4px;
-                IconButton {
-                    icon: Icons.previous;
-                    label: "ویدئوی قبلی";
-                    enabled: root.has-previous;
-                    clicked => { root.previous(); }
+                x: 18px * Theme.k;
+                y: parent.height - self.height - 12px * Theme.k;
+                width: parent.width - 42px * Theme.k;
+                height: 50px * Theme.k;
+                spacing: 4px * Theme.k;
+
+                Slot { Button { icon: root.fullscreen ? "window" : "full"; label: "تمام‌صفحه"; clicked => { Player.run("fullscreen"); } } }
+                if hud.medium: Slot { Button { icon: "far"; label: "نمای راه دور"; active: root.is-far; clicked => { Player.run("far-view"); } } }
+                if !hud.tiny: Slot { Button { text: Fmt.speed(Player.speed); label: "سرعت پخش"; active: Player.speed != 1; clicked => { Player.run("next-speed"); } } }
+                Slot {
+                    Button {
+                        icon: Player.muted ? "muted" : Player.volume < 40 ? "quiet" : "volume";
+                        label: "قطع و وصل صدا";
+                        clicked => { Player.run("mute"); }
+                    }
                 }
-                IconButton {
-                    icon: root.playing ? Icons.pause : Icons.play;
-                    label: root.playing ? "مکث" : "پخش";
-                    enabled: root.has-file;
-                    clicked => { root.toggle-pause(); }
+                if hud.medium: Slot {
+                    Slider {
+                        width: 84px * Theme.k;
+                        label: "بلندی صدا";
+                        value: Player.muted ? 0 : Player.volume;
+                        maximum: 100;
+                        rest: 0;
+                        moved(v) => { Player.set-volume(v); }
+                    }
                 }
-                IconButton {
-                    icon: Icons.next;
-                    label: "ویدئوی بعدی";
-                    enabled: root.has-next;
-                    clicked => { root.next(); }
+                Rectangle { width: 10px * Theme.k; }
+                Text {
+                    text: Fmt.clock(Player.position);
+                    color: Theme.ink;
+                    font-size: Theme.text;
+                    font-weight: 500;
+                    vertical-alignment: center;
                 }
-                IconButton {
-                    icon: root.muted ? Icons.muted : Icons.volume;
-                    label: root.muted ? "وصل صدا" : "قطع صدا";
-                    clicked => { root.toggle-mute(); }
+                if !hud.narrow: Text {
+                    text: "/";
+                    color: Theme.muted;
+                    font-size: Theme.text;
+                    vertical-alignment: center;
+                }
+                if !hud.narrow: Text {
+                    text: Fmt.clock(Player.duration);
+                    color: Theme.muted;
+                    font-size: Theme.text;
+                    font-weight: 500;
+                    vertical-alignment: center;
+                }
+                Rectangle { horizontal-stretch: 1; }
+                if !hud.tiny: Slot { Button { icon: "settings"; label: "تنظیمات"; active: root.panel == Panel.settings || root.panel == Panel.keys; clicked => { Player.run("settings"); } } }
+                if !hud.narrow: Slot { Button { icon: "open"; label: "باز کردن"; active: root.panel == Panel.open; clicked => { Player.run("web"); } } }
+                if !hud.narrow: Slot { Button { icon: "list"; label: "فهرست پخش"; active: root.panel == Panel.playlist; clicked => { Player.run("playlist"); } } }
+                if !hud.tiny: Slot { Button { icon: "subtitle"; label: "زیرنویس و زبان"; active: root.panel == Panel.tracks; clicked => { Player.run("tracks"); } } }
+                Slot {
+                    Button {
+                        icon: "enhance";
+                        text: hud.wide ? "بهبود تصویر" : "";
+                        label: "بهبود تصویر";
+                        active: root.panel == Panel.enhance;
+                        clicked => { Player.run("enhance"); }
+                    }
+                }
+                Slot {
+                    Button {
+                        icon: "tune";
+                        text: hud.wide ? "بهتر ببین، بهتر بشنو" : "";
+                        label: "تنظیم صدا و تصویر";
+                        active: root.panel == Panel.sound || root.panel == Panel.picture;
+                        clicked => {
+                            if (self.active) { root.show-panel(root.panel); } else { root.show-panel(root.last-tuning); }
+                        }
+                    }
+                }
+                Slot {
+                    Button {
+                        icon: "find";
+                        text: hud.wide ? "پیدا کردن با جمله" : "";
+                        label: "پیدا کردن با جمله";
+                        active: root.panel == Panel.find;
+                        clicked => { Player.run("find"); }
+                    }
+                }
+                Slot {
+                    Button {
+                        icon: "say";
+                        text: hud.width > 960px * Theme.k ? "چی گفت؟" : "";
+                        label: "چی گفت؟";
+                        active: Player.replaying;
+                        clicked => { Player.run("what-was-said"); }
+                    }
+                }
+                Rectangle { width: 4px * Theme.k; }
+                Rectangle {
+                    width: 50px * Theme.k;
+                    height: self.width;
+                    border-radius: self.width / 2;
+                    background: play.has-hover ? white : Theme.ink;
+                    accessible-role: button;
+                    accessible-label: Player.playing ? "توقف" : "پخش";
+                    accessible-action-default => { Player.run("play-pause"); }
+                    Icon { name: Player.playing ? "pause" : "play"; colorize: Theme.dark; }
+                    play := TouchArea {
+                        mouse-cursor: pointer;
+                        clicked => { Player.run("play-pause"); }
+                    }
+                }
+            }
+        }
+
+        // صحنهٔ زیر موس روی نقشهٔ فیلم
+        if map.has-hover && hud.visible && Player.duration > 0: Rectangle {
+            property <length> picture-height: 131px * Theme.k;
+            x: clamp(map.x + map.at * map.width - self.width / 2, 12px, parent.width - self.width - 12px);
+            y: hud.y - self.height + 8px * Theme.k;
+            width: 232px * Theme.k;
+            height: tip.preferred-height;
+            tip := VerticalLayout {
+                spacing: 6px * Theme.k;
+                if Player.preview.width > 0: Rectangle {
+                    height: root.width * 0 + 131px * Theme.k;
+                    border-radius: 8px * Theme.k;
+                    background: black;
+                    clip: true;
+                    Image {
+                        width: 100%;
+                        height: 100%;
+                        source: Player.preview;
+                        image-fit: cover;
+                    }
+                    Rectangle {
+                        border-radius: 8px * Theme.k;
+                        border-width: 1.5px * Theme.k;
+                        border-color: white;
+                    }
+                }
+                Shadowed { text: Fmt.clock(map.at * Player.duration); weight: 700; }
+                if Player.preview-line != "": Shadowed {
+                    text: Player.preview-line;
+                    size: 13px * Theme.k;
+                    wrap: word-wrap;
+                }
+            }
+        }
+
+        if root.notice != "": Rectangle {
+            y: 18px * Theme.k;
+            width: min(notice-text.preferred-width + 36px * Theme.k, parent.width - 32px);
+            height: 44px * Theme.k;
+            border-radius: Theme.radius;
+            background: #1b1c1ef2;
+            notice-text := Text {
+                width: parent.width - 36px * Theme.k;
+                text: root.notice;
+                color: Theme.ink;
+                font-size: Theme.text;
+                font-weight: 500;
+                horizontal-alignment: center;
+                overflow: elide;
+            }
+        }
+
+        // بازخورد بزرگ که از دور هم خوانده می‌شود
+        Rectangle {
+            y: max(root.film-top * parent.height + 22px * Theme.k, 22px * Theme.k);
+            width: osd-row.preferred-width;
+            height: 76px * Theme.k;
+            border-radius: 18px * Theme.k;
+            background: #000000c0;
+            visible: self.opacity > 0;
+            opacity: root.osd-shown && root.notice == "" ? 1 : 0;
+            animate opacity { duration: 160ms; }
+            osd-row := HorizontalLayout {
+                padding-left: 28px * Theme.k;
+                padding-right: 28px * Theme.k;
+                spacing: 20px * Theme.k;
+                if root.osd-bar >= 0: VerticalLayout {
+                    alignment: center;
+                    Rectangle {
+                        width: 170px * Theme.k;
+                        height: 8px * Theme.k;
+                        border-radius: self.height / 2;
+                        background: #ffffff40;
+                        Rectangle {
+                            x: 0;
+                            width: parent.width * clamp(root.osd-bar, 0, 1);
+                            border-radius: self.height / 2;
+                            background: white;
+                        }
+                    }
+                }
+                Text {
+                    text: root.osd;
+                    color: white;
+                    font-size: 32px * Theme.k;
+                    font-weight: 700;
+                    vertical-alignment: center;
                 }
                 VerticalLayout {
                     alignment: center;
-                    Bar {
-                        width: 90px;
-                        label: "بلندی صدا";
-                        value: root.volume / 100;
-                        dragged(value) => { root.set-volume(value * 100); }
-                    }
-                }
-                Text {
-                    horizontal-stretch: 1;
-                    min-width: 0px;
-                    text: root.name;
-                    color: Theme.dim;
-                    horizontal-alignment: right;
-                    vertical-alignment: center;
-                    overflow: elide;
-                }
-                Rectangle { width: 6px; }
-                IconButton {
-                    icon: Icons.folder;
-                    label: "باز کردن ویدئو";
-                    clicked => { root.open-file(); }
-                }
-                IconButton {
-                    icon: Icons.list;
-                    label: "فهرست پخش";
-                    active: root.panel == Panel.playlist;
-                    clicked => { root.show-panel(Panel.playlist); }
-                }
-                IconButton {
-                    icon: Icons.tracks;
-                    label: "زیرنویس و صدا";
-                    active: root.panel == Panel.tracks;
-                    clicked => { root.show-panel(Panel.tracks); }
-                }
-                IconButton {
-                    icon: Icons.settings;
-                    label: "تنظیمات";
-                    active: root.panel == Panel.settings;
-                    clicked => { root.show-panel(Panel.settings); }
-                }
-                IconButton {
-                    icon: Icons.fullscreen;
-                    label: "تمام‌صفحه";
-                    active: root.fullscreen;
-                    clicked => { root.toggle-fullscreen(); }
+                    Icon { name: root.osd-icon; size: 42px * Theme.k; colorize: white; }
                 }
             }
         }
+
+        // حلقهٔ فرمان دور موس
+        if root.ring: TouchArea {
+            clicked => { root.ring-clicked(); }
+            Rectangle {
+                x: root.ring-x - self.width / 2;
+                y: root.ring-y - self.height / 2;
+                width: 340px * Theme.k;
+                height: self.width;
+                border-radius: self.width / 2;
+                background: #141517ee;
+                border-width: 1px;
+                border-color: #ffffff26;
+                for item[i] in root.ring-items: Rectangle {
+                    property <angle> turn: i * 45deg;
+                    property <bool> middle: i == 8;
+                    x: parent.width / 2 + (self.middle ? 0 : sin(self.turn)) * 120px * Theme.k - self.width / 2;
+                    y: parent.height / 2 - (self.middle ? 0 : cos(self.turn)) * 120px * Theme.k - self.height / 2;
+                    width: (self.middle ? 84px : 92px) * Theme.k;
+                    height: 84px * Theme.k;
+                    border-radius: self.middle ? self.height / 2 : 16px * Theme.k;
+                    background: i == root.ring-hot ? Theme.ink : self.middle ? #ffffff1f : transparent;
+                    accessible-role: button;
+                    accessible-label: item.text;
+                    accessible-action-default => { Player.run(item.action); }
+                    VerticalLayout {
+                        alignment: center;
+                        spacing: 5px * Theme.k;
+                        HorizontalLayout {
+                            alignment: center;
+                            Icon {
+                                name: item.icon;
+                                size: (i == 8 ? 30px : 26px) * Theme.k;
+                                colorize: i == root.ring-hot ? Theme.dark : Theme.ink;
+                            }
+                        }
+                        if item.text != "": Text {
+                            text: item.text;
+                            color: i == root.ring-hot ? Theme.dark : Theme.ink;
+                            font-size: Theme.text;
+                            font-weight: 500;
+                            horizontal-alignment: center;
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    side := SidePanel {
+        x: root.panel == Panel.none ? root.width : root.width - self.width;
+        width: Theme.panel;
+        height: 100%;
+        visible: self.x < root.width;
+        panel: root.panel;
+        animate x { duration: 200ms; easing: ease-out; }
+        show(which) => { root.show-panel(which); }
+        close => { root.show-panel(root.panel); }
     }
 }

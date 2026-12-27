@@ -1,0 +1,83 @@
+// رنگ‌ها، اندازه‌ها، نشانه‌ها و متن‌های مشترک.
+
+import "fonts/Vazirmatn-Regular.ttf";
+import "fonts/Vazirmatn-Medium.ttf";
+import "fonts/Vazirmatn-Bold.ttf";
+
+export global Theme {
+    // بزرگ‌نمایی همهٔ رابط؛ در نمای راه دور بیشتر از ۱ است.
+    in-out property <float> k: 1;
+
+    out property <color> ink: #f6f5f2;
+    out property <color> dark: #111111;
+    out property <color> muted: #b5b4b0;
+    out property <color> sheet: #1b1c1e;
+    out property <color> well: #111214;
+    out property <color> line: #ffffff1f;
+    out property <color> fill: #ffffff14;
+    out property <color> hover: #ffffff24;
+
+    out property <length> text: 14px * root.k;
+    out property <length> small: 12.5px * root.k;
+    out property <length> large: 18px * root.k;
+    out property <length> button: 44px * root.k;
+    out property <length> radius: 10px * root.k;
+    out property <length> map: 92px * root.k;
+    out property <length> hud: 184px * root.k;
+    out property <length> panel: 400px * root.k;
+}
+
+// عدد و زمان با رقم فارسی؛ در برنامه پر می‌شود.
+export global Fmt {
+    pure callback number(float) -> string;
+    pure callback signed(float) -> string;
+    pure callback clock(float) -> string;
+    pure callback speed(float) -> string;
+}
+
+export global Icons {
+    public pure function get(name: string) -> image {
+        return name == "play" ? @image-url("icons/play.svg")
+            : name == "pause" ? @image-url("icons/pause.svg")
+            : name == "back" ? @image-url("icons/rewind.svg")
+            : name == "forward" ? @image-url("icons/fast-forward.svg")
+            : name == "say" ? @image-url("icons/arrow-counter-clockwise.svg")
+            : name == "find" ? @image-url("icons/magnifying-glass.svg")
+            : name == "tune" ? @image-url("icons/faders.svg")
+            : name == "enhance" ? @image-url("icons/magic-wand.svg")
+            : name == "web" ? @image-url("icons/globe.svg")
+            : name == "keys" ? @image-url("icons/keyboard.svg")
+            : name == "far" ? @image-url("icons/television.svg")
+            : name == "full" ? @image-url("icons/corners-out.svg")
+            : name == "window" ? @image-url("icons/corners-in.svg")
+            : name == "volume" ? @image-url("icons/speaker-high.svg")
+            : name == "quiet" ? @image-url("icons/speaker-low.svg")
+            : name == "muted" ? @image-url("icons/speaker-x.svg")
+            : name == "close" ? @image-url("icons/x.svg")
+            : name == "mood" ? @image-url("icons/waveform.svg")
+            : name == "line" ? @image-url("icons/chat-text.svg")
+            : name == "speed" ? @image-url("icons/gauge.svg")
+            : name == "next-line" ? @image-url("icons/caret-double-right.svg")
+            : name == "previous-line" ? @image-url("icons/caret-double-left.svg")
+            : name == "play-pause" ? @image-url("icons/play-pause.svg")
+            : name == "open" ? @image-url("icons/folder-open.svg")
+            : name == "list" ? @image-url("icons/queue.svg")
+            : name == "subtitle" ? @image-url("icons/closed-captioning.svg")
+            : name == "settings" ? @image-url("icons/gear-six.svg")
+            : name == "next" ? @image-url("icons/skip-forward.svg")
+            : name == "previous" ? @image-url("icons/skip-back.svg")
+            : name == "plus" ? @image-url("icons/plus.svg")
+            : name == "minus" ? @image-url("icons/minus.svg")
+            : name == "link" ? @image-url("icons/link.svg")
+            : name == "live" ? @image-url("icons/broadcast.svg")
+            : name == "scale" ? @image-url("icons/arrows-out-simple.svg")
+            : name == "motion" ? @image-url("icons/film-strip.svg")
+            : name == "sun" ? @image-url("icons/sun.svg")
+            : name == "gradient" ? @image-url("icons/gradient.svg")
+            : name == "split" ? @image-url("icons/arrows-horizontal.svg")
+            : name == "trash" ? @image-url("icons/trash.svg")
+            : name == "check" ? @image-url("icons/check.svg")
+            : name == "resume" ? @image-url("icons/clock-counter-clockwise.svg")
+            : @image-url("icons/monitor-play.svg");
+    }
+}

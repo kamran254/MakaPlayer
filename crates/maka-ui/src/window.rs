@@ -1,0 +1,1917 @@
+//! یک پنجرهٔ پخش: موتور، فهرست، شناخت فیلم و منوهای خودش.
+
+use std::cell::{Cell, RefCell};
+use std::hash::{DefaultHasher, Hash, Hasher};
+use std::path::{Path, PathBuf};
+use std::rc::{Rc, Weak};
+use std::sync::Arc;
+use std::sync::atomic::{AtomicBool, Ordering};
+use std::time::{Duration, Instant};
+
+use maka_audio::{Mood, Sound};
+use maka_core::{OpenSource, PlaybackState, WindowId, always_on_top};
+use maka_input::{Action, Bindings, input_label};
+use maka_library::{Playlist, VIDEO_EXTENSIONS, display_name, title_name};
+use maka_player::{Analysis, Player, PlayerError, Track, TrackKind};
+use maka_settings::{
+    AlwaysOnTop, Film as Memory, OpenMode, SUBTITLE_SIZES, Settings, default_settings_path,
+};
+use maka_subtitle::{Dialogue, Line};
+use slint::winit_030::winit::dpi::{LogicalPosition, LogicalSize};
+use slint::winit_030::winit::event::WindowEvent;
+use slint::winit_030::{EventResult, WinitWindowAccessor, winit::window::Window as WinitWindow};
+use slint::{
+    CloseRequestResponse, ComponentHandle, Global, Image, ModelRc, PlatformError, RenderingState,
+    Rgba8Pixel, SharedPixelBuffer, Timer, TimerMode, VecModel,
+};
+
+use crate::app::{self, change_settings, settings};
+use crate::film::{Film, MapView, SCENES};
+use crate::input::Input;
+use crate::labels::{clock, delay_label, persian, signed, speed_label, track_label};
+use crate::tuning::{Tuning, curve, mood_name};
+use crate::video::{Video, View};
+
+mod ui {
+    slint::include_modules!();
+}
+pub use ui::{Panel, Player as PlayerUi, *};
+
+const HIDE_CONTROLS_AFTER: Duration = Duration::from_millis(2600);
+const NOTICE_TIME: Duration = Duration::from_secs(5);
+const OSD_TIME: Duration = Duration::from_millis(1100);
+const SOUND_SETTLES: Duration = Duration::from_millis(700);
+const TICK: Duration = Duration::from_millis(100);
+/// یادِ فیلم با قطع برق هم بیشتر از این عقب نمی‌ماند.
+const REMEMBER_EVERY: Duration = Duration::from_secs(20);
+
+const DELAY_STEP: f64 = 0.1;
+const SIZE_STEP: i32 = 10;
+const SPEEDS: [f32; 6] = [0.5, 0.75, 1.0, 1.25, 1.5, 2.0];
+/// بزرگ‌نمایی رابط وقتی بیننده دور نشسته است.
+const FAR: f32 = 1.42;
+const MAGNIFIER: f32 = 3.0;
+
+/// در «چی گفت؟» جمله کمی کندتر و حرف‌ها روشن‌تر پخش می‌شود.
+const REPLAY_SPEED: f64 = 0.82;
+const REPLAY_VOICE: f32 = 0.9;
+/// فاصلهٔ کوتاه پیش از جمله، تا حرف اول بریده نشود.
+const LEAD_IN: f64 = 0.15;
+/// بدون زیرنویس، «چی گفت؟» همین‌قدر برمی‌گردد.
+const REPLAY_BLIND: f64 = 5.0;
+
+/// ترتیب حالت‌ها در منو؛ با گزینه‌های `Segment` در panels.slint یکی است.
+const MOODS: [Mood; 4] = Mood::ALL;
+const MOST_HITS: usize = 60;
+const RECENT: usize = 8;
+
+const SUBTITLE_EXTENSIONS: &[&str] = &["srt", "ass", "ssa", "vtt", "sub", "idx", "sup", "smi"];
+const AUDIO_EXTENSIONS: &[&str] = &[
+    "mka", "mp3", "aac", "m4a", "ac3", "eac3", "dts", "flac", "ogg", "opus", "wav",
+];
+
+/// جمله‌ای که دوباره پخش می‌شود و آنچه پس از آن باید برگردد.
+struct Replay {
+    start: f64,
+    end: f64,
+    /// زیرنویس خاموش بوده و فقط برای این جمله روشن شده است.
+    peeked: bool,
+}
+
+pub struct PlayerWindow {
+    id: WindowId,
+    pub ui: Main,
+    player: Option<Player>,
+    video: RefCell<Option<Video>>,
+    playlist: RefCell<Playlist>,
+    /// فیلمی که پیش از آماده شدن OpenGL خواسته شده است.
+    pending: RefCell<Option<PathBuf>>,
+    /// نشانی فیلمی که اکنون باز است.
+    address: RefCell<String>,
+    subtitle_position: Cell<f64>,
+    /// ترک‌هایی که اکنون در منو نشان داده شده‌اند.
+    tracks: RefCell<Vec<Track>>,
+
+    film: RefCell<Film>,
+    analysis: RefCell<Option<Analysis>>,
+    /// با باز شدن فیلم بعدی، یافته‌های فیلم قبلی دور ریخته می‌شود.
+    generation: Cell<u64>,
+    reading: RefCell<Arc<AtomicBool>>,
+    /// ترک‌هایی که جمله‌هایشان خوانده شده یا در حال خواندن است.
+    dialogue_tracks: Cell<(Option<i64>, Option<i64>)>,
+    map_key: RefCell<Option<MapKey>>,
+    hover: Cell<Option<f32>>,
+    query: RefCell<String>,
+    hits: RefCell<Vec<usize>>,
+
+    tuning: RefCell<Tuning>,
+    /// زنجیرهٔ صدا فقط وقتی ساخته می‌شود که لازم شود، و بعد می‌ماند.
+    sound_ready: Cell<bool>,
+    /// دکمهٔ «نگه دارید» فشرده است و فیلم اصلی دیده و شنیده می‌شود.
+    holding: Cell<bool>,
+    magnified: Cell<bool>,
+    split: Cell<f32>,
+    replay: RefCell<Option<Replay>>,
+    speed: Cell<f64>,
+    want_histogram: Cell<bool>,
+
+    pub input: Input,
+    remembered: Cell<Instant>,
+    was_ended: Cell<bool>,
+    hide_timer: Timer,
+    notice_timer: Timer,
+    osd_timer: Timer,
+    sound_timer: Timer,
+    clock_timer: Timer,
+}
+
+/// آنچه با عوض شدنش نقشهٔ فیلم باید دوباره کشیده شود.
+#[derive(Debug, Clone, PartialEq)]
+struct MapKey {
+    size: (u32, u32),
+    duration: u64,
+    played: u64,
+    hover: Option<u32>,
+    level: u32,
+    vivid: u32,
+    delay: i64,
+}
+
+fn is_web(address: &str) -> bool {
+    address.contains("://")
+}
+
+impl PlayerWindow {
+    pub fn create() -> Result<Rc<Self>, PlatformError> {
+        let ui = Main::new()?;
+        let id = app::next_id();
+        let player = Player::new(move || {
+            let _ = slint::invoke_from_event_loop(move || {
+                if let Some(window) = app::window(id) {
+                    window.poll();
+                }
+            });
+        });
+        let error = player.as_ref().err().map(PlayerError::to_string);
+        let this = Rc::new(Self {
+            id,
+            ui,
+            player: player.ok(),
+            video: RefCell::new(None),
+            playlist: RefCell::default(),
+            pending: RefCell::new(None),
+            address: RefCell::default(),
+            subtitle_position: Cell::new(100.0),
+            tracks: RefCell::default(),
+            film: RefCell::default(),
+            analysis: RefCell::new(None),
+            generation: Cell::new(0),
+            reading: RefCell::default(),
+            dialogue_tracks: Cell::new((None, None)),
+            map_key: RefCell::new(None),
+            hover: Cell::new(None),
+            query: RefCell::default(),
+            hits: RefCell::default(),
+            tuning: RefCell::default(),
+            sound_ready: Cell::new(false),
+            holding: Cell::new(false),
+            magnified: Cell::new(false),
+            split: Cell::new(0.5),
+            replay: RefCell::new(None),
+            speed: Cell::new(1.0),
+            want_histogram: Cell::new(false),
+            input: Input::default(),
+            remembered: Cell::new(Instant::now()),
+            was_ended: Cell::new(false),
+            hide_timer: Timer::default(),
+            notice_timer: Timer::default(),
+            osd_timer: Timer::default(),
+            sound_timer: Timer::default(),
+            clock_timer: Timer::default(),
+        });
+        if let Some(error) = error {
+            this.ui.set_message(error.into());
+        }
+        this.ui.set_split_at(this.split.get());
+        this.connect_rendering();
+        this.connect_labels();
+        this.connect_controls();
+        this.connect_panels();
+        this.connect_window_events();
+        this.run(|p| p.set_volume(settings().volume.into()));
+        match subtitle_font() {
+            Ok(folder) => this.run(|p| p.set_subtitle_font("Vazirmatn Medium", &folder)),
+            Err(e) => eprintln!("font: {e}"),
+        }
+        this.show_settings();
+        this.show_tuning();
+        this.show_films();
+        app::register(id, this.clone());
+        if let Err(e) = this.ui.show() {
+            drop(app::forget(id));
+            return Err(e);
+        }
+        this.fit_to_screen();
+        Ok(this)
+    }
+
+    /// داده‌های مشترک منوها و کنترل‌ها در رابط.
+    fn model(&self) -> PlayerUi<'_> {
+        PlayerUi::get(&self.ui)
+    }
+
+    /// پنجره نباید زیر نوار وظیفه باز شود؛ در نمایشگر با بزرگ‌نمایی زیاد جا کم است.
+    fn fit_to_screen(self: &Rc<Self>) {
+        let weak = Rc::downgrade(self);
+        let result = slint::spawn_local(async move {
+            let Some(this) = weak.upgrade() else { return };
+            match this.ui.window().winit_window().await {
+                Ok(window) => place_window(&window, this.id),
+                Err(e) => eprintln!("window: {e}"),
+            }
+        });
+        if let Err(e) = result {
+            eprintln!("window: {e}");
+        }
+    }
+
+    // --- تصویر ---
+
+    fn connect_rendering(self: &Rc<Self>) {
+        let weak = Rc::downgrade(self);
+        let result = self.ui.window().set_rendering_notifier(move |state, api| {
+            let Some(this) = weak.upgrade() else { return };
+            match state {
+                RenderingState::RenderingSetup => this.set_up_video(api),
+                RenderingState::BeforeRendering => this.draw(),
+                RenderingState::AfterRendering => {
+                    if let Some(video) = &*this.video.borrow() {
+                        video.report_swap();
+                    }
+                }
+                RenderingState::RenderingTeardown => {
+                    if let Some(video) = this.video.take() {
+                        video.delete();
+                    }
+                }
+                _ => {}
+            }
+        });
+        if let Err(e) = result {
+            self.ui
+                .set_message(format!("نمایش ویدئو ممکن نیست: {e}").into());
+        }
+    }
+
+    fn set_up_video(self: &Rc<Self>, api: &slint::GraphicsAPI) {
+        let Some(player) = &self.player else { return };
+        let ui = self.ui.as_weak();
+        let redraw = move || {
+            let _ = ui.upgrade_in_event_loop(|ui| ui.window().request_redraw());
+        };
+        match Video::new(player, api, redraw) {
+            Ok(video) => {
+                self.video.replace(Some(video));
+                // بیرون از رندر جاری باز شود.
+                let weak = Rc::downgrade(self);
+                Timer::single_shot(Duration::ZERO, move || {
+                    if let Some(this) = weak.upgrade()
+                        && let Some(file) = this.pending.take()
+                    {
+                        this.play(&file);
+                    }
+                });
+            }
+            Err(e) => self.ui.set_message(e.to_string().into()),
+        }
+    }
+
+    fn stage(&self) -> (u32, u32) {
+        let window = self.ui.window();
+        let width = self.ui.get_stage_width() * window.scale_factor();
+        (width.round() as u32, window.size().height)
+    }
+
+    /// جای فیلم در صحنه؛ بقیه نوار سیاه است.
+    fn film_frame(&self, stage: (u32, u32)) -> [f32; 4] {
+        let (w, h) = self.player.as_ref().map_or((0.0, 0.0), |p| p.status().picture);
+        if w <= 0.0 || h <= 0.0 || stage.0 == 0 || stage.1 == 0 {
+            return [0.0, 0.0, 1.0, 1.0];
+        }
+        let ratio = (w / h * f64::from(stage.1) / f64::from(stage.0)) as f32;
+        let (x, y) = if ratio < 1.0 {
+            ((1.0 - ratio) / 2.0, 0.0)
+        } else {
+            (0.0, (1.0 - 1.0 / ratio) / 2.0)
+        };
+        [x, y, 1.0 - x, 1.0 - y]
+    }
+
+    fn view(&self, stage: (u32, u32)) -> View {
+        let frame = self.film_frame(stage);
+        let film_width = f64::from(frame[2] - frame[0]) * f64::from(stage.0);
+        let source = self.player.as_ref().map_or(0.0, |p| p.status().picture.0);
+        let magnified = self.magnified.get();
+        let split = if self.holding.get() {
+            2.0
+        } else if self.ui.get_comparing() {
+            frame[0] + self.split.get() * (frame[2] - frame[0])
+        } else {
+            -1.0
+        };
+        let at = self.input.pointer.get();
+        let window = self.ui.window();
+        let height = window.size().height as f32 / window.scale_factor();
+        View {
+            look: self.tuning.borrow().look,
+            split,
+            zoom: if magnified { MAGNIFIER } else { 1.0 },
+            focus: if magnified {
+                (
+                    (at.0 / self.ui.get_stage_width()).clamp(0.0, 1.0),
+                    (at.1 / height).clamp(0.0, 1.0),
+                )
+            } else {
+                (0.5, 0.5)
+            },
+            frame,
+            dot: if source > 0.0 {
+                (film_width / source).max(1.0) as f32 * if magnified { 1.0 / MAGNIFIER } else { 1.0 }
+            } else {
+                1.0
+            },
+        }
+    }
+
+    fn draw(&self) {
+        let stage = self.stage();
+        let view = self.view(stage);
+        let [left, top, right, bottom] = view.frame;
+        self.ui.set_film_left(left);
+        self.ui.set_film_top(top);
+        self.ui.set_film_right(right);
+        self.ui.set_film_bottom(bottom);
+        let mut histogram = None;
+        let drawn = match &mut *self.video.borrow_mut() {
+            Some(video) => {
+                let drawn = video.draw(stage, view);
+                if self.want_histogram.take() {
+                    histogram = video.sample();
+                }
+                drawn
+            }
+            None => return,
+        };
+        match drawn {
+            Ok(Some(frame)) => self.ui.set_frame(frame),
+            Ok(None) => {}
+            Err(e) => eprintln!("draw: {e}"),
+        }
+        if let Some(sample) = histogram {
+            self.model().set_histogram(draw_histogram(&sample));
+        }
+    }
+
+    // --- اتصال رابط ---
+
+    fn connect_labels(&self) {
+        let fmt = Fmt::get(&self.ui);
+        fmt.on_clock(|s| clock(s.into()).into());
+        fmt.on_number(|n| persian(&n.to_string()).into());
+        fmt.on_signed(|n| signed(n).into());
+        fmt.on_speed(|n| speed_label(n).into());
+    }
+
+    fn connect_controls(self: &Rc<Self>) {
+        /// وصل کردن یک callback بدون ساختن چرخهٔ Rc.
+        macro_rules! on {
+            ($target:expr, $method:ident, |$this:ident $(, $arg:ident)*| $body:expr) => {{
+                let weak: Weak<Self> = Rc::downgrade(self);
+                $target.$method(move |$($arg),*| {
+                    if let Some($this) = weak.upgrade() {
+                        $body;
+                    }
+                });
+            }};
+        }
+        let model = self.model();
+        on!(self.ui, on_stage_pressed, |this, button| this.stage_pressed(button));
+        on!(self.ui, on_stage_clicked, |this| this.stage_clicked());
+        on!(self.ui, on_stage_double_clicked, |this| this.stage_double_clicked());
+        on!(self.ui, on_ring_clicked, |this| this.ring_chosen());
+        on!(self.ui, on_move_split, |this, at| {
+            this.split.set(at.clamp(0.02, 0.98));
+            this.ui.set_split_at(this.split.get());
+        });
+        on!(model, on_run, |this, name| match Action::from_key(&name) {
+            Some(action) => this.act(action),
+            None if name == "next-speed" => {
+                let next = SPEEDS.iter().find(|s| f64::from(**s) > this.speed.get() + 0.01);
+                this.set_speed(f64::from(*next.unwrap_or(&SPEEDS[0])));
+            }
+            None => {}
+        });
+        on!(model, on_seek, |this, at| {
+            this.end_replay();
+            this.run(|p| p.seek_to(f64::from(at) * p.status().duration));
+        });
+        on!(model, on_hover, |this, at| {
+            this.hover.set((at >= 0.0).then_some(at));
+            this.show_preview();
+            this.show_map();
+        });
+        on!(model, on_set_volume, |this, volume| this.set_volume(volume.into()));
+        on!(model, on_select, |this, index| {
+            this.go(|list| usize::try_from(index).is_ok_and(|i| list.select(i).is_some()))
+        });
+        on!(model, on_choose_file, |this| this.ask_for_files());
+        on!(model, on_choose_subtitle, |this, id| {
+            let id = (id > 0).then_some(i64::from(id));
+            this.run(|p| p.select_track(TrackKind::Subtitle, id))
+        });
+        on!(model, on_choose_audio, |this, id| {
+            this.run(|p| p.select_track(TrackKind::Audio, Some(id.into())))
+        });
+        on!(model, on_add_subtitle, |this| this.ask_for_track(TrackKind::Subtitle));
+        on!(model, on_add_audio, |this| this.ask_for_track(TrackKind::Audio));
+        on!(model, on_step_subtitle_delay, |this, step| {
+            this.run(|p| p.set_subtitle_delay(next_delay(p.status().subtitle_delay, step)))
+        });
+        on!(model, on_step_audio_delay, |this, step| {
+            this.run(|p| p.set_audio_delay(next_delay(p.status().audio_delay, step)))
+        });
+
+        // جای پخش با هر فریم عوض می‌شود؛ چند بار در ثانیه برای نمایش کافی است.
+        let weak = Rc::downgrade(self);
+        self.clock_timer.start(TimerMode::Repeated, TICK, move || {
+            if let Some(this) = weak.upgrade() {
+                this.tick();
+            }
+        });
+    }
+
+    fn connect_panels(self: &Rc<Self>) {
+        macro_rules! on {
+            ($method:ident, |$this:ident $(, $arg:ident)*| $body:expr) => {{
+                let weak: Weak<Self> = Rc::downgrade(self);
+                self.model().$method(move |$($arg),*| {
+                    if let Some($this) = weak.upgrade() {
+                        $body;
+                    }
+                });
+            }};
+        }
+        on!(on_tune, |this, name, value| this.tune(|t| t.set(&name, value)));
+        on!(on_set_band, |this, band, gain| {
+            this.tune(|t| t.set_band(usize::try_from(band).unwrap_or(usize::MAX), gain))
+        });
+        on!(on_choose_mood, |this, index| {
+            if let Some(mood) = usize::try_from(index).ok().and_then(|i| MOODS.get(i)) {
+                this.tune(|t| t.sound = mood.sound());
+            }
+        });
+        on!(on_hold, |this, on| {
+            this.holding.set(on);
+            this.apply_sound();
+            this.refresh_comparison();
+        });
+        on!(on_reset, |this, panel| match panel {
+            Panel::Sound => this.tune(|t| t.sound = Default::default()),
+            Panel::Picture => this.tune(|t| {
+                (t.look.dark, t.look.vivid) = (0.0, 0.0);
+                (t.look.bright, t.look.contrast) = (0.0, 0.0);
+                (t.look.warm, t.look.saturation) = (0.0, 0.0);
+            }),
+            Panel::Enhance => this.tune(|t| (t.look.noise, t.look.sharp) = (0.0, 0.0)),
+            Panel::Keys => {
+                this.stop_recording();
+                this.model().set_keys_note("کلیدهای اولیه برگشتند.".into());
+                change_settings(|s| s.keys.clear());
+            }
+            _ => {}
+        });
+        on!(on_magnify, |this| {
+            this.magnified.set(!this.magnified.get());
+            this.refresh_comparison();
+        });
+        on!(on_find, |this, text| this.find(&text));
+        on!(on_choose_hit, |this, index| {
+            let line = usize::try_from(index)
+                .ok()
+                .and_then(|i| this.hits.borrow().get(i).copied())
+                .and_then(|i| this.film.borrow().dialogue.lines().get(i).cloned());
+            if let Some(line) = line {
+                this.go_to_line(&line);
+                this.run(Player::play);
+            }
+        });
+        on!(on_open_web, |this, text| this.open_web(&text));
+        on!(on_open_film, |this, index| {
+            let film = usize::try_from(index)
+                .ok()
+                .and_then(|i| recent_films().into_iter().nth(i));
+            if let Some(film) = film {
+                this.open_address(&film.address);
+            }
+        });
+        on!(on_clear_films, |this| {
+            if let Err(e) = app::clear_history() {
+                this.notify(&format!("پاک نشد: {e}"));
+            }
+            let _ = std::fs::remove_dir_all(frames_folder());
+            this.show_films();
+        });
+        on!(on_record, |this, action, slot| this.start_recording(action, slot));
+
+        let model = self.model();
+        model.on_step_subtitle_size(|step| {
+            change_settings(|s| s.subtitle_size = next_size(s.subtitle_size, step));
+        });
+        model.on_choose_top_mode(|mode| {
+            change_settings(|s| {
+                s.always_on_top = usize::try_from(mode)
+                    .ok()
+                    .and_then(|i| AlwaysOnTop::ALL.get(i).copied())
+                    .unwrap_or_default();
+            });
+        });
+        model.on_choose_new_window(|new_window| {
+            change_settings(|s| {
+                s.open_mode = if new_window {
+                    OpenMode::NewWindow
+                } else {
+                    OpenMode::Replace
+                }
+            });
+        });
+        model.on_toggle_auto_add(|| {
+            change_settings(|s| s.auto_add_folder_videos = !s.auto_add_folder_videos);
+        });
+        model.on_toggle_fine_scaling(|| {
+            change_settings(|s| s.fine_scaling = !s.fine_scaling);
+        });
+        model.on_toggle_debanding(|| change_settings(|s| s.debanding = !s.debanding));
+    }
+
+    fn connect_window_events(self: &Rc<Self>) {
+        let id = self.id;
+        let weak = Rc::downgrade(self);
+        self.ui.window().on_close_requested(move || {
+            if let Some(this) = weak.upgrade() {
+                this.remember();
+            }
+            // از همین لحظه فایل تازه‌ای به این پنجره نرسد؛ خودش پس از پنهان شدن
+            // آزاد شود، نه وسط رویداد خودش.
+            let closed = app::forget(id);
+            Timer::single_shot(Duration::ZERO, move || {
+                drop(closed);
+                app::quit_after_last_window();
+            });
+            CloseRequestResponse::HideWindow
+        });
+
+        let weak = Rc::downgrade(self);
+        // چند فایلی که با هم رها شوند، جدا جدا ولی پشت سر هم می‌رسند.
+        let dropped = Rc::new(RefCell::new(Vec::<PathBuf>::new()));
+        self.ui.window().on_winit_window_event(move |_, event| {
+            let Some(this) = weak.upgrade() else {
+                return EventResult::Propagate;
+            };
+            match event {
+                WindowEvent::Focused(focused) => app::focus_changed(id, *focused),
+                WindowEvent::Resized(_) => this.place_subtitles(),
+                WindowEvent::DroppedFile(path) => {
+                    let first = dropped.borrow().is_empty();
+                    dropped.borrow_mut().push(path.clone());
+                    if first {
+                        let dropped = dropped.clone();
+                        let this = this.clone();
+                        Timer::single_shot(Duration::from_millis(50), move || {
+                            let files: Vec<_> =
+                                dropped.take().into_iter().filter(|f| f.is_file()).collect();
+                            this.receive_dropped(files);
+                        });
+                    }
+                }
+                _ => {}
+            }
+            this.window_event(event)
+        });
+        self.pointer_moved();
+    }
+
+    // --- کارها ---
+
+    /// اجرای یک کار، از هر راهی که خواسته شده باشد.
+    pub fn act(self: &Rc<Self>, action: Action) {
+        let has_file = !self.is_empty();
+        match action {
+            Action::PlayPause if has_file => {
+                let playing = !self.model().get_playing();
+                self.run(Player::toggle_pause);
+                let (icon, text) = if playing { ("play", "پخش") } else { ("pause", "توقف") };
+                self.osd(icon, text, None);
+            }
+            Action::Back => self.jump(-5.0),
+            Action::Forward => self.jump(5.0),
+            Action::FarBack => self.jump(-60.0),
+            Action::FarForward => self.jump(60.0),
+            Action::FromStart if has_file => {
+                self.end_replay();
+                self.run(|p| p.seek_to(0.0));
+                self.osd("previous", "از اول", None);
+            }
+            Action::Louder => self.step_volume(5.0),
+            Action::Quieter => self.step_volume(-5.0),
+            Action::Mute => {
+                self.run(|p| p.set_muted(!p.status().muted));
+                let muted = !self.model().get_muted();
+                self.model().set_muted(muted);
+                let (icon, text) = if muted {
+                    ("muted", "بی‌صدا")
+                } else {
+                    ("volume", "صدا وصل شد")
+                };
+                self.osd(icon, text, None);
+            }
+            Action::WhatWasSaid if has_file => self.say_again(),
+            Action::PreviousLine if has_file => self.step_line(false),
+            Action::NextLine if has_file => self.step_line(true),
+            Action::Fullscreen => self.set_fullscreen(!self.ui.get_fullscreen()),
+            Action::FarView => self.set_far(!self.ui.get_is_far()),
+            Action::Slower => self.step_speed(-1),
+            Action::Faster => self.step_speed(1),
+            Action::NextMood => {
+                let mood = Mood::next(&self.tuning.borrow().sound);
+                self.tune(|t| t.sound = mood.sound());
+                self.osd("mood", &format!("حالت {}", mood_name(mood)), None);
+            }
+            Action::NextSubtitle if has_file => self.next_subtitle(),
+            Action::PreviousVideo => self.go(|list| list.go_previous().is_some()),
+            Action::NextVideo => self.go(|list| list.go_next().is_some()),
+            Action::OpenFile => self.ask_for_files(),
+            Action::Sound => self.show_panel(Panel::Sound),
+            Action::Picture => self.show_panel(Panel::Picture),
+            Action::Enhance => self.show_panel(Panel::Enhance),
+            Action::Tracks => self.show_panel(Panel::Tracks),
+            Action::Find => self.show_panel(Panel::Find),
+            Action::Playlist => self.show_panel(Panel::Playlist),
+            Action::Web => self.show_panel(Panel::Open),
+            Action::Settings => self.show_panel(Panel::Settings),
+            Action::Keys => self.show_panel(Panel::Keys),
+            Action::PlayPause
+            | Action::FromStart
+            | Action::WhatWasSaid
+            | Action::PreviousLine
+            | Action::NextLine
+            | Action::NextSubtitle => {}
+        }
+    }
+
+    fn show_panel(&self, panel: Panel) {
+        self.ui.invoke_show_panel(panel);
+    }
+
+    /// هماهنگ کردن آنچه به باز بودن منو بستگی دارد؛ منو از داخل رابط هم عوض می‌شود.
+    fn refresh_comparison(&self) {
+        let panel = self.ui.get_panel();
+        if panel != Panel::Enhance && self.magnified.get() {
+            self.magnified.set(false);
+        }
+        self.model().set_magnified(self.magnified.get());
+        let comparing = matches!(panel, Panel::Picture | Panel::Enhance)
+            && !self.tuning.borrow().look.is_plain()
+            && !self.holding.get()
+            && !self.is_empty();
+        self.ui.set_comparing(comparing);
+        if panel != Panel::Find && !self.query.borrow().is_empty() {
+            self.query.borrow_mut().clear();
+            self.hits.borrow_mut().clear();
+            self.map_key.take();
+        }
+        self.ui.window().request_redraw();
+    }
+
+    fn jump(self: &Rc<Self>, by: f64) {
+        let Some(player) = &self.player else { return };
+        let status = player.status();
+        if self.is_empty() || status.duration <= 0.0 {
+            return;
+        }
+        self.end_replay();
+        self.run(|p| p.seek_by(by));
+        let to = (status.position + by).clamp(0.0, status.duration);
+        let icon = if by < 0.0 { "back" } else { "forward" };
+        self.osd(icon, &clock(to), Some(to / status.duration));
+    }
+
+    fn step_volume(&self, by: f64) {
+        let Some(player) = &self.player else { return };
+        let volume = (player.status().volume + by).clamp(0.0, 100.0).round();
+        self.set_volume(volume);
+        let icon = if volume < 40.0 { "quiet" } else { "volume" };
+        self.osd(icon, &persian(&format!("{volume}٪")), Some(volume / 100.0));
+    }
+
+    fn set_volume(&self, volume: f64) {
+        self.run(|p| {
+            p.set_volume(volume)?;
+            p.set_muted(false)
+        });
+        // پاسخ mpv کمی بعد می‌رسد؛ دستگیره نباید عقب بماند.
+        self.model().set_volume(volume as f32);
+    }
+
+    fn step_speed(&self, by: i32) {
+        let now = SPEEDS
+            .iter()
+            .position(|s| f64::from(*s) >= self.speed.get() - 0.01)
+            .unwrap_or(SPEEDS.len() - 1);
+        let next = now.saturating_add_signed(by as isize).min(SPEEDS.len() - 1);
+        self.set_speed(f64::from(SPEEDS[next]));
+    }
+
+    fn set_speed(&self, speed: f64) {
+        self.speed.set(speed);
+        self.model().set_speed(speed as f32);
+        if self.replay.borrow().is_none() {
+            self.run(|p| p.set_speed(speed));
+        }
+        self.osd("speed", &speed_label(speed as f32), None);
+    }
+
+    fn next_subtitle(&self) {
+        let tracks: Vec<_> = self
+            .tracks
+            .borrow()
+            .iter()
+            .filter(|t| t.kind == TrackKind::Subtitle)
+            .cloned()
+            .collect();
+        let next = match tracks.iter().position(|t| t.selected) {
+            Some(i) => i + 1,
+            None => 0,
+        };
+        let track = tracks.get(next);
+        self.run(|p| p.select_track(TrackKind::Subtitle, track.map(|t| t.id)));
+        let label = track.map(|t| track_label(t, next + 1));
+        self.osd("subtitle", label.as_deref().unwrap_or("بدون زیرنویس"), None);
+    }
+
+    pub fn set_fullscreen(&self, on: bool) {
+        self.ui.window().set_fullscreen(on);
+        self.ui.set_fullscreen(on);
+        // تمام‌صفحه یعنی بیننده عقب نشسته است.
+        self.set_far(on);
+    }
+
+    fn set_far(&self, on: bool) {
+        self.ui.set_is_far(on);
+        Theme::get(&self.ui).set_k(if on { FAR } else { 1.0 });
+        self.map_key.take();
+        self.pointer_moved();
+    }
+
+    pub fn zoom_of_ui(&self) -> f32 {
+        Theme::get(&self.ui).get_k()
+    }
+
+    // --- جمله‌ها ---
+
+    fn go_to_line(&self, line: &Line) {
+        self.end_replay();
+        let delay = self.subtitle_delay();
+        self.run(|p| p.seek_exactly(line.start + delay - LEAD_IN));
+    }
+
+    fn subtitle_delay(&self) -> f64 {
+        self.player.as_ref().map_or(0.0, |p| p.status().subtitle_delay)
+    }
+
+    fn position(&self) -> f64 {
+        self.player.as_ref().map_or(0.0, |p| p.status().position)
+    }
+
+    fn step_line(&self, forward: bool) {
+        // زمان جمله‌ها بدون تأخیری است که بیننده داده است.
+        let now = self.position() - self.subtitle_delay();
+        let film = self.film.borrow();
+        let line = if forward {
+            film.dialogue.after(now + 0.35)
+        } else {
+            film.dialogue.before(now - 0.9)
+        };
+        let (line, empty) = (line.cloned(), film.dialogue.is_empty());
+        drop(film);
+        match line {
+            Some(line) => {
+                self.go_to_line(&line);
+                self.osd("line", &clock(line.start), None);
+            }
+            None if empty => self.osd("line", "این فیلم زیرنویس متنی ندارد", None),
+            None => self.osd("line", "جملهٔ دیگری نیست", None),
+        }
+    }
+
+    /// آخرین جمله را دوباره، کندتر و روشن‌تر پخش می‌کند؛ بار دوم یک جمله عقب‌تر.
+    fn say_again(&self) {
+        let delay = self.subtitle_delay();
+        let now = self.position() - delay;
+        let film = self.film.borrow();
+        let line = match &*self.replay.borrow() {
+            Some(replay) if now < replay.start + 1.6 => film.dialogue.before(replay.start - 0.05),
+            _ => film.dialogue.before(now - 0.25),
+        };
+        let blind = film.dialogue.is_empty();
+        let (start, end) = match line {
+            Some(line) => (line.start, line.end),
+            None if blind => {
+                let from = self.replay.borrow().as_ref().map_or(now, |r| r.start);
+                ((from - REPLAY_BLIND).max(0.0), now)
+            }
+            None => {
+                drop(film);
+                self.osd("say", "هنوز کسی حرفی نزده است", None);
+                return;
+            }
+        };
+        let (main, other) = self.dialogue_tracks.get();
+        let has_other = !film.translation.is_empty();
+        drop(film);
+
+        let shown = self
+            .tracks
+            .borrow()
+            .iter()
+            .any(|t| t.kind == TrackKind::Subtitle && t.selected);
+        let peeked = match &*self.replay.borrow() {
+            Some(replay) => replay.peeked,
+            None => !shown,
+        };
+        self.replay.replace(Some(Replay {
+            start,
+            end,
+            peeked,
+        }));
+        self.model().set_replaying(true);
+        self.build_sound();
+        self.run(|p| {
+            p.set_speed(REPLAY_SPEED * self.speed.get())?;
+            p.set_subtitle_size(f64::from(settings().subtitle_size) * 1.35)?;
+            if !blind {
+                if peeked {
+                    p.peek_subtitle(main)?;
+                }
+                p.set_second_subtitle(other.filter(|_| has_other))?;
+            }
+            p.seek_exactly(start + delay - LEAD_IN)?;
+            p.play()
+        });
+        self.osd("say", "چی گفت؟", None);
+    }
+
+    fn end_replay(&self) {
+        let Some(replay) = self.replay.take() else {
+            return;
+        };
+        self.model().set_replaying(false);
+        self.run(|p| {
+            p.set_speed(self.speed.get())?;
+            p.set_subtitle_size(settings().subtitle_size.into())?;
+            p.set_second_subtitle(None)?;
+            if replay.peeked {
+                p.peek_subtitle(None)?;
+            }
+            Ok(())
+        });
+        self.apply_sound();
+    }
+
+    fn find(&self, text: &str) {
+        text.trim().clone_into(&mut self.query.borrow_mut());
+        let film = self.film.borrow();
+        let lines = film.dialogue.lines();
+        let title = if self.is_empty() {
+            "اول یک فیلم باز کنید."
+        } else if lines.is_empty() {
+            "این فیلم زیرنویس متنی ندارد. با افزودن فایل زیرنویس، جمله‌ها پیدا می‌شوند."
+        } else if self.query.borrow().is_empty() {
+            "همین دور و بر گفته شد"
+        } else {
+            ""
+        };
+        let mut found = if self.query.borrow().is_empty() {
+            let now = self.position() - self.subtitle_delay();
+            let next = lines.partition_point(|l| l.start < now);
+            (next.saturating_sub(4)..(next + 3).min(lines.len())).collect()
+        } else {
+            film.dialogue.search(text)
+        };
+        let total = found.len();
+        let title = match (title, total) {
+            ("", 0) => "کسی چنین جمله‌ای نگفته است. یک کلمهٔ کوتاه‌تر بنویسید.".to_owned(),
+            ("", n) => persian(&format!("{n} جمله")),
+            (title, _) => title.to_owned(),
+        };
+        let duration = self.player.as_ref().map_or(0.0, |p| p.status().duration);
+        let entries: Vec<_> = found
+            .iter()
+            .take(MOST_HITS)
+            .map(|i| {
+                let line = &lines[*i];
+                let scene = film.scene((line.start + 1.0) / duration.max(1.0));
+                Hit {
+                    text: line.text.as_str().into(),
+                    time: line.start as f32,
+                    picture: scene.map(Image::from_rgba8).unwrap_or_default(),
+                }
+            })
+            .collect();
+        drop(film);
+        self.model().set_hits_title(title.into());
+        self.model().set_hits(ModelRc::new(VecModel::from(entries)));
+        found.shrink_to_fit();
+        self.hits.replace(found);
+        self.map_key.take();
+        self.show_map();
+    }
+
+    // --- صدا و تصویر ---
+
+    fn tune(&self, change: impl FnOnce(&mut Tuning)) {
+        let before = *self.tuning.borrow();
+        change(&mut self.tuning.borrow_mut());
+        let after = *self.tuning.borrow();
+        if before == after {
+            return;
+        }
+        if before.sound != after.sound {
+            self.apply_sound();
+        }
+        self.show_tuning();
+        self.refresh_comparison();
+        self.show_map();
+    }
+
+    /// صدایی که اکنون باید شنیده شود.
+    fn wanted_sound(&self) -> Sound {
+        let mut sound = if self.holding.get() {
+            Sound::default()
+        } else {
+            self.tuning.borrow().sound
+        };
+        if self.replay.borrow().is_some() {
+            sound.voice = sound.voice.max(REPLAY_VOICE);
+        }
+        sound
+    }
+
+    /// عوض کردن زندهٔ صدا، بدون قطع شدن.
+    fn apply_sound(&self) {
+        let sound = self.wanted_sound();
+        if !self.sound_ready.get() {
+            self.build_sound();
+            return;
+        }
+        self.run(|p| {
+            for c in sound.commands() {
+                p.tune_sound(&c.filter, c.name, c.value)?;
+            }
+            Ok(())
+        });
+        // mpv با هر پرش زنجیره را از نو می‌سازد؛ عددهای تازه باید در متن آن هم باشند.
+        let id = self.id;
+        self.sound_timer
+            .start(TimerMode::SingleShot, SOUND_SETTLES, move || {
+                if let Some(this) = app::window(id) {
+                    this.build_sound();
+                }
+            });
+    }
+
+    /// ساختن زنجیره با عددهای کنونی؛ پیش از پرش یا باز شدن فیلم شنیده نمی‌شود.
+    fn build_sound(&self) {
+        let sound = self.wanted_sound();
+        if sound.is_plain() && !self.sound_ready.get() {
+            return;
+        }
+        self.sound_ready.set(true);
+        self.sound_timer.stop();
+        self.run(|p| p.set_sound_graph(&sound.graph()));
+    }
+
+    fn show_tuning(&self) {
+        let tuning = *self.tuning.borrow();
+        let (sound, look) = (tuning.sound, tuning.look);
+        let model = self.model();
+        model.set_sound(SoundValues {
+            voice: sound.voice,
+            level: sound.level,
+            bass: sound.bass,
+        });
+        let mood = Mood::of(&sound).and_then(|m| MOODS.iter().position(|x| *x == m));
+        model.set_mood(mood.map_or(-1, |i| i as i32));
+        model.set_bands(ModelRc::new(VecModel::from(sound.bands.to_vec())));
+        model.set_curve(curve(&sound.bands).into());
+        model.set_picture(PictureValues {
+            dark: look.dark,
+            vivid: look.vivid,
+            noise: look.noise,
+            sharp: look.sharp,
+            bright: look.bright,
+            contrast: look.contrast,
+            warm: look.warm,
+            saturation: look.saturation,
+        });
+    }
+
+    // --- باز کردن ---
+
+    pub fn is_empty(&self) -> bool {
+        self.playlist.borrow().current().is_none()
+    }
+
+    pub fn bring_to_front(&self) {
+        self.ui.window().set_minimized(false);
+        self.ui.window().with_winit_window(|w| w.focus_window());
+    }
+
+    /// باز کردن فایل از داخل همین پنجره، طبق تنظیم «باز کردن فایل جدید».
+    fn open_here(&self, files: &[PathBuf]) {
+        if files.is_empty() {
+            return;
+        }
+        if let Err(e) = app::open(files, OpenSource::Window { sender: self.id }) {
+            self.notify(&format!("پنجرهٔ جدید باز نشد: {e}"));
+        }
+    }
+
+    fn open_address(&self, address: &str) {
+        if is_web(address) {
+            self.load(Playlist::address(address));
+            if self.ui.get_panel() == Panel::Open {
+                self.show_panel(Panel::Open);
+            }
+        } else {
+            self.open_here(&[PathBuf::from(address)]);
+        }
+    }
+
+    fn open_web(&self, text: &str) {
+        let address = text.trim();
+        const KINDS: [&str; 7] = [
+            "http://", "https://", "rtsp://", "rtsps://", "rtmp://", "rtmps://", "srt://",
+        ];
+        let lower = address.to_ascii_lowercase();
+        let known = KINDS.iter().any(|k| lower.starts_with(k) && lower.len() > k.len() + 3);
+        if !known || address.contains(char::is_whitespace) {
+            self.model()
+                .set_web_note("نشانی کامل را بچسبانید؛ با https:// یا rtsp:// شروع می‌شود.".into());
+            return;
+        }
+        self.model().set_web_note("".into());
+        self.open_address(address);
+    }
+
+    /// فایل زیرنویس به ویدئوی باز افزوده می‌شود و بقیه باز می‌شوند.
+    fn receive_dropped(&self, files: Vec<PathBuf>) {
+        let (subtitles, videos): (Vec<_>, Vec<_>) = files.into_iter().partition(|f| {
+            f.extension()
+                .and_then(|e| e.to_str())
+                .is_some_and(|e| SUBTITLE_EXTENSIONS.contains(&e.to_ascii_lowercase().as_str()))
+        });
+        self.open_here(&videos);
+        if !videos.is_empty() || subtitles.is_empty() {
+            return;
+        }
+        if self.is_empty() {
+            self.notify("اول ویدئو را باز کنید، بعد زیرنویس را اضافه کنید.");
+        }
+        for file in subtitles {
+            self.run(|p| p.add_track(TrackKind::Subtitle, &file));
+        }
+    }
+
+    fn ask_for_track(self: &Rc<Self>, kind: TrackKind) {
+        let (title, extensions) = match kind {
+            TrackKind::Subtitle => ("افزودن زیرنویس", SUBTITLE_EXTENSIONS),
+            TrackKind::Audio => ("افزودن صدا یا دوبله", AUDIO_EXTENSIONS),
+        };
+        self.pick_files(title, extensions, move |this, files| {
+            for file in files {
+                this.run(|p| p.add_track(kind, &file));
+            }
+        });
+    }
+
+    fn ask_for_files(self: &Rc<Self>) {
+        self.pick_files("باز کردن ویدئو", VIDEO_EXTENSIONS, |this, files| {
+            this.open_here(&files);
+        });
+    }
+
+    fn pick_files(
+        self: &Rc<Self>,
+        title: &str,
+        extensions: &[&str],
+        then: impl FnOnce(Rc<Self>, Vec<PathBuf>) + 'static,
+    ) {
+        let mut dialog = rfd::AsyncFileDialog::new()
+            .set_title(title)
+            .add_filter("فایل‌های قابل استفاده", extensions)
+            .add_filter("همهٔ فایل‌ها", &["*"])
+            .set_parent(&self.ui.window().window_handle());
+        if let Some(folder) = self
+            .playlist
+            .borrow()
+            .current()
+            .and_then(|item| item.path.parent())
+        {
+            dialog = dialog.set_directory(folder);
+        }
+        let weak = Rc::downgrade(self);
+        let result = slint::spawn_local(async move {
+            let Some(files) = dialog.pick_files().await else {
+                return;
+            };
+            let files: Vec<_> = files.iter().map(|f| f.path().to_path_buf()).collect();
+            if let Some(this) = weak.upgrade() {
+                then(this, files);
+            }
+        });
+        if let Err(e) = result {
+            self.notify(&format!("پنجرهٔ انتخاب فایل باز نشد: {e}"));
+        }
+    }
+
+    pub fn load(&self, playlist: Playlist) {
+        let file = playlist.current().map(|item| item.path.clone());
+        self.playlist.replace(playlist);
+        if let Some(file) = file {
+            self.play(&file);
+        }
+    }
+
+    /// جابه‌جایی در فهرست؛ `step` می‌گوید جای پخش عوض شد یا نه.
+    fn go(&self, step: impl FnOnce(&mut Playlist) -> bool) {
+        let file = {
+            let mut playlist = self.playlist.borrow_mut();
+            if !step(&mut playlist) {
+                return;
+            }
+            playlist.current().map(|item| item.path.clone())
+        };
+        if let Some(file) = file {
+            self.play(&file);
+        }
+    }
+
+    fn play(&self, file: &Path) {
+        self.show_playlist();
+        if self.video.borrow().is_none() {
+            self.pending.replace(Some(file.to_path_buf()));
+            return;
+        }
+        self.remember();
+        self.end_replay();
+        self.forget_film();
+        let Some(address) = file.to_str() else {
+            self.notify(&PlayerError::InvalidPath.to_string());
+            return;
+        };
+        address.clone_into(&mut self.address.borrow_mut());
+        self.was_ended.set(false);
+
+        let memory = app::film(address);
+        if let Some(memory) = &memory
+            && !memory.tuning.is_empty()
+        {
+            self.tune(|t| *t = Tuning::from_changes(&memory.tuning));
+        }
+        let start = memory.and_then(|m| m.resume_at()).unwrap_or(0.0);
+        self.build_sound();
+        self.run(|p| p.open_address(address, start));
+        if start > 0.0 {
+            let from_start = self
+                .input
+                .bindings
+                .borrow()
+                .inputs(Action::FromStart)
+                .first()
+                .map(|i| format!("، {}: از اول", input_label(i)))
+                .unwrap_or_default();
+            self.notify(&format!("ادامه از {}{from_start}", clock(start)));
+        }
+    }
+
+    // --- شناخت فیلم ---
+
+    fn forget_film(&self) {
+        self.analysis.take();
+        self.reading.borrow().store(true, Ordering::Relaxed);
+        self.generation.set(self.generation.get() + 1);
+        self.film.replace(Film::default());
+        self.dialogue_tracks.set((None, None));
+        self.tracks.borrow_mut().clear();
+        self.hits.borrow_mut().clear();
+        self.query.borrow_mut().clear();
+        self.map_key.take();
+        self.model().set_position(0.0);
+        self.model().set_duration(0.0);
+        self.show_map();
+    }
+
+    /// فیلم روی دیسک در پس‌زمینه دیده و شنیده می‌شود؛ فیلم وب دوباره دانلود نمی‌شود.
+    fn study(&self) {
+        let address = self.address.borrow().clone();
+        if is_web(&address) || self.analysis.borrow().is_some() {
+            return;
+        }
+        let (id, generation) = (self.id, self.generation.get());
+        let analysis = Analysis::start(Path::new(&address), SCENES, move |finding| {
+            let _ = slint::invoke_from_event_loop(move || {
+                if let Some(this) = app::window(id)
+                    && this.generation.get() == generation
+                {
+                    this.film.borrow_mut().learn(finding);
+                    this.map_key.take();
+                }
+            });
+        });
+        self.analysis.replace(Some(analysis));
+    }
+
+    /// خواندن جمله‌های زیرنویس انتخاب‌شده (یا اولین زیرنویس) و یک زبان دیگر.
+    fn read_dialogue(&self) {
+        // زیرنویسی که «چی گفت؟» موقتاً روشن کرده است چیزی را عوض نمی‌کند.
+        if self.replay.borrow().is_some() {
+            return;
+        }
+        let address = PathBuf::from(&*self.address.borrow());
+        let tracks = self.tracks.borrow();
+        let subtitles: Vec<_> = tracks
+            .iter()
+            .filter(|t| t.kind == TrackKind::Subtitle)
+            .collect();
+        let main = subtitles
+            .iter()
+            .find(|t| t.selected)
+            .or(subtitles.first())
+            .copied();
+        let other = main.and_then(|main| {
+            subtitles
+                .iter()
+                .find(|t| t.id != main.id && t.language != main.language)
+                .copied()
+        });
+        let ids = (main.map(|t| t.id), other.map(|t| t.id));
+        if self.dialogue_tracks.replace(ids) == ids {
+            return;
+        }
+        // شمارهٔ زیرنویس داخل ویدئو بین زیرنویس‌های داخلی است.
+        let source = |track: &Track| match &track.external_file {
+            Some(file) => Source::File(PathBuf::from(file)),
+            None => Source::Inside(
+                address.clone(),
+                subtitles
+                    .iter()
+                    .filter(|t| t.external_file.is_none() && t.id <= track.id)
+                    .count(),
+            ),
+        };
+        let sources = [main.map(source), other.map(source)];
+        self.reading.borrow().store(true, Ordering::Relaxed);
+        let cancel = Arc::new(AtomicBool::new(false));
+        self.reading.replace(cancel.clone());
+        let id = self.id;
+        std::thread::spawn(move || {
+            for (i, source) in sources.into_iter().enumerate() {
+                let dialogue = source.map(|s| s.read(&cancel)).unwrap_or_default();
+                let cancel = cancel.clone();
+                let _ = slint::invoke_from_event_loop(move || {
+                    if cancel.load(Ordering::Relaxed) {
+                        return;
+                    }
+                    let Some(this) = app::window(id) else { return };
+                    {
+                        let mut film = this.film.borrow_mut();
+                        if i == 0 {
+                            film.dialogue = dialogue;
+                        } else {
+                            film.translation = dialogue;
+                        }
+                    }
+                    this.map_key.take();
+                    if this.ui.get_panel() == Panel::Find {
+                        let query = this.query.borrow().clone();
+                        this.find(&query);
+                    }
+                });
+            }
+        });
+    }
+
+    fn show_map(&self) {
+        let Some(player) = &self.player else { return };
+        let status = player.status();
+        let scale = self.ui.window().scale_factor() * self.zoom_of_ui();
+        let width = (self.ui.get_map_width() * self.ui.window().scale_factor()) as u32;
+        if width == 0 {
+            return;
+        }
+        let tuning = *self.tuning.borrow();
+        let (level, vivid) = if self.holding.get() {
+            (0.0, 0.0)
+        } else {
+            (tuning.sound.level, tuning.look.vivid + tuning.look.saturation)
+        };
+        let key = MapKey {
+            size: (width, (92.0 * scale) as u32),
+            duration: status.duration.to_bits(),
+            // هر خط نقشه چند پیکسل است؛ حرکت کمتر از آن دیده نمی‌شود.
+            played: (status.position / status.duration.max(1.0) * f64::from(width) / 4.0) as u64,
+            hover: self.hover.get().map(f32::to_bits),
+            level: level.to_bits(),
+            vivid: vivid.to_bits(),
+            delay: (status.subtitle_delay * 1000.0) as i64,
+        };
+        if self.map_key.borrow().as_ref() == Some(&key) {
+            return;
+        }
+        let hits = self.hits.borrow();
+        let map = self.film.borrow().draw_map(&MapView {
+            width: key.size.0,
+            height: key.size.1,
+            scale,
+            duration: status.duration,
+            position: status.position,
+            hover: self.hover.get(),
+            hits: (!self.query.borrow().is_empty()).then_some(hits.as_slice()),
+            level,
+            vivid,
+            subtitle_delay: status.subtitle_delay,
+        });
+        self.model().set_map(Image::from_rgba8(map));
+        self.map_key.replace(Some(key));
+    }
+
+    fn show_preview(&self) {
+        let Some(at) = self.hover.get() else { return };
+        let film = self.film.borrow();
+        let duration = self.player.as_ref().map_or(0.0, |p| p.status().duration);
+        let time = f64::from(at) * duration - self.subtitle_delay();
+        let line = film.dialogue.at(time).map(|l| l.text.clone());
+        let scene = film.scene(at.into()).map(Image::from_rgba8);
+        self.model().set_preview(scene.unwrap_or_default());
+        self.model()
+            .set_preview_line(line.unwrap_or_default().into());
+    }
+
+    // --- یاد فیلم‌ها ---
+
+    fn remember(&self) {
+        let Some(player) = &self.player else { return };
+        self.remembered.set(Instant::now());
+        let status = player.status();
+        let volume = status.volume.round() as u32;
+        if volume != settings().volume {
+            app::save_quietly(|s| s.volume = volume);
+        }
+        let address = self.address.borrow().clone();
+        if address.is_empty() || status.duration <= 0.0 || status.error.is_some() {
+            return;
+        }
+        let at = status.position / status.duration;
+        if let Some(scene) = self.film.borrow().scene(at)
+            && let Err(e) = save_frame(&address, &scene)
+        {
+            eprintln!("history: {e}");
+        }
+        app::remember(Memory {
+            address,
+            position: status.position,
+            duration: status.duration,
+            tuning: self.tuning.borrow().changes(),
+        });
+    }
+
+    fn show_films(&self) {
+        let entries: Vec<_> = recent_films()
+            .into_iter()
+            .map(|film| {
+                let name = Path::new(&film.address)
+                    .file_name()
+                    .map_or(film.address.clone(), |n| n.to_string_lossy().into_owned());
+                let web = is_web(&film.address);
+                let left = match film.resume_at() {
+                    Some(at) => format!("{} مانده", clock(film.duration - at)),
+                    None if film.position >= 1.0 && film.duration > 0.0 => "تمام شده".to_owned(),
+                    None => String::new(),
+                };
+                FilmEntry {
+                    name: if web { name } else { title_name(&name) }.into(),
+                    picture: Image::load_from_path(&frame_file(&film.address)).unwrap_or_default(),
+                    progress: (film.position / film.duration.max(1.0)).clamp(0.0, 1.0) as f32,
+                    left: left.into(),
+                    web,
+                }
+            })
+            .collect();
+        self.model().set_films(ModelRc::new(VecModel::from(entries)));
+    }
+
+    // --- وضعیت پخش ---
+
+    /// اجرای یک فرمان پخش و نشان دادن نتیجه یا خطای آن.
+    fn run(&self, command: impl FnOnce(&Player) -> Result<(), PlayerError>) {
+        let Some(player) = &self.player else { return };
+        if let Err(e) = command(player) {
+            self.notify(&e.to_string());
+        }
+        self.refresh();
+    }
+
+    /// رویدادهای تازهٔ mpv.
+    fn poll(self: &Rc<Self>) {
+        let Some(player) = &self.player else { return };
+        let poll = player.poll();
+        if poll.track_rejected {
+            self.notify("این فایل اضافه نشد. زیرنویس یا صدای قابل استفاده‌ای در آن نیست.");
+        }
+        if poll.ready {
+            // یک رندر فرصت دارد شیدرها را آماده کند؛ بعد زمان پخش جلو می‌رود.
+            self.ui.window().request_redraw();
+            let weak = Rc::downgrade(self);
+            Timer::single_shot(Duration::from_millis(80), move || {
+                if let Some(this) = weak.upgrade() {
+                    this.run(Player::begin);
+                    this.study();
+                }
+            });
+        }
+        self.refresh();
+        let ended = player.status().state == PlaybackState::Ended;
+        if ended && !self.was_ended.replace(ended) {
+            self.end_replay();
+            self.go(|list| list.go_next().is_some());
+        } else {
+            self.was_ended.set(ended);
+        }
+    }
+
+    /// هماهنگ کردن رابط با وضعیت پخش. ویژگی‌های بدون تغییر باعث بازترسیم نمی‌شوند.
+    fn refresh(&self) {
+        let Some(player) = &self.player else { return };
+        let status = player.status();
+        let model = self.model();
+        let playing = status.state == PlaybackState::Playing;
+        if playing && !model.get_playing() {
+            self.pointer_moved();
+        }
+        model.set_playing(playing);
+        model.set_volume(status.volume as f32);
+        model.set_muted(status.muted);
+        model.set_subtitle_delay(delay_label(status.subtitle_delay).into());
+        model.set_audio_delay(delay_label(status.audio_delay).into());
+        self.show_tracks(player.tracks());
+        let web = is_web(&self.address.borrow());
+        self.ui.set_message(
+            status
+                .error
+                .as_deref()
+                .map(|e| playback_error(e, web))
+                .unwrap_or_default()
+                .into(),
+        );
+        self.ui
+            .set_on_top(always_on_top(settings().always_on_top, status.state));
+        self.place_subtitles();
+    }
+
+    fn show_tracks(&self, tracks: Vec<Track>) {
+        if *self.tracks.borrow() == tracks {
+            return;
+        }
+        let entries = |kind| {
+            let entries: Vec<_> = tracks
+                .iter()
+                .filter(|t| t.kind == kind)
+                .enumerate()
+                .map(|(i, track)| TrackEntry {
+                    id: i32::try_from(track.id).unwrap_or_default(),
+                    label: track_label(track, i + 1).into(),
+                    selected: track.selected,
+                })
+                .collect();
+            entries
+        };
+        let subtitles = entries(TrackKind::Subtitle);
+        let model = self.model();
+        model.set_subtitle_shown(subtitles.iter().any(|t| t.selected));
+        model.set_subtitles(ModelRc::new(VecModel::from(subtitles)));
+        model.set_audios(ModelRc::new(VecModel::from(entries(TrackKind::Audio))));
+        self.tracks.replace(tracks);
+        self.read_dialogue();
+    }
+
+    fn tick(&self) {
+        let Some(player) = &self.player else { return };
+        let status = player.status();
+        let model = self.model();
+        model.set_position(status.position as f32);
+        model.set_duration(status.duration as f32);
+        let finished = self
+            .replay
+            .borrow()
+            .as_ref()
+            .is_some_and(|r| status.position - status.subtitle_delay > r.end + 0.25);
+        if finished {
+            self.end_replay();
+        }
+        if self.ui.get_controls_shown() || self.hover.get().is_some() {
+            self.show_map();
+        }
+        self.place_subtitles();
+        self.refresh_panel_state();
+        if self.remembered.get().elapsed() > REMEMBER_EVERY && model.get_playing() {
+            self.remember();
+        }
+        if status.buffering {
+            self.notify("در حال گرفتن فیلم از وب");
+        }
+        if std::env::var_os("MAKA_STATS").is_some() {
+            println!(
+                "window={} state={:?} t={:.2} dropped={} top={} speed={:.2} lines={} vol={} muted={} panel={:?} ring={} typing={} osd={:?} full={} tuning={:?}",
+                self.id,
+                status.state,
+                status.position,
+                status.dropped_frames,
+                self.ui.get_on_top(),
+                status.speed,
+                self.film.borrow().dialogue.lines().len(),
+                status.volume,
+                status.muted,
+                self.ui.get_panel(),
+                self.ui.get_ring(),
+                self.ui.get_typing(),
+                if self.ui.get_osd_shown() {
+                    self.ui.get_osd()
+                } else {
+                    Default::default()
+                },
+                self.ui.get_fullscreen(),
+                self.tuning.borrow().changes(),
+            );
+        }
+    }
+
+    fn refresh_panel_state(&self) {
+        let panel = self.ui.get_panel();
+        let comparing = self.ui.get_comparing();
+        let look_panel = matches!(panel, Panel::Picture | Panel::Enhance);
+        if comparing != (look_panel && !self.tuning.borrow().look.is_plain() && !self.holding.get())
+            || self.magnified.get() && panel != Panel::Enhance
+            || !self.query.borrow().is_empty() && panel != Panel::Find
+        {
+            self.refresh_comparison();
+        }
+        if panel == Panel::Picture {
+            self.want_histogram.set(true);
+            self.ui.window().request_redraw();
+        }
+    }
+
+    /// زیرنویس بالای کنترل‌ها بماند تا زیر آن‌ها پنهان نشود.
+    fn place_subtitles(&self) {
+        let window = self.ui.window();
+        let height = window.size().height as f32 / window.scale_factor();
+        let controls = 178.0 * self.zoom_of_ui();
+        let position = if self.ui.get_controls_shown() && height > controls {
+            f64::from(100.0 * (1.0 - controls / height)).round()
+        } else {
+            100.0
+        };
+        if let Some(player) = &self.player
+            && self.subtitle_position.replace(position) != position
+            && let Err(e) = player.set_subtitle_position(position)
+        {
+            eprintln!("subtitles: {e}");
+        }
+    }
+
+    fn show_playlist(&self) {
+        let playlist = self.playlist.borrow();
+        let entries: Vec<_> = playlist
+            .items()
+            .iter()
+            .enumerate()
+            .map(|(index, item)| PlaylistEntry {
+                name: display_name(&item.name).into(),
+                current: index == playlist.current_index(),
+            })
+            .collect();
+        let model = self.model();
+        model.set_playlist(ModelRc::new(VecModel::from(entries)));
+        model.set_has_previous(playlist.has_previous());
+        model.set_has_next(playlist.has_next());
+        model.set_has_file(playlist.current().is_some());
+        let title = playlist
+            .current()
+            .map(|item| format!("{} — Maka Player", title_name(&item.name)));
+        self.ui
+            .set_window_title(title.unwrap_or_else(|| "Maka Player".to_owned()).into());
+    }
+
+    pub fn show_settings(&self) {
+        let Settings {
+            always_on_top,
+            open_mode,
+            auto_add_folder_videos,
+            subtitle_size,
+            fine_scaling,
+            debanding,
+            ..
+        } = settings();
+        let model = self.model();
+        let mode = AlwaysOnTop::ALL.iter().position(|m| *m == always_on_top);
+        model.set_top_mode(mode.map_or(0, |i| i as i32));
+        model.set_new_window(open_mode == OpenMode::NewWindow);
+        model.set_auto_add(auto_add_folder_videos);
+        model.set_subtitle_size(i32::try_from(subtitle_size).unwrap_or(100));
+        model.set_fine_scaling(fine_scaling);
+        model.set_debanding(debanding);
+        self.show_keys();
+        self.run(|p| {
+            p.set_subtitle_size(subtitle_size.into())?;
+            p.set_fine_scaling(fine_scaling)?;
+            p.set_debanding(debanding)
+        });
+    }
+
+    pub fn show_key_entries(&self, bindings: &Bindings) {
+        let entries: Vec<_> = Action::ALL
+            .iter()
+            .map(|action| {
+                let label = |slot: usize| {
+                    bindings
+                        .inputs(*action)
+                        .get(slot)
+                        .map(|i: &String| input_label(i))
+                        .unwrap_or_default()
+                };
+                KeyEntry {
+                    title: action.title().into(),
+                    first: label(0).into(),
+                    second: label(1).into(),
+                }
+            })
+            .collect();
+        self.model().set_keys(ModelRc::new(VecModel::from(entries)));
+    }
+
+    /// نشان دادن کنترل‌ها و پنهان کردن دوباره پس از چند ثانیه بی‌حرکتی.
+    pub fn pointer_moved(&self) {
+        self.ui.set_pointer_active(true);
+        if self.magnified.get() {
+            self.ui.window().request_redraw();
+        }
+        self.place_subtitles();
+        let ui = self.ui.as_weak();
+        self.hide_timer
+            .start(TimerMode::SingleShot, HIDE_CONTROLS_AFTER, move || {
+                if let Some(ui) = ui.upgrade() {
+                    ui.set_pointer_active(false);
+                }
+            });
+    }
+
+    /// بازخورد بزرگ و کوتاه یک کار.
+    fn osd(&self, icon: &str, text: &str, bar: Option<f64>) {
+        self.ui.set_osd_icon(icon.into());
+        self.ui.set_osd(text.into());
+        self.ui.set_osd_bar(bar.map_or(-1.0, |b| b as f32));
+        self.ui.set_osd_shown(true);
+        let ui = self.ui.as_weak();
+        self.osd_timer
+            .start(TimerMode::SingleShot, OSD_TIME, move || {
+                if let Some(ui) = ui.upgrade() {
+                    ui.set_osd_shown(false);
+                }
+            });
+    }
+
+    pub fn notify(&self, text: &str) {
+        self.ui.set_notice(text.into());
+        let ui = self.ui.as_weak();
+        self.notice_timer
+            .start(TimerMode::SingleShot, NOTICE_TIME, move || {
+                if let Some(ui) = ui.upgrade() {
+                    ui.set_notice("".into());
+                }
+            });
+    }
+}
+
+/// جایی که جمله‌های یک زیرنویس از آن خوانده می‌شود.
+enum Source {
+    File(PathBuf),
+    /// شماره بین زیرنویس‌های داخل ویدئو
+    Inside(PathBuf, usize),
+}
+
+impl Source {
+    fn read(self, cancel: &AtomicBool) -> Dialogue {
+        let read = match &self {
+            Self::File(file) => Dialogue::from_file(file),
+            Self::Inside(video, _) if is_web(&video.to_string_lossy()) => return Dialogue::default(),
+            Self::Inside(video, number) => {
+                Dialogue::from_video(video, *number, &|| cancel.load(Ordering::Relaxed))
+            }
+        };
+        read.unwrap_or_else(|e| {
+            eprintln!("dialogue: {e}");
+            Dialogue::default()
+        })
+    }
+}
+
+/// فیلم‌هایی که هنوز باز شدنی‌اند، تازه‌ترین اول.
+fn recent_films() -> Vec<Memory> {
+    app::films()
+        .into_iter()
+        .filter(|f| is_web(&f.address) || Path::new(&f.address).is_file())
+        .take(RECENT)
+        .collect()
+}
+
+/// قلم برنامه روی دیسک، تا زیرنویس‌ها هم با همان نوشته شوند.
+fn subtitle_font() -> std::io::Result<PathBuf> {
+    const FONT: &[u8] = include_bytes!("../ui/fonts/Vazirmatn-Medium.ttf");
+    let folder = default_settings_path().with_file_name("fonts");
+    let file = folder.join("Vazirmatn-Medium.ttf");
+    if std::fs::metadata(&file).map_or(0, |m| m.len()) != FONT.len() as u64 {
+        std::fs::create_dir_all(&folder)?;
+        std::fs::write(&file, FONT)?;
+    }
+    Ok(folder)
+}
+
+fn frames_folder() -> PathBuf {
+    default_settings_path().with_file_name("frames")
+}
+
+fn frame_file(address: &str) -> PathBuf {
+    let mut hasher = DefaultHasher::new();
+    address.hash(&mut hasher);
+    frames_folder().join(format!("{:016x}.png", hasher.finish()))
+}
+
+/// آخرین صحنهٔ دیده‌شده، برای کارت «ادامهٔ تماشا».
+fn save_frame(address: &str, picture: &SharedPixelBuffer<Rgba8Pixel>) -> std::io::Result<()> {
+    std::fs::create_dir_all(frames_folder())?;
+    let file = std::fs::File::create(frame_file(address))?;
+    let mut encoder = png::Encoder::new(
+        std::io::BufWriter::new(file),
+        picture.width(),
+        picture.height(),
+    );
+    encoder.set_color(png::ColorType::Rgba);
+    encoder.set_depth(png::BitDepth::Eight);
+    let mut writer = encoder.write_header().map_err(std::io::Error::other)?;
+    writer
+        .write_image_data(picture.as_bytes())
+        .map_err(std::io::Error::other)
+}
+
+/// نمودار پخش نور در سه رنگ، از نمونهٔ کوچک تصویر نمایش‌داده‌شده.
+fn draw_histogram(sample: &[u8]) -> Image {
+    const COLUMNS: usize = 64;
+    const SCALE: usize = 6;
+    const HEIGHT: usize = 78;
+    let mut counts = [[0f32; COLUMNS]; 3];
+    for pixel in sample.as_chunks::<4>().0 {
+        for (channel, value) in counts.iter_mut().zip(pixel) {
+            channel[usize::from(*value) * COLUMNS / 256] += 1.0;
+        }
+    }
+    let width = COLUMNS * SCALE;
+    let mut picture = SharedPixelBuffer::<Rgba8Pixel>::new(width as u32, HEIGHT as u32);
+    let pixels = picture.make_mut_slice();
+    pixels.fill(Rgba8Pixel::new(0, 0, 0, 0));
+    for x in 0..width {
+        let at = x as f32 / width as f32 * (COLUMNS - 1) as f32;
+        let (left, part) = (at as usize, at.fract());
+        let tall = counts.map(|c| {
+            let value = c[left] * (1.0 - part) + c[(left + 1).min(COLUMNS - 1)] * part;
+            (value.sqrt() * 3.0).min(HEIGHT as f32 - 6.0)
+        });
+        for y in 0..HEIGHT {
+            let on = tall.map(|t| (HEIGHT - y) as f32 <= t);
+            if on.contains(&true) {
+                let level = |on: bool| if on { 226 } else { 58 };
+                pixels[y * width + x] =
+                    Rgba8Pixel::new(level(on[0]), level(on[1]), level(on[2]), 205);
+            }
+        }
+    }
+    Image::from_rgba8(picture)
+}
+
+/// تأخیر بعدی؛ گام صفر یعنی بدون تأخیر.
+fn next_delay(current: f64, step: i32) -> f64 {
+    if step == 0 {
+        return 0.0;
+    }
+    // گرد کردن، تا خطای جمع اعشاری روی هم جمع نشود.
+    ((current / DELAY_STEP).round() + f64::from(step)) * DELAY_STEP
+}
+
+fn next_size(current: u32, step: i32) -> u32 {
+    if step == 0 {
+        return 100;
+    }
+    current
+        .saturating_add_signed(step * SIZE_STEP)
+        .clamp(*SUBTITLE_SIZES.start(), *SUBTITLE_SIZES.end())
+}
+
+fn place_window(window: &WinitWindow, id: WindowId) {
+    let Some(monitor) = window
+        .current_monitor()
+        .or_else(|| window.primary_monitor())
+    else {
+        return;
+    };
+    let scale = monitor.scale_factor();
+    let screen = monitor.size().to_logical::<f64>(scale);
+    let origin = monitor.position().to_logical::<f64>(scale);
+    let (x, y, width, height) = initial_place((screen.width, screen.height), id);
+    let _ = window.request_inner_size(LogicalSize::new(width, height));
+    window.set_outer_position(LogicalPosition::new(origin.x + x, origin.y + y));
+}
+
+/// جا و اندازهٔ آغازین پنجره در نمایشگر: وسط، با جابه‌جایی کوچک برای پنجره‌های بعدی.
+fn initial_place((width, height): (f64, f64), id: WindowId) -> (f64, f64, f64, f64) {
+    /// جای نوار عنوان و نوار وظیفه.
+    const RESERVED: f64 = 100.0;
+    const STEP: f64 = 28.0;
+    const STEPS: u64 = 3;
+    let room = height - RESERVED - STEP * (STEPS - 1) as f64;
+    let h = room.min(700.0).min(width * 0.85 / 1.7).max(360.0);
+    let w = (h * 1.7).max(640.0);
+    let offset = ((id - 1) % STEPS) as f64 * STEP;
+    let x = ((width - w) / 2.0).max(0.0) + offset;
+    let y = ((room - h) / 2.0).max(0.0) + offset;
+    (x, y, w, h)
+}
+
+/// علت پخش نشدن، با زبانی که بیننده بتواند کاری برایش بکند.
+fn playback_error(reason: &str, web: bool) -> String {
+    match reason {
+        "loading failed" if web => {
+            "این نشانی باز نشد. اینترنت و درستی نشانی را بررسی کنید.".into()
+        }
+        "unrecognized file format" if web => {
+            "در این نشانی ویدئو نیست. لینک مستقیم فیلم یا پخش زنده لازم است.".into()
+        }
+        "unrecognized file format" => "این فایل ویدئو نیست یا قالب آن شناخته نشد.".into(),
+        "no audio or video data played" => "در این فایل صدا یا تصویر قابل پخشی پیدا نشد.".into(),
+        "loading failed" => "این فایل باز نشد. شاید جابه‌جا یا حذف شده باشد.".into(),
+        other => format!("این فایل پخش نشد: {other}"),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{initial_place, next_delay, next_size};
+
+    #[test]
+    fn delay_and_size_steps_stay_exact_and_in_range() {
+        let mut delay = 0.0;
+        for _ in 0..30 {
+            delay = next_delay(delay, 1);
+        }
+        assert!((delay - 3.0_f64).abs() < 1e-9);
+        assert_eq!(next_delay(delay, 0), 0.0);
+        assert_eq!(next_size(200, 1), 200);
+        assert_eq!(next_size(50, -1), 50);
+        assert_eq!(next_size(150, 0), 100);
+        assert_eq!(next_size(100, -1), 90);
+    }
+
+    #[test]
+    fn windows_open_above_the_taskbar() {
+        // 2560x1440 با بزرگ‌نمایی ۲۰۰٪، 1920x1080 با ۱۰۰٪ و 1366x768.
+        for screen in [(1280.0, 720.0), (1920.0, 1080.0), (1366.0, 768.0)] {
+            for id in 1..=4 {
+                let (x, y, w, h) = initial_place(screen, id);
+                let title_and_taskbar = 32.0 + 48.0;
+                assert!(x >= 0.0 && x + w <= screen.0, "{screen:?} {id}");
+                assert!(
+                    y >= 0.0 && y + h + title_and_taskbar <= screen.1,
+                    "{screen:?} {id}"
+                );
+            }
+        }
+    }
+}

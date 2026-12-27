@@ -5,4 +5,4 @@ edition.workspace = true
 license.workspace = true
 authors.workspace = true
 repository.workspace = true
-description = "بهبود و پردازش تصویر (Nova Enhance)"
+description = "اصلاح نور، رنگ و کیفیت تصویر"

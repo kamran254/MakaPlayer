@@ -107,6 +107,12 @@ const OPTIONS: &[(&str, &str)] = &[
     ("sub-auto", "exact"),
     // زیرنویس‌های قدیمی فارسی یونیکد نیستند؛ فایل UTF-8 همچنان همان UTF-8 خوانده می‌شود.
     ("sub-codepage", "cp1256"),
+    // جهت هر جمله از خود متن شناخته شود، تا نقطهٔ پایان فارسی به آخر جمله برود.
+    ("sub-ass-force-style", "Encoding=-1"),
+    ("sub-font-size", "44"),
+    ("sub-border-size", "2.2"),
+    ("sub-shadow-offset", "1"),
+    ("sub-shadow-color", "#80000000"),
     ("slang", PERSIAN),
     ("volume-max", "100"),
     // بدون دستگاه صدا هم ویدئو پخش شود و ترک صدا انتخاب‌شده بماند.
@@ -131,6 +137,10 @@ const OBSERVED: &[(&CStr, c_int)] = &[
     (c"frame-drop-count", sys::FORMAT_DOUBLE),
     (c"sub-delay", sys::FORMAT_DOUBLE),
     (c"audio-delay", sys::FORMAT_DOUBLE),
+    (c"speed", sys::FORMAT_DOUBLE),
+    (c"dwidth", sys::FORMAT_DOUBLE),
+    (c"dheight", sys::FORMAT_DOUBLE),
+    (c"paused-for-cache", sys::FORMAT_FLAG),
     (c"track-list", sys::FORMAT_NODE),
 ];
 
@@ -143,6 +153,11 @@ pub struct Status {
     pub volume: f64,
     pub muted: bool,
     pub dropped_frames: u64,
+    pub speed: f64,
+    /// اندازهٔ نمایش تصویر؛ تا پیش از اولین فریم صفر است.
+    pub picture: (f64, f64),
+    /// پخش از وب منتظر رسیدن داده است.
+    pub buffering: bool,
     /// ثانیه؛ عدد مثبت یعنی دیرتر از تصویر.
     pub subtitle_delay: f64,
     pub audio_delay: f64,
@@ -165,6 +180,10 @@ struct Model {
     volume: f64,
     muted: bool,
     dropped: f64,
+    speed: f64,
+    width: f64,
+    height: f64,
+    buffering: bool,
     subtitle_delay: f64,
     audio_delay: f64,
     tracks: Vec<Track>,
@@ -186,6 +205,10 @@ impl Default for Model {
             volume: 100.0,
             muted: false,
             dropped: 0.0,
+            speed: 1.0,
+            width: 0.0,
+            height: 0.0,
+            buffering: false,
             subtitle_delay: 0.0,
             audio_delay: 0.0,
             tracks: Vec::new(),
@@ -202,6 +225,7 @@ impl Model {
             wants_play: true,
             volume: self.volume,
             muted: self.muted,
+            speed: self.speed,
             subtitles_off: self.subtitles_off,
             ..Self::default()
         };
@@ -232,6 +256,7 @@ impl Model {
             "pause" => self.paused = value.unwrap_or(self.paused),
             "eof-reached" => self.ended = value.unwrap_or(false),
             "mute" => self.muted = value.unwrap_or(self.muted),
+            "paused-for-cache" => self.buffering = value.unwrap_or(false),
             _ => {}
         }
     }
@@ -241,6 +266,9 @@ impl Model {
             "time-pos" => self.position = value.unwrap_or(0.0),
             "duration" => self.duration = value.unwrap_or(0.0),
             "volume" => self.volume = value.unwrap_or(self.volume),
+            "speed" => self.speed = value.unwrap_or(self.speed),
+            "dwidth" => self.width = value.unwrap_or(0.0),
+            "dheight" => self.height = value.unwrap_or(0.0),
             "sub-delay" => self.subtitle_delay = value.unwrap_or(0.0),
             "audio-delay" => self.audio_delay = value.unwrap_or(0.0),
             "frame-drop-count" => self.dropped = value.unwrap_or(0.0),
@@ -257,6 +285,9 @@ pub struct Poll {
     /// فایلی که با [`Player::add_track`] داده شد زیرنویس یا صدای قابل استفاده‌ای نداشت.
     pub track_rejected: bool,
 }
+
+/// نام زنجیرهٔ صدا در mpv.
+const SOUND: &str = "maka";
 
 /// نشانهٔ پاسخ [`Player::add_track`] در رویدادهای mpv.
 const ADD_TRACK: u64 = 1;
@@ -315,7 +346,11 @@ impl Player {
     ///
     /// باید پس از ساخت [`VideoRenderer`] صدا زده شود، وگرنه mpv تصویر را کنار می‌گذارد.
     pub fn open(&self, file: &Path) -> Result<(), PlayerError> {
-        let file = file.to_str().ok_or(PlayerError::InvalidPath)?;
+        self.open_address(file.to_str().ok_or(PlayerError::InvalidPath)?, 0.0)
+    }
+
+    /// مثل [`Player::open`]، برای نشانی وب یا ادامه از ثانیهٔ `start`.
+    pub fn open_address(&self, address: &str, start: f64) -> Result<(), PlayerError> {
         self.model.borrow_mut().opening();
         // با مکث باز می‌شود تا آماده شدن پردازندهٔ گرافیک فریم‌های اول را نیندازد.
         self.set_flag("pause", true)?;
@@ -329,7 +364,8 @@ impl Player {
         self.set_text("aid", "auto")?;
         self.set_subtitle_delay(0.0)?;
         self.set_audio_delay(0.0)?;
-        self.command(&["loadfile", file, "replace"])
+        self.set_text("start", &format!("{:.3}", start.max(0.0)))?;
+        self.command(&["loadfile", address, "replace"])
     }
 
     /// شروع واقعی پخش پس از نمایش اولین فریم.
@@ -381,7 +417,54 @@ impl Player {
         if !self.model.borrow().loaded {
             return Ok(());
         }
-        self.command(&["seek", &seconds.to_string(), "relative"])
+        self.command(&["seek", &seconds.to_string(), "relative+exact"])
+    }
+
+    /// پرش دقیق به یک لحظه، برای شروع یک جمله؛ کمی کندتر از [`Player::seek_to`].
+    pub fn seek_exactly(&self, seconds: f64) -> Result<(), PlayerError> {
+        if !self.model.borrow().loaded {
+            return Ok(());
+        }
+        self.command(&["seek", &seconds.max(0.0).to_string(), "absolute+exact"])
+    }
+
+    pub fn play(&self) -> Result<(), PlayerError> {
+        match self.status().state {
+            PlaybackState::Paused | PlaybackState::Ended => self.toggle_pause(),
+            _ => Ok(()),
+        }
+    }
+
+    /// سرعت پخش؛ زیر و بمی صدا عوض نمی‌شود.
+    pub fn set_speed(&self, speed: f64) -> Result<(), PlayerError> {
+        self.set_number("speed", speed.clamp(0.25, 4.0))
+    }
+
+    /// زنجیرهٔ فیلتر صدا به زبان FFmpeg؛ بعد با [`Player::tune_sound`] زنده تنظیم می‌شود.
+    pub fn set_sound_graph(&self, graph: &str) -> Result<(), PlayerError> {
+        self.set_text("af", &format!("@{SOUND}:lavfi=[{graph}]"))
+    }
+
+    /// عوض کردن یک عدد در فیلتر `filter` (مثل `volume@main`) بدون قطع شدن صدا.
+    pub fn tune_sound(&self, filter: &str, name: &str, value: f32) -> Result<(), PlayerError> {
+        self.command(&["af-command", SOUND, name, &value.to_string(), filter])
+    }
+
+    /// بزرگ‌نمایی دقیق‌تر با کار بیشتر برای پردازندهٔ گرافیک.
+    pub fn set_fine_scaling(&self, on: bool) -> Result<(), PlayerError> {
+        let (scale, chroma) = if on {
+            ("ewa_lanczossharp", "ewa_lanczossoft")
+        } else {
+            ("bilinear", "bilinear")
+        };
+        self.set_text("scale", scale)?;
+        self.set_text("cscale", chroma)?;
+        self.set_flag("sigmoid-upscaling", on)
+    }
+
+    /// صاف کردن پله‌های رنگ در آسمان و سایه‌ها.
+    pub fn set_debanding(&self, on: bool) -> Result<(), PlayerError> {
+        self.set_flag("deband", on)
     }
 
     pub fn set_volume(&self, volume: f64) -> Result<(), PlayerError> {
@@ -402,8 +485,31 @@ impl Player {
         self.set_number("sub-scale", percent.clamp(10.0, 1000.0) / 100.0)
     }
 
+    /// قلم زیرنویس‌هایی که خودشان قلم ندارند، از پوشه‌ای که فایل آن را دارد.
+    pub fn set_subtitle_font(&self, family: &str, folder: &Path) -> Result<(), PlayerError> {
+        let folder = folder.to_str().ok_or(PlayerError::InvalidPath)?;
+        self.set_text("sub-fonts-dir", folder)?;
+        self.set_text("sub-font", family)
+    }
+
     pub fn set_subtitle_delay(&self, seconds: f64) -> Result<(), PlayerError> {
         self.set_number("sub-delay", seconds)
+    }
+
+    /// نشان دادن موقت یک زیرنویس، بی‌آنکه انتخاب بیننده برای فیلم بعد عوض شود.
+    pub fn peek_subtitle(&self, id: Option<i64>) -> Result<(), PlayerError> {
+        match id {
+            Some(id) => self.set_text("sid", &id.to_string()),
+            None => self.set_text("sid", "no"),
+        }
+    }
+
+    /// زیرنویس دومی که بالای تصویر هم‌زمان دیده می‌شود.
+    pub fn set_second_subtitle(&self, id: Option<i64>) -> Result<(), PlayerError> {
+        match id {
+            Some(id) => self.set_text("secondary-sid", &id.to_string()),
+            None => self.set_text("secondary-sid", "no"),
+        }
     }
 
     pub fn set_audio_delay(&self, seconds: f64) -> Result<(), PlayerError> {
@@ -467,6 +573,9 @@ impl Player {
             volume: model.volume,
             muted: model.muted,
             dropped_frames: model.dropped as u64,
+            speed: model.speed,
+            picture: (model.width, model.height),
+            buffering: model.buffering,
             subtitle_delay: model.subtitle_delay,
             audio_delay: model.audio_delay,
             error: model.error.clone(),
@@ -768,5 +877,67 @@ mod tests {
         m.number("time-pos", None);
         m.number("volume", None);
         assert_eq!((m.position, m.volume), (0.0, 40.0));
+    }
+
+    /// صدای بم با فرمان زنده بلندتر می‌شود، بدون ساخت دوبارهٔ زنجیره.
+    #[test]
+    fn sound_filters_are_tuned_while_the_file_is_open() {
+        use std::time::{Duration, Instant};
+
+        let folder = tempfile::tempdir().unwrap();
+        let (input, output) = (folder.path().join("in.wav"), folder.path().join("out.wav"));
+        let rate = 48_000u32;
+        let samples: Vec<u8> = (0..rate * 2)
+            .map(|i| f64::from(i) * 60.0 * std::f64::consts::TAU / f64::from(rate))
+            .flat_map(|angle| ((angle.sin() * 3000.0) as i16).to_le_bytes())
+            .collect();
+        let mut wav = b"RIFF".to_vec();
+        wav.extend((36 + samples.len() as u32).to_le_bytes());
+        wav.extend(b"WAVEfmt \x10\0\0\0\x01\0\x01\0");
+        wav.extend(rate.to_le_bytes());
+        wav.extend((rate * 2).to_le_bytes());
+        wav.extend(b"\x02\0\x10\0data");
+        wav.extend((samples.len() as u32).to_le_bytes());
+        wav.extend(samples);
+        std::fs::write(&input, wav).unwrap();
+
+        let Ok(player) = Player::new(|| {}) else {
+            eprintln!("libmpv is not installed; skipped");
+            return;
+        };
+        player.set_text("ao", "pcm").unwrap();
+        player
+            .set_text("ao-pcm-file", output.to_str().unwrap())
+            .unwrap();
+        player.set_text("audio-format", "s16").unwrap();
+        player
+            .set_sound_graph("lowshelf@bass=f=95:g=0,equalizer@high=f=3000:g=0")
+            .unwrap();
+        player.open(&input).unwrap();
+        let until = |done: &dyn Fn() -> bool| {
+            let began = Instant::now();
+            while !done() {
+                player.poll();
+                assert!(began.elapsed() < Duration::from_secs(10), "too slow");
+                std::thread::sleep(Duration::from_millis(5));
+            }
+        };
+        until(&|| player.model.borrow().loaded);
+        std::thread::sleep(Duration::from_millis(200));
+        player.tune_sound("lowshelf@bass", "g", 12.0).unwrap();
+        std::thread::sleep(Duration::from_millis(100));
+        player.begin().unwrap();
+        until(&|| player.status().state == PlaybackState::Ended);
+        drop(player);
+
+        let heard = std::fs::read(&output).unwrap();
+        let peak = heard[heard.len() * 9 / 10 & !1..]
+            .as_chunks::<2>()
+            .0
+            .iter()
+            .map(|b| i16::from_le_bytes(*b).unsigned_abs())
+            .max()
+            .unwrap();
+        assert!(peak > 7000, "peak {peak}");
     }
 }

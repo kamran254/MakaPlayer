@@ -2,14 +2,18 @@
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 
 mod app;
+mod film;
+mod input;
 mod labels;
 mod single;
+mod tuning;
 mod video;
+mod window;
 
 use std::error::Error;
 
 use maka_core::extract_file_args;
-use maka_settings::{SettingsStore, default_settings_path};
+use maka_settings::{History, SettingsStore, default_settings_path};
 use single::Instance;
 
 fn main() -> Result<(), Box<dyn Error>> {
@@ -31,7 +35,9 @@ fn main() -> Result<(), Box<dyn Error>> {
         .require_opengl()
         .select()?;
 
-    app::init(SettingsStore::open(default_settings_path()));
+    let settings = default_settings_path();
+    let history = History::open(settings.with_file_name("history.toml"));
+    app::init(SettingsStore::open(settings), history);
     app::open_from_os(&files)?;
     if let Some(listener) = listener {
         single::listen(listener, |files, done| {

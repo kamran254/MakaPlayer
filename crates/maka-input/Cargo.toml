@@ -5,4 +5,4 @@ edition.workspace = true
 license.workspace = true
 authors.workspace = true
 repository.workspace = true
-description = "شخصی‌سازی میان‌برهای موس و کیبورد"
+description = "کارها و میان‌برهای موس و صفحه‌کلید"

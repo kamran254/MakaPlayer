@@ -15,10 +15,15 @@ path = "src/main.rs"
 [dependencies]
 glow = "0.17"
 interprocess = "2.4"
+maka-audio = { path = "../maka-audio" }
 maka-core = { path = "../maka-core" }
+maka-input = { path = "../maka-input" }
 maka-library = { path = "../maka-library" }
 maka-player = { path = "../maka-player" }
 maka-settings = { path = "../maka-settings" }
+maka-subtitle = { path = "../maka-subtitle" }
+maka-video = { path = "../maka-video" }
+png = "0.18"
 rfd = "0.18"
 slint = { version = "1.19.1", features = ["raw-window-handle-06", "unstable-winit-030"] }
 

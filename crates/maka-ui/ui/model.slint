@@ -1,0 +1,102 @@
+// داده‌ها و فرمان‌هایی که بین برنامه و رابط رد و بدل می‌شود.
+
+export enum Panel { none, sound, picture, enhance, find, tracks, playlist, open, settings, keys }
+
+export struct PlaylistEntry { name: string, current: bool }
+export struct TrackEntry { id: int, label: string, selected: bool }
+// یک جملهٔ پیدا شده و صحنهٔ آن
+export struct Hit { text: string, time: float, picture: image }
+export struct FilmEntry { name: string, picture: image, progress: float, left: string, web: bool }
+export struct KeyEntry { title: string, first: string, second: string }
+
+export struct SoundValues { voice: float, level: float, bass: float }
+export struct PictureValues {
+    dark: float, vivid: float, noise: float, sharp: float,
+    bright: float, contrast: float, warm: float, saturation: float,
+}
+
+export global Player {
+    // پخش
+    in property <bool> has-file;
+    in property <bool> playing;
+    in property <bool> muted;
+    in property <float> volume;
+    in property <float> position;
+    in property <float> duration;
+    in property <float> speed: 1;
+    in property <bool> replaying;
+
+    // نقشهٔ فیلم
+    in property <image> map;
+    in property <float> known: 0;
+    in property <image> preview;
+    in property <string> preview-line;
+
+    // فهرست‌ها
+    in property <[PlaylistEntry]> playlist;
+    in property <bool> has-previous;
+    in property <bool> has-next;
+    in property <[FilmEntry]> films;
+    in property <[TrackEntry]> subtitles;
+    in property <[TrackEntry]> audios;
+    in property <bool> subtitle-shown;
+    in property <string> subtitle-delay;
+    in property <string> audio-delay;
+    in property <int> subtitle-size;
+    in property <[Hit]> hits;
+    in property <string> hits-title;
+
+    // صدا و تصویر
+    in property <SoundValues> sound;
+    in property <int> mood: 0;
+    in property <[float]> bands;
+    in property <string> curve;
+    in property <PictureValues> picture;
+    in property <image> histogram;
+    in property <bool> fine-scaling;
+    in property <bool> debanding;
+    in property <bool> magnified;
+
+    // تنظیمات
+    in property <int> top-mode;
+    in property <bool> new-window;
+    in property <bool> auto-add;
+    in property <[KeyEntry]> keys;
+    // کار و جایی که منتظر کلید تازه است؛ منفی یعنی هیچ
+    in property <int> recording: -1;
+    in property <int> recording-slot;
+    in property <string> keys-note;
+    in property <string> web-note;
+
+    // نام کار در maka-input
+    callback run(string);
+    callback seek(float);
+    callback hover(float);
+    callback set-volume(float);
+    callback tune(string, float);
+    callback set-band(int, float);
+    callback choose-mood(int);
+    callback hold(bool);
+    callback reset(Panel);
+    callback magnify();
+    callback select(int);
+    callback choose-file();
+    callback open-web(string);
+    callback open-film(int);
+    callback clear-films();
+    callback find(string);
+    callback choose-hit(int);
+    callback choose-subtitle(int);
+    callback choose-audio(int);
+    callback add-subtitle();
+    callback add-audio();
+    callback step-subtitle-delay(int);
+    callback step-audio-delay(int);
+    callback step-subtitle-size(int);
+    callback choose-top-mode(int);
+    callback choose-new-window(bool);
+    callback toggle-auto-add();
+    callback toggle-fine-scaling();
+    callback toggle-debanding();
+    callback record(int, int);
+}

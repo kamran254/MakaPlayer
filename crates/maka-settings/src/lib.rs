@@ -9,7 +9,12 @@
 //! مقادیر نامعتبر در فایل تنظیمات نادیده گرفته می‌شوند و فقط همان فیلد به
 //! پیش‌فرض برمی‌گردد؛ بقیهٔ تنظیمات سالم می‌مانند.
 
+mod history;
+
+pub use history::{Film, History};
+
 use serde::{Deserialize, Serialize};
+use std::collections::BTreeMap;
 use std::fs;
 use std::io;
 use std::path::{Path, PathBuf};
@@ -87,6 +92,14 @@ pub struct Settings {
     pub auto_add_folder_videos: bool,
     /// اندازهٔ متن زیرنویس، بر حسب درصد اندازهٔ عادی.
     pub subtitle_size: u32,
+    /// بلندی صدا، ۰ تا ۱۰۰؛ برای بار بعد به یاد می‌ماند.
+    pub volume: u32,
+    /// بزرگ‌نمایی باکیفیت تصویر
+    pub fine_scaling: bool,
+    /// صاف کردن پله‌های رنگ
+    pub debanding: bool,
+    /// ورودی هر کار، فقط آن‌ها که با حالت اولیه فرق دارند.
+    pub keys: BTreeMap<String, Vec<String>>,
 }
 
 /// بازهٔ مجاز [`Settings::subtitle_size`].
@@ -99,6 +112,10 @@ impl Default for Settings {
             open_mode: OpenMode::Replace,
             auto_add_folder_videos: true,
             subtitle_size: 100,
+            volume: 90,
+            fine_scaling: false,
+            debanding: false,
+            keys: BTreeMap::new(),
         }
     }
 }
@@ -134,6 +151,30 @@ impl Settings {
             && SUBTITLE_SIZES.contains(&value)
         {
             settings.subtitle_size = value;
+        }
+        if let Some(value) = table.get("volume").and_then(|v| v.as_integer())
+            && (0..=100).contains(&value)
+        {
+            settings.volume = value as u32;
+        }
+        for (name, field) in [
+            ("fine_scaling", &mut settings.fine_scaling),
+            ("debanding", &mut settings.debanding),
+        ] {
+            if let Some(value) = table.get(name).and_then(|v| v.as_bool()) {
+                *field = value;
+            }
+        }
+        if let Some(keys) = table.get("keys").and_then(|v| v.as_table()) {
+            for (action, inputs) in keys {
+                let Some(inputs) = inputs.as_array() else {
+                    continue;
+                };
+                let inputs = inputs.iter().filter_map(|i| i.as_str());
+                settings
+                    .keys
+                    .insert(action.clone(), inputs.map(str::to_owned).collect());
+            }
         }
 
         settings
@@ -192,15 +233,19 @@ impl SettingsStore {
         self.save()
     }
 
-    /// نوشتن اتمیک: ابتدا فایل موقت کنار فایل اصلی، سپس جایگزینی.
     pub fn save(&self) -> io::Result<()> {
-        if let Some(parent) = self.path.parent() {
-            fs::create_dir_all(parent)?;
-        }
-        let tmp = self.path.with_extension("toml.tmp");
-        fs::write(&tmp, self.settings.to_toml())?;
-        fs::rename(&tmp, &self.path)
+        replace_file(&self.path, &self.settings.to_toml())
     }
+}
+
+/// نوشتن اتمیک، تا قطع برق فایل نیمه‌کاره نگذارد.
+fn replace_file(path: &Path, text: &str) -> io::Result<()> {
+    if let Some(parent) = path.parent() {
+        fs::create_dir_all(parent)?;
+    }
+    let tmp = path.with_extension("toml.tmp");
+    fs::write(&tmp, text)?;
+    fs::rename(&tmp, path)
 }
 
 #[cfg(test)]
@@ -333,6 +378,9 @@ mod tests {
                 open_mode: OpenMode::NewWindow,
                 auto_add_folder_videos: false,
                 subtitle_size: 130,
+                volume: 35,
+                keys: BTreeMap::from([("mute".into(), vec!["KeyB".into()])]),
+                ..Settings::default()
             })
             .unwrap();
         drop(store);
@@ -342,6 +390,8 @@ mod tests {
         assert_eq!(reopened.get().open_mode, OpenMode::NewWindow);
         assert!(!reopened.get().auto_add_folder_videos);
         assert_eq!(reopened.get().subtitle_size, 130);
+        assert_eq!(reopened.get().volume, 35);
+        assert_eq!(reopened.get().keys["mute"], ["KeyB"]);
     }
 
     #[test]

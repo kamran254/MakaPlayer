@@ -277,6 +277,14 @@ impl Playlist {
         }
     }
 
+    /// یک نشانی وب؛ برخلاف فایل، به مسیر کامل روی دیسک تبدیل نمی‌شود.
+    pub fn address(address: &str) -> Self {
+        Self {
+            items: vec![PlaylistItem::new(PathBuf::from(address))],
+            current: 0,
+        }
+    }
+
     pub fn items(&self) -> &[PlaylistItem] {
         &self.items
     }

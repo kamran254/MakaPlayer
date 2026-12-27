@@ -18,8 +18,8 @@ pub fn track_label(track: &Track, number: usize) -> String {
         (Some(language), Some(title)) => format!("{language}، {title}"),
         (Some(text), None) | (None, Some(text)) => text,
         (None, None) => match track.kind {
-            TrackKind::Audio => format!("صدای {number}"),
-            TrackKind::Subtitle => format!("زیرنویس {number}"),
+            TrackKind::Audio => persian(&format!("صدای {number}")),
+            TrackKind::Subtitle => persian(&format!("زیرنویس {number}")),
         },
     }
 }
@@ -64,11 +64,48 @@ fn display_code(code: &str) -> String {
     format!("\u{2066}{code}\u{2069}")
 }
 
+/// رقم‌های فارسی؛ بقیهٔ متن دست نمی‌خورد.
+pub fn persian(text: &str) -> String {
+    text.chars()
+        .map(|c| match c.to_digit(10) {
+            Some(d) if c.is_ascii() => char::from_u32('۰' as u32 + d).unwrap_or(c),
+            _ => c,
+        })
+        .collect()
+}
+
+pub fn clock(seconds: f64) -> String {
+    let s = seconds.max(0.0) as u64;
+    let (hours, minutes, seconds) = (s / 3600, s / 60 % 60, s % 60);
+    persian(&if hours > 0 {
+        format!("{hours}:{minutes:02}:{seconds:02}")
+    } else {
+        format!("{minutes}:{seconds:02}")
+    })
+}
+
+/// درصد با علامت، برای دستگیره‌هایی که وسطشان صفر است.
+pub fn signed(value: f32) -> String {
+    let percent = (value * 100.0).round() as i32;
+    let sign = match percent {
+        1.. => "+",
+        0 => "",
+        _ => "\u{2212}",
+    };
+    // علامت سمت چپ عدد بماند.
+    format!("\u{2066}{sign}{}\u{2069}", persian(&percent.abs().to_string()))
+}
+
+pub fn speed_label(speed: f32) -> String {
+    let text = persian(&speed.to_string()).replace('.', "\u{66b}");
+    format!("\u{2066}{text}\u{d7}\u{2069}")
+}
+
 /// تأخیر نسبت به تصویر، با یک رقم اعشار.
 pub fn delay_label(seconds: f64) -> String {
     let tenths = (seconds * 10.0).round() as i64;
     if tenths == 0 {
-        return "بدون تأخیر".into();
+        return "عادی".into();
     }
     let direction = if tenths > 0 {
         "دیرتر"
@@ -81,7 +118,7 @@ pub fn delay_label(seconds: f64) -> String {
     } else {
         format!("{}.{}", number / 10, number % 10)
     };
-    format!("{number} ثانیه {direction}")
+    persian(&format!("{number} ثانیه {direction}")).replace('.', "\u{66b}")
 }
 
 #[cfg(test)]
@@ -106,7 +143,7 @@ mod tests {
             track_label(&track(Some("fa-IR"), Some("کامل"), None), 1),
             "فارسی، کامل"
         );
-        assert_eq!(track_label(&track(None, None, None), 3), "زیرنویس 3");
+        assert_eq!(track_label(&track(None, None, None), 3), "زیرنویس ۳");
         assert_eq!(
             track_label(&track(None, Some("x"), Some("D:\\فیلم\\a.srt")), 1),
             "a.srt"
@@ -119,9 +156,19 @@ mod tests {
 
     #[test]
     fn delays_are_rounded_and_signed() {
-        assert_eq!(delay_label(0.0), "بدون تأخیر");
-        assert_eq!(delay_label(-0.04), "بدون تأخیر");
-        assert_eq!(delay_label(0.30000000000000004), "0.3 ثانیه دیرتر");
-        assert_eq!(delay_label(-1.0), "1 ثانیه زودتر");
+        assert_eq!(delay_label(0.0), "عادی");
+        assert_eq!(delay_label(-0.04), "عادی");
+        assert_eq!(delay_label(0.30000000000000004), "۰٫۳ ثانیه دیرتر");
+        assert_eq!(delay_label(-1.0), "۱ ثانیه زودتر");
+    }
+
+    #[test]
+    fn numbers_are_persian() {
+        assert_eq!(clock(-1.0), "۰:۰۰");
+        assert_eq!(clock(65.9), "۱:۰۵");
+        assert_eq!(clock(3661.0), "۱:۰۱:۰۱");
+        assert_eq!(speed_label(1.25), "\u{2066}۱٫۲۵×\u{2069}");
+        assert_eq!(signed(-0.5), "\u{2066}−۵۰\u{2069}");
+        assert_eq!(signed(0.0), "\u{2066}۰\u{2069}");
     }
 }
