@@ -18,4 +18,7 @@ cp installer/licenses/* "$dist/licenses/"
 cp LICENSE "$dist/licenses/MIT.txt"
 chmod -x "$dist"/*.exe "$dist"/*.dll
 makensis -V2 -INPUTCHARSET UTF8 -DVERSION="$version" -DFILES="$PWD/$dist" -DSETUP_X64 installer/maka-player.nsi
-ls -l "MakaPlayer-$version-setup.exe"
+# بستهٔ کوچک برای کسی که نسخه‌ای با همین موتور پخش دارد.
+makensis -V2 -INPUTCHARSET UTF8 -DVERSION="$version" -DFILES="$PWD/$dist" -DSETUP_X64 \
+  -DUPDATE="$(stat -c %s "$dist/libmpv-2.dll")" installer/maka-player.nsi
+ls -l "MakaPlayer-$version"-*.exe

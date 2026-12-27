@@ -24,7 +24,13 @@ Unicode true
 !define PROGID "MakaPlayer.Video"
 
 Name "Maka Player"
-OutFile "..\MakaPlayer-${VERSION}-setup.exe"
+; با UPDATE، موتور پخش در بسته نیست و همان که نصب شده می‌ماند. مقدار آن اندازهٔ فایل
+; موتوری است که این نسخه با آن ساخته و آزمایش شده.
+!ifdef UPDATE
+  OutFile "..\MakaPlayer-${VERSION}-update.exe"
+!else
+  OutFile "..\MakaPlayer-${VERSION}-setup.exe"
+!endif
 InstallDir "$LOCALAPPDATA\Programs\MakaPlayer"
 InstallDirRegKey HKCU "Software\MakaPlayer" "InstallDir"
 RequestExecutionLevel user
@@ -44,7 +50,9 @@ VIAddVersionKey "LegalCopyright" "MIT; bundled libmpv and FFmpeg are GPL"
 !define MUI_FINISHPAGE_RUN_TEXT "اجرای Maka Player"
 !define MUI_FINISHPAGE_TEXT "برای باز کردن همیشگی ویدئوها با این برنامه، روی یک ویدئو راست‌کلیک کنید و از «Open with» برنامهٔ Maka Player را انتخاب کنید."
 
-!insertmacro MUI_PAGE_DIRECTORY
+!ifndef UPDATE
+  !insertmacro MUI_PAGE_DIRECTORY
+!endif
 !insertmacro MUI_PAGE_INSTFILES
 !insertmacro MUI_PAGE_FINISH
 !insertmacro MUI_UNPAGE_CONFIRM
@@ -128,13 +136,29 @@ Function .onInit
     SetErrorLevel 3
     Quit
   ${EndIf}
+!ifdef UPDATE
+  StrCpy $1 0
+  ClearErrors
+  FileOpen $0 "$INSTDIR\libmpv-2.dll" r
+  ${IfNot} ${Errors}
+    FileSeek $0 0 END $1
+    FileClose $0
+  ${EndIf}
+  ${If} $1 != ${UPDATE}
+    MessageBox MB_OK|MB_ICONSTOP "نسخهٔ نصب‌شده‌ای که با این به‌روزرسانی جور باشد پیدا نشد. بستهٔ کامل Maka Player را نصب کنید." /SD IDOK
+    SetErrorLevel 4
+    Quit
+  ${EndIf}
+!endif
 FunctionEnd
 
 Section "Maka Player"
   !insertmacro WaitUntilClosed
   SetOutPath "$INSTDIR"
   File "${FILES}/MakaPlayer.exe"
+!ifndef UPDATE
   File "${FILES}/libmpv-2.dll"
+!endif
   SetOutPath "$INSTDIR\licenses"
   File "${FILES}/licenses/*"
   SetOutPath "$INSTDIR"
@@ -174,6 +198,10 @@ Section "Uninstall"
   Delete "$INSTDIR\licenses\GPL-2.0.txt"
   Delete "$INSTDIR\licenses\GPL-3.0.txt"
   Delete "$INSTDIR\licenses\NOTICE.txt"
+  Delete "$INSTDIR\licenses\ArtCNN-MIT.txt"
+  Delete "$INSTDIR\licenses\CuNNy-LGPL-3.0.txt"
+  Delete "$INSTDIR\licenses\Phosphor-Icons-MIT.txt"
+  Delete "$INSTDIR\licenses\Vazirmatn-OFL.txt"
   RMDir "$INSTDIR\licenses"
   Delete "$INSTDIR\uninstall.exe"
   RMDir "$INSTDIR"
