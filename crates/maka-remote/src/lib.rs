@@ -9,6 +9,7 @@
 //! همان‌طور که رسیده‌اند تحویل می‌دهد.
 
 mod http;
+mod place;
 
 use std::collections::HashMap;
 use std::io;
@@ -20,6 +21,7 @@ use std::thread;
 use std::time::{Duration, Instant};
 
 use http::{Request, respond};
+pub use place::{Host, look_around};
 
 /// در اجرای بعدی هم همین درگاه است تا صفحه‌ای که در گوشی مانده کار کند.
 const PORT: u16 = 47_821;
@@ -44,6 +46,8 @@ struct Shared {
     changed: Condvar,
     phones: Mutex<HashMap<IpAddr, Instant>>,
     connections: AtomicUsize,
+    /// نشانی‌های این کامپیوتر که گوشی اجازه دارد از راه آن‌ها بیاید
+    doors: Mutex<Vec<Ipv4Addr>>,
     stopped: AtomicBool,
 }
 
@@ -85,6 +89,7 @@ impl Server {
             changed: Condvar::new(),
             phones: Mutex::default(),
             connections: AtomicUsize::new(0),
+            doors: Mutex::default(),
             stopped: AtomicBool::new(false),
         });
         let server = Arc::clone(&shared);
@@ -112,17 +117,14 @@ impl Server {
         phones.len()
     }
 
-    /// نشانی‌هایی که گوشی می‌تواند باز کند؛ محتمل‌ترین اول است.
-    pub fn addresses(&self) -> Vec<String> {
-        let found = if_addrs::get_if_addrs().unwrap_or_default();
-        let found = found.iter().filter_map(|i| match i.ip() {
-            IpAddr::V4(ip) => Some((i.name.as_str(), ip)),
-            IpAddr::V6(_) => None,
-        });
-        rank(found)
-            .into_iter()
-            .map(|ip| format!("http://{ip}:{}/#{}", self.port, self.shared.key))
-            .collect()
+    /// پیوندی که گوشی با آن از راه `ip` وصل می‌شود.
+    pub fn link(&self, ip: Ipv4Addr) -> String {
+        format!("http://{ip}:{}/#{}", self.port, self.shared.key)
+    }
+
+    /// فقط از راه این نشانی‌ها جواب داده می‌شود؛ فهرست خالی یعنی به هیچ گوشی‌ای.
+    pub fn answer_on(&self, ips: Vec<Ipv4Addr>) {
+        *lock(&self.shared.doors) = ips;
     }
 }
 
@@ -134,37 +136,6 @@ impl Drop for Server {
         let own = SocketAddr::from((Ipv4Addr::LOCALHOST, self.port));
         let _ = TcpStream::connect_timeout(&own, Duration::from_millis(200));
     }
-}
-
-/// نشانی‌های خانگی، مرتب شده؛ کارت‌های مجازی و VPN آخر می‌آیند.
-fn rank<'a>(found: impl Iterator<Item = (&'a str, Ipv4Addr)>) -> Vec<Ipv4Addr> {
-    let mut found: Vec<_> = found
-        .filter(|(_, ip)| ip.is_private())
-        .map(|(name, ip)| {
-            let name = name.to_ascii_lowercase();
-            let made_up = [
-                "virtual",
-                "vethernet",
-                "vmware",
-                "vpn",
-                "tun",
-                "tap",
-                "docker",
-                "wsl",
-                "br-",
-            ];
-            let made_up = made_up.iter().any(|word| name.contains(word));
-            let home = match ip.octets() {
-                [192, 168, ..] => 0,
-                [10, ..] => 1,
-                _ => 2,
-            };
-            (made_up, home, ip)
-        })
-        .collect();
-    found.sort();
-    found.dedup();
-    found.into_iter().map(|(_, _, ip)| ip).collect()
 }
 
 /// ۱۰۰ بیت تصادفی، بدون حرف‌های شبیه هم.
@@ -199,7 +170,11 @@ fn listen(listener: &TcpListener, shared: &Arc<Shared>) {
             thread::sleep(Duration::from_millis(50));
             continue;
         };
-        if !stream.peer_addr().is_ok_and(|a| is_near(a.ip())) {
+        let near = stream.peer_addr().is_ok_and(|a| is_near(a.ip()));
+        let open = stream
+            .local_addr()
+            .is_ok_and(|a| is_open(a.ip(), &lock(&shared.doors)));
+        if !near || !open {
             continue;
         }
         if shared.connections.fetch_add(1, Ordering::Relaxed) >= MOST_CONNECTIONS {
@@ -218,6 +193,13 @@ fn listen(listener: &TcpListener, shared: &Arc<Shared>) {
 fn is_near(ip: IpAddr) -> bool {
     match ip {
         IpAddr::V4(ip) => ip.is_private() || ip.is_loopback() || ip.is_link_local(),
+        IpAddr::V6(_) => false,
+    }
+}
+
+fn is_open(ip: IpAddr, doors: &[Ipv4Addr]) -> bool {
+    match ip {
+        IpAddr::V4(ip) => ip.is_loopback() || doors.contains(&ip),
         IpAddr::V6(_) => false,
     }
 }
@@ -371,24 +353,12 @@ mod tests {
     }
 
     #[test]
-    fn the_home_network_comes_before_virtual_cards() {
-        let found = [
-            ("vEthernet (WSL)", Ipv4Addr::new(192, 168, 9, 1)),
-            ("OpenVPN TAP", Ipv4Addr::new(10, 8, 0, 2)),
-            ("lo", Ipv4Addr::LOCALHOST),
-            ("Wi-Fi", Ipv4Addr::new(192, 168, 1, 5)),
-            ("Ethernet", Ipv4Addr::new(10, 0, 0, 3)),
-            ("ppp", Ipv4Addr::new(5, 6, 7, 8)),
-        ];
-        assert_eq!(
-            rank(found.into_iter()),
-            [
-                Ipv4Addr::new(192, 168, 1, 5),
-                Ipv4Addr::new(10, 0, 0, 3),
-                Ipv4Addr::new(192, 168, 9, 1),
-                Ipv4Addr::new(10, 8, 0, 2),
-            ]
-        );
+    fn only_chosen_doors_are_open() {
+        let doors = [Ipv4Addr::new(192, 168, 1, 7)];
+        assert!(is_open([192, 168, 1, 7].into(), &doors));
+        assert!(is_open([127, 0, 0, 1].into(), &[]));
+        assert!(!is_open([10, 0, 0, 5].into(), &doors));
+        assert!(!is_open([192, 168, 1, 7].into(), &[]));
     }
 
     #[test]

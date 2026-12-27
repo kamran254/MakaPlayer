@@ -12,7 +12,7 @@ use maka_audio::{Mood, Sound};
 use maka_core::{OpenSource, PlaybackState, WindowId, always_on_top};
 use maka_input::{Action, Bindings, input_label};
 use maka_library::{Playlist, VIDEO_EXTENSIONS, display_name, title_name};
-use maka_player::{Analysis, Player, PlayerError, Track, TrackKind};
+use maka_player::{Analysis, Finding, Player, PlayerError, Track, TrackKind};
 use maka_settings::{
     AlwaysOnTop, Film as Memory, OpenMode, SUBTITLE_SIZES, Settings, default_settings_path,
 };
@@ -35,6 +35,7 @@ use crate::labels::{
     track_label,
 };
 use crate::phone;
+use crate::sync::Sync;
 use crate::tuning::{Tuning, curve, mood_name};
 use crate::video::{Video, View};
 use crate::web::{self, Web, is_web, playback_error};
@@ -86,7 +87,7 @@ struct Replay {
 }
 
 pub struct PlayerWindow {
-    id: WindowId,
+    pub id: WindowId,
     pub ui: Main,
     player: Option<Player>,
     video: RefCell<Option<Video>>,
@@ -99,7 +100,8 @@ pub struct PlayerWindow {
     /// ترک‌هایی که اکنون در منو نشان داده شده‌اند.
     tracks: RefCell<Vec<Track>>,
 
-    film: RefCell<Film>,
+    pub film: RefCell<Film>,
+    pub sync: Sync,
     analysis: RefCell<Option<Analysis>>,
     /// با باز شدن فیلم بعدی، یافته‌های فیلم قبلی دور ریخته می‌شود.
     pub generation: Cell<u64>,
@@ -170,6 +172,7 @@ impl PlayerWindow {
             subtitle_position: Cell::new(100.0),
             tracks: RefCell::default(),
             film: RefCell::default(),
+            sync: Sync::default(),
             analysis: RefCell::new(None),
             generation: Cell::new(0),
             reading: RefCell::default(),
@@ -579,6 +582,9 @@ impl PlayerWindow {
         model.on_toggle_auto_add(|| {
             change_settings(|s| s.auto_add_folder_videos = !s.auto_add_folder_videos);
         });
+        model.on_toggle_sync_subtitles(|| {
+            change_settings(|s| s.sync_subtitles = !s.sync_subtitles);
+        });
         model.on_toggle_fine_scaling(|| {
             change_settings(|s| s.fine_scaling = !s.fine_scaling);
         });
@@ -699,6 +705,7 @@ impl PlayerWindow {
             Action::NextAi => self.next_ai(),
             Action::NextSubtitle if has_file => self.next_subtitle(),
             Action::NextAudio if has_file => self.next_audio(),
+            Action::SyncSubtitle if has_file => self.toggle_sync(),
             Action::PreviousVideo => self.go(|list| list.go_previous().is_some()),
             Action::NextVideo => self.go(|list| list.go_next().is_some()),
             Action::OpenFile => self.ask_for_files(),
@@ -719,6 +726,7 @@ impl PlayerWindow {
             | Action::PreviousLine
             | Action::NextLine
             | Action::NextSubtitle
+            | Action::SyncSubtitle
             | Action::NextAudio => {}
         }
     }
@@ -826,7 +834,7 @@ impl PlayerWindow {
         self.osd("speed", &speed_label(speed as f32), None);
     }
 
-    fn tracks_of(&self, kind: TrackKind) -> Vec<Track> {
+    pub fn tracks_of(&self, kind: TrackKind) -> Vec<Track> {
         let tracks = self.tracks.borrow();
         tracks.iter().filter(|t| t.kind == kind).cloned().collect()
     }
@@ -1014,7 +1022,7 @@ impl PlayerWindow {
         self.run(|p| p.seek_exactly(line.start + delay - LEAD_IN));
     }
 
-    fn subtitle_delay(&self) -> f64 {
+    pub fn subtitle_delay(&self) -> f64 {
         self.player
             .as_ref()
             .map_or(0.0, |p| p.status().subtitle_delay)
@@ -1442,6 +1450,7 @@ impl PlayerWindow {
         self.generation.set(self.generation.get() + 1);
         self.film.replace(Film::default());
         self.dialogue_tracks.set((None, None));
+        self.forget_sync();
         self.tracks.borrow_mut().clear();
         self.hits.borrow_mut().clear();
         self.query.borrow_mut().clear();
@@ -1463,7 +1472,17 @@ impl PlayerWindow {
                 if let Some(this) = app::window(id)
                     && this.generation.get() == generation
                 {
-                    this.film.borrow_mut().learn(finding);
+                    match finding {
+                        Finding::Speech { step, chances } => {
+                            this.learn_speech(step, chances);
+                            return;
+                        }
+                        Finding::AllHeard => {
+                            this.all_heard();
+                            return;
+                        }
+                        other => this.film.borrow_mut().learn(other),
+                    }
                     this.map_key.take();
                 }
             });
@@ -1495,8 +1514,14 @@ impl PlayerWindow {
                 .copied()
         });
         let ids = (main.map(|t| t.id), other.map(|t| t.id));
-        if self.dialogue_tracks.replace(ids) == ids {
+        let old = self.dialogue_tracks.replace(ids);
+        if old == ids {
+            // شاید همان زیرنویس تازه روشن شده باشد.
+            self.sync_soon();
             return;
+        }
+        if old.0 != ids.0 {
+            self.subtitle_changed();
         }
         // شمارهٔ زیرنویس داخل ویدئو بین زیرنویس‌های داخلی است.
         let source = |track: &Track| match &track.external_file {
@@ -1523,15 +1548,20 @@ impl PlayerWindow {
                         return;
                     }
                     let Some(this) = app::window(id) else { return };
+                    let mut loaded = false;
                     {
                         let mut film = this.film.borrow_mut();
                         if i == 0 {
                             film.dialogue = dialogue;
+                            loaded = true;
                         } else {
                             film.translation = dialogue;
                         }
                     }
                     this.map_key.take();
+                    if loaded {
+                        this.subtitle_loaded(ids.0);
+                    }
                     if this.ui.get_panel() == Panel::Find {
                         let query = this.query.borrow().clone();
                         this.find(&query);
@@ -1539,6 +1569,14 @@ impl PlayerWindow {
                 });
             }
         });
+    }
+
+    pub fn redraw_map(&self) {
+        self.map_key.take();
+    }
+
+    pub fn is_replaying(&self) -> bool {
+        self.replay.borrow().is_some()
     }
 
     fn show_map(&self) {
@@ -1887,6 +1925,7 @@ impl PlayerWindow {
             fine_scaling,
             debanding,
             sites,
+            sync_subtitles,
             ..
         } = settings();
         let model = self.model();
@@ -1897,6 +1936,7 @@ impl PlayerWindow {
         model.set_subtitle_size(i32::try_from(subtitle_size).unwrap_or(100));
         model.set_fine_scaling(fine_scaling);
         model.set_debanding(debanding);
+        model.set_sync_subtitles(sync_subtitles);
         self.show_keys();
         self.show_sites(sites);
         self.refresh_ai();

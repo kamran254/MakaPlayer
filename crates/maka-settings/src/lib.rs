@@ -92,6 +92,8 @@ pub struct Settings {
     pub auto_add_folder_videos: bool,
     /// اندازهٔ متن زیرنویس، بر حسب درصد اندازهٔ عادی.
     pub subtitle_size: u32,
+    /// هماهنگ کردن خودکار زیرنویس با گفتار فیلم
+    pub sync_subtitles: bool,
     /// بلندی صدا، ۰ تا ۱۰۰؛ برای بار بعد به یاد می‌ماند.
     pub volume: u32,
     /// بزرگ‌نمایی باکیفیت تصویر
@@ -110,6 +112,8 @@ pub struct Settings {
     pub phone: bool,
     /// کلید داخل کد QR؛ ثابت می‌ماند تا گوشی هر بار از نو کد نخواند.
     pub phone_key: String,
+    /// شبکه‌هایی که بیننده کنترل با گوشی را در آن‌ها روشن کرده است
+    pub phone_networks: Vec<String>,
     /// ورودی هر کار، فقط آن‌ها که با حالت اولیه فرق دارند.
     pub keys: BTreeMap<String, Vec<String>>,
 }
@@ -124,6 +128,7 @@ impl Default for Settings {
             open_mode: OpenMode::Replace,
             auto_add_folder_videos: true,
             subtitle_size: 100,
+            sync_subtitles: true,
             volume: 90,
             fine_scaling: false,
             debanding: false,
@@ -133,6 +138,7 @@ impl Default for Settings {
             sites: false,
             phone: false,
             phone_key: String::new(),
+            phone_networks: Vec::new(),
             keys: BTreeMap::new(),
         }
     }
@@ -181,12 +187,17 @@ impl Settings {
         if let Some(value) = table.get("phone_key").and_then(|v| v.as_str()) {
             settings.phone_key = value.to_owned();
         }
+        if let Some(values) = table.get("phone_networks").and_then(|v| v.as_array()) {
+            let ids = values.iter().filter_map(|v| v.as_str());
+            settings.phone_networks = ids.map(str::to_owned).collect();
+        }
         if let Some(value) = table.get("ai_strength").and_then(|v| v.as_integer())
             && (0..=100).contains(&value)
         {
             settings.ai_strength = value as u32;
         }
         for (name, field) in [
+            ("sync_subtitles", &mut settings.sync_subtitles),
             ("fine_scaling", &mut settings.fine_scaling),
             ("debanding", &mut settings.debanding),
             ("ai", &mut settings.ai),

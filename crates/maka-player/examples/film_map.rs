@@ -35,6 +35,7 @@ fn main() {
                 seen.1 += decibels.len();
                 seen.3 = now;
             }
+            Finding::Speech { .. } | Finding::AllHeard => {}
         }
     });
     while !analysis.is_finished() {

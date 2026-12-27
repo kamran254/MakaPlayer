@@ -387,7 +387,7 @@ impl Player {
         };
         self.set_text("sid", subtitles)?;
         self.set_text("aid", "auto")?;
-        self.set_subtitle_delay(0.0)?;
+        self.set_subtitle_timing(1.0, 0.0)?;
         self.set_audio_delay(0.0)?;
         self.set_text("start", &format!("{:.3}", start.max(0.0)))?;
         self.command(&["loadfile", address, "replace"])
@@ -561,6 +561,12 @@ impl Player {
 
     pub fn set_subtitle_delay(&self, seconds: f64) -> Result<(), PlayerError> {
         self.set_number("sub-delay", seconds)
+    }
+
+    /// زمان هر جمله: `زمان × speed + delay`.
+    pub fn set_subtitle_timing(&self, speed: f64, delay: f64) -> Result<(), PlayerError> {
+        self.set_number("sub-speed", speed)?;
+        self.set_subtitle_delay(delay)
     }
 
     /// نشان دادن موقت یک زیرنویس، بی‌آنکه انتخاب بیننده برای فیلم بعد عوض شود.

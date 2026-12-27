@@ -13,10 +13,12 @@ use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::thread::{self, JoinHandle};
 use std::time::{Duration, Instant};
 
+use maka_speech::Listener;
+
 use crate::sys::{self, Api};
 
-/// صدا فقط برای اندازه‌گیری بلندی خوانده می‌شود.
-const RATE: usize = 8_000;
+/// صدا فقط برای اندازه‌گیری بلندی و پیدا کردن گفتار خوانده می‌شود.
+const RATE: usize = maka_speech::RATE;
 /// هر عدد بلندی، نیم ثانیه از فیلم است.
 const LOUDNESS_STEP: f64 = 0.5;
 const THUMB_WIDTH: usize = 240;
@@ -44,6 +46,10 @@ pub enum Finding {
         step: f64,
         decibels: Vec<f32>,
     },
+    /// احتمال گفتار، ادامهٔ خبر قبلی از همین نوع؛ هر `step` ثانیه یک عدد.
+    Speech { step: f64, chances: Vec<f32> },
+    /// صدا تا آخر شنیده شد، یا دیگر چیزی از آن شنیده نمی‌شود.
+    AllHeard,
 }
 
 /// تحلیل در حال اجرا؛ با حذف شدن متوقف می‌شود.
@@ -81,7 +87,11 @@ impl Analysis {
         let (path, stop) = (file.to_path_buf(), cancel.clone());
         let loudness = spawn(
             "film-loudness",
-            Box::new(move || read_loudness(&path, &stop, &*found)),
+            Box::new(move || {
+                let heard = read_sound(&path, &stop, &*found);
+                found(Finding::AllHeard);
+                heard
+            }),
         );
         Self {
             cancel,
@@ -389,7 +399,7 @@ impl Drop for Scratch {
     }
 }
 
-fn read_loudness(file: &Path, cancel: &AtomicBool, found: &dyn Fn(Finding)) -> Result<(), String> {
+fn read_sound(file: &Path, cancel: &AtomicBool, found: &dyn Fn(Finding)) -> Result<(), String> {
     let scratch = Scratch::new();
     let target = scratch.0.to_str().ok_or("temp path is not UTF-8")?;
     let reader = Reader::new(&[
@@ -404,6 +414,8 @@ fn read_loudness(file: &Path, cancel: &AtomicBool, found: &dyn Fn(Finding)) -> R
     ])?;
     reader.open(file)?;
     let mut meter = Meter::default();
+    let mut samples = Samples::default();
+    let mut listener = Listener::new();
     let mut source = None;
     let mut ended = false;
     while !cancel.load(Ordering::Relaxed) {
@@ -419,7 +431,15 @@ fn read_loudness(file: &Path, cancel: &AtomicBool, found: &dyn Fn(Finding)) -> R
             let mut bytes = Vec::new();
             source.read_to_end(&mut bytes).map_err(|e| e.to_string())?;
             let from = meter.position();
-            let decibels = meter.feed(&bytes);
+            let samples = samples.read(&bytes);
+            let decibels = meter.feed(&samples);
+            let chances = listener.feed(samples);
+            if !chances.is_empty() {
+                found(Finding::Speech {
+                    step: maka_speech::STEP,
+                    chances,
+                });
+            }
             if !decibels.is_empty() {
                 found(Finding::Loudness {
                     from,
@@ -435,10 +455,28 @@ fn read_loudness(file: &Path, cancel: &AtomicBool, found: &dyn Fn(Finding)) -> R
     Ok(())
 }
 
+/// نمونه‌های ۱۶ بیتی از تکه‌های فایلی که هنوز نوشته می‌شود.
+#[derive(Default)]
+struct Samples {
+    half: Option<u8>,
+}
+
+impl Samples {
+    fn read(&mut self, bytes: &[u8]) -> Vec<i16> {
+        let mut samples = Vec::with_capacity(bytes.len() / 2 + 1);
+        for &byte in bytes {
+            match self.half.take() {
+                Some(low) => samples.push(i16::from_le_bytes([low, byte])),
+                None => self.half = Some(byte),
+            }
+        }
+        samples
+    }
+}
+
 /// بلندی مؤثر (RMS) در پنجره‌های نیم‌ثانیه‌ای.
 #[derive(Default)]
 struct Meter {
-    half: Option<u8>,
     sum: f64,
     samples: usize,
     windows: usize,
@@ -451,14 +489,10 @@ impl Meter {
         self.windows as f64 * LOUDNESS_STEP
     }
 
-    fn feed(&mut self, bytes: &[u8]) -> Vec<f32> {
+    fn feed(&mut self, samples: &[i16]) -> Vec<f32> {
         let mut out = Vec::new();
-        for &byte in bytes {
-            let Some(low) = self.half.take() else {
-                self.half = Some(byte);
-                continue;
-            };
-            let sample = f64::from(i16::from_le_bytes([low, byte])) / 32768.0;
+        for &sample in samples {
+            let sample = f64::from(sample) / 32768.0;
             self.sum += sample * sample;
             self.samples += 1;
             if self.samples == Self::WINDOW {
@@ -495,10 +529,14 @@ mod tests {
         let loud: Vec<u8> = (0..Meter::WINDOW)
             .flat_map(|i| if i % 2 == 0 { 16384i16 } else { -16384 }.to_le_bytes())
             .collect();
-        let whole = Meter::default().feed(&loud);
+        let whole = Meter::default().feed(&Samples::default().read(&loud));
         assert!((whole[0] + 6.02).abs() < 0.1, "{whole:?}");
         let mut meter = Meter::default();
-        let pieces: Vec<f32> = loud.chunks(777).flat_map(|c| meter.feed(c)).collect();
+        let mut samples = Samples::default();
+        let pieces: Vec<f32> = loud
+            .chunks(777)
+            .flat_map(|c| meter.feed(&samples.read(c)))
+            .collect();
         assert_eq!(whole, pieces);
         assert_eq!(meter.position(), 0.5);
         assert!(Meter::default().feed(&vec![0; Meter::WINDOW * 2])[0] <= -99.0);
