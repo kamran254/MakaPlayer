@@ -1,10 +1,10 @@
 import { Palette } from "std-widgets.slint";
 import { Theme, Fmt, Icons } from "theme.slint";
-import { Panel, Player, PlaylistEntry, TrackEntry, Hit, FilmEntry, KeyEntry, SoundValues, PictureValues, AiState, BarEntry, BarSwitch, ModelOffer, TvEntry, SimilarEntry, OptionEntry } from "model.slint";
+import { Panel, Player, PlaylistEntry, TrackEntry, Hit, FilmEntry, KeyEntry, SoundValues, PictureValues, AiState, BarEntry, BarSwitch, ModelOffer, SceneEntry, TvEntry, SimilarEntry, StatusLine, OptionEntry } from "model.slint";
 import { Icon, Button, Slider, Row, Scroll, Note, FieldMenu } from "widgets.slint";
 import { SidePanel } from "panels.slint";
 
-export { Theme, Fmt, Panel, Player, PlaylistEntry, TrackEntry, Hit, FilmEntry, KeyEntry, SoundValues, PictureValues, AiState, BarEntry, BarSwitch, ModelOffer, TvEntry, SimilarEntry, OptionEntry, FieldMenu }
+export { Theme, Fmt, Panel, Player, PlaylistEntry, TrackEntry, Hit, FilmEntry, KeyEntry, SoundValues, PictureValues, AiState, BarEntry, BarSwitch, ModelOffer, SceneEntry, TvEntry, SimilarEntry, StatusLine, OptionEntry, FieldMenu }
 
 component Slot inherits VerticalLayout { alignment: center; }
 
@@ -751,14 +751,15 @@ export component Main inherits Window {
                 padding: 24px * Theme.k;
                 spacing: 12px * Theme.k;
                 Text {
-                    text: Player.offer-kind == 1 ? "ترجمهٔ زیرنویس" : "ساختن زیرنویس از صدا";
+                    text: Player.offer-kind == 2 ? "پیدا کردن صحنه با توصیف" : Player.offer-kind == 1 ? "ترجمهٔ زیرنویس" : "ساختن زیرنویس از صدا";
                     color: Theme.ink;
                     font-size: Theme.large;
                     font-weight: 700;
                     horizontal-alignment: right;
                 }
                 Note {
-                    text: Player.offer-kind == 1 ? "برای ترجمه، یک بار باید مدل این زبان دانلود شود. بعد از آن اینترنت لازم نیست و متن فیلم از کامپیوتر شما بیرون نمی‌رود."
+                    text: Player.offer-kind == 2 ? "برای دیدن و شناختن صحنه‌ها، یک بار باید مدلی دانلود شود. بعد از آن اینترنت لازم نیست و تصویر فیلم از کامپیوتر شما بیرون نمی‌رود."
+                        : Player.offer-kind == 1 ? "برای ترجمه، یک بار باید مدل این زبان دانلود شود. بعد از آن اینترنت لازم نیست و متن فیلم از کامپیوتر شما بیرون نمی‌رود."
                         : "برای شنیدن حرف‌های فیلم، یک بار باید مدلی دانلود شود. بعد از آن اینترنت لازم نیست و صدای فیلم از کامپیوتر شما بیرون نمی‌رود.";
                 }
                 for entry[i] in Player.offers: Rectangle {

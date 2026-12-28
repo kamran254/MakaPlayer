@@ -21,8 +21,9 @@ Slint
   User interface toolkit, https://slint.dev, used under the GNU GPL version 3.
   Source code: https://github.com/slint-ui/slint (version 1.19.1)
 
-Other Rust libraries are listed, with versions, in Cargo.lock in the source code
-of Maka Player and are available from https://crates.io.
+Other Rust libraries
+  Names, versions and full licence texts are in Rust-libraries.txt. Their source
+  code is available from https://crates.io.
 
 Picture rebuilding models, built into MakaPlayer.exe
   ArtCNN  https://github.com/Artoriuz/ArtCNN     MIT (ArtCNN-MIT.txt)
@@ -50,9 +51,20 @@ Subtitle translation
     https://github.com/mozilla/translations
   The program that runs them is our own and is part of Maka Player (MIT).
 
+Scene search by description
+  The vision and text models are not part of this package. When the viewer asks
+  for it, SigLIP 2 (ViT-B/32, 256) by Google is downloaded, in the ONNX form of
+    https://huggingface.co/onnx-community/siglip2-base-patch32-256-ONNX
+  It is licensed under the Apache License 2.0,
+    https://www.apache.org/licenses/LICENSE-2.0
+  The program that runs it is our own and is part of Maka Player (MIT).
+
 Film list, built into MakaPlayer.exe
   Titles, years, genres and review scores from Wikidata,
   https://www.wikidata.org                       CC0 1.0 (public domain)
+  Which films resemble each other was computed from these, from Wikipedia
+  articles and from the Wikipedia clickstream (CC0). No Wikipedia text is
+  included.
 
 Fonts, built into MakaPlayer.exe
   Vazirmatn            https://github.com/rastikerdar/vazirmatn

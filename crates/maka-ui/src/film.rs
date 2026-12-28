@@ -89,6 +89,12 @@ impl Film {
         (&self.loudness, self.step)
     }
 
+    /// چه کسری از صحنه‌ها دیده شده است
+    pub fn seen(&self) -> f64 {
+        let seen = self.scenes.iter().flatten().count();
+        seen as f64 / self.scenes.len().max(1) as f64
+    }
+
     pub fn is_unknown(&self) -> bool {
         self.scenes.is_empty() && self.loudness.is_empty() && self.dialogue.is_empty()
     }

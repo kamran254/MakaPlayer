@@ -1,6 +1,6 @@
 // داده‌ها و فرمان‌هایی که بین برنامه و رابط رد و بدل می‌شود.
 
-export enum Panel { none, sound, picture, enhance, find, tracks, audio, playlist, open, settings, keys, phone, bar, look, tv, suggest, general, automatic }
+export enum Panel { none, sound, picture, enhance, find, tracks, audio, playlist, open, settings, keys, phone, bar, look, tv, suggest, general, automatic, status }
 
 export struct PlaylistEntry { name: string, current: bool }
 // `family` خالی یعنی عنوان گروه.
@@ -13,6 +13,7 @@ export struct KeyEntry { title: string, first: string, second: string }
 
 // یک دکمهٔ نوار پایین؛ `text` فقط وقتی جا باشد پر است.
 export struct BarEntry { id: string, icon: string, title: string, text: string }
+export struct SceneEntry { time: float, picture: image }
 export struct ModelOffer { name: string, about: string, size: string, time: string }
 export struct BarSwitch { icon: string, title: string, on: bool }
 
@@ -24,6 +25,8 @@ export struct PictureValues {
 
 // `heading` فقط برای اولین صفحهٔ هر گروه پر است.
 export struct OptionEntry { heading: string, icon: string, title: string, note: string, panel: Panel }
+// `heading` فقط برای اولین خط هر گروه پر است.
+export struct StatusLine { heading: string, name: string, value: string, note: string }
 export struct SimilarEntry { name: string, about: string }
 export struct TvEntry { name: string, maker: string, selected: bool }
 
@@ -81,6 +84,14 @@ export global Player {
     in property <bool> restyle-subtitles;
     in property <[Hit]> hits;
     in property <string> hits-title;
+    // پیدا کردن صحنه با توصیف
+    in property <bool> scene-search;
+    in property <[[SceneEntry]]> scenes;
+    in property <string> scene-title;
+    in property <string> scene-note;
+    in property <string> scene-button;
+    // چه اندازه از فیلم دیده شده است
+    in property <float> scene-progress: 1;
 
     // صدا و تصویر
     in property <SoundValues> sound;
@@ -100,7 +111,7 @@ export global Player {
     in property <bool> caption-savable;
     // پرسش پیش از دانلود مدل: حجم، زمان و تأیید
     in property <bool> offering;
-    // ۰ ساختن زیرنویس، ۱ ترجمه
+    // ۰ ساختن زیرنویس، ۱ ترجمه، ۲ شناختن صحنه‌ها
     in property <int> offer-kind;
     in property <int> translate-to;
     in property <string> translate-note;
@@ -117,6 +128,10 @@ export global Player {
     in property <bool> synced;
     in property <bool> fine-scaling;
     in property <bool> debanding;
+    in property <bool> smooth;
+    in property <bool> smooth-gentle;
+    in property <string> smooth-note;
+    in property <bool> scene-light;
     in property <AiState> ai;
     in property <bool> magnified;
 
@@ -178,6 +193,10 @@ export global Player {
     callback clear-films();
     callback find(string);
     callback choose-hit(int);
+    callback search-scenes(bool);
+    callback describe-scene(string);
+    callback choose-scene(int);
+    callback press-scene-button();
     callback choose-subtitle(int);
     callback choose-audio(int);
     callback add-subtitle();
@@ -206,6 +225,9 @@ export global Player {
     callback move-bar-button(int, int);
     callback toggle-fine-scaling();
     callback toggle-debanding();
+    callback toggle-smooth();
+    callback choose-smooth(bool);
+    callback toggle-scene-light();
     callback toggle-ai();
     callback choose-ai(int);
     callback set-ai-strength(float);
@@ -217,6 +239,12 @@ export global Player {
     callback step-speed(int);
     callback find-option(string);
     callback open-option(Panel);
+    in property <string> status-title;
+    in property <string> status-note;
+    // نام کاری که پیشنهاد می‌شود؛ خالی یعنی پیشنهادی نیست.
+    in property <string> status-fix;
+    in property <[StatusLine]> status-lines;
+    callback follow-advice();
     callback suggest-for(string);
     callback similar-copied();
     callback choose-tv(int);

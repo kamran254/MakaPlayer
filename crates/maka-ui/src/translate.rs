@@ -77,7 +77,7 @@ thread_local! {
 /// دانلود ادامه پیدا کند.
 static WANTED: AtomicBool = AtomicBool::new(false);
 
-fn models() -> PathBuf {
+pub fn models() -> PathBuf {
     default_settings_path().with_file_name("models")
 }
 
@@ -85,7 +85,7 @@ fn missing(route: &[&Pair]) -> u64 {
     pieces(route, &models()).iter().map(|p| p.missing()).sum()
 }
 
-fn hands() -> usize {
+pub fn hands() -> usize {
     // نیمی از پردازنده برای خود فیلم می‌ماند.
     let cores = std::thread::available_parallelism().map_or(2, usize::from);
     (cores / 2).clamp(1, 4)
@@ -635,7 +635,8 @@ fn download(route: Route) {
     LOADING.set(Some((0, all)));
     std::thread::spawn(move || {
         let shown = Cell::new((Instant::now(), 0));
-        let result = fetch(&route, |have| {
+        let wanted = || WANTED.load(Ordering::Relaxed);
+        let result = fetch(&route, wanted, |have| {
             let (when, before) = shown.get();
             let seconds = when.elapsed().as_secs_f64();
             if seconds < 0.4 {
@@ -655,9 +656,12 @@ fn download(route: Route) {
     });
 }
 
-fn fetch(route: &[&Pair], progress: impl Fn(u64)) -> io::Result<()> {
+pub fn fetch(
+    route: &[&Pair],
+    wanted: impl Fn() -> bool + Copy,
+    progress: impl Fn(u64),
+) -> io::Result<()> {
     fs::create_dir_all(models())?;
-    let wanted = || WANTED.load(Ordering::Relaxed);
     let mut before = 0;
     for piece in pieces(route, &models()) {
         let left = piece.missing();

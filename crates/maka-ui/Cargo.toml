@@ -24,6 +24,7 @@ maka-input = { path = "../maka-input" }
 maka-library = { path = "../maka-library" }
 maka-player = { path = "../maka-player" }
 maka-remote = { path = "../maka-remote" }
+maka-scene = { path = "../maka-scene" }
 maka-settings = { path = "../maka-settings" }
 maka-stream = { path = "../maka-stream" }
 maka-subtitle = { path = "../maka-subtitle" }
@@ -36,6 +37,15 @@ rfd = "0.18"
 serde_json = "1"
 slint = { version = "1.19.1", features = ["raw-window-handle-06", "unstable-winit-030"] }
 ttf-parser = "0.25"
+
+[target.'cfg(windows)'.dependencies]
+windows = { version = "0.62.2", features = [
+    "Win32_System_Com",
+    "Win32_System_Registry",
+    "Win32_UI_Controls",
+    "Win32_UI_Shell",
+    "Win32_UI_WindowsAndMessaging",
+] }
 
 [build-dependencies]
 slint-build = "1.19.1"

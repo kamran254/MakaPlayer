@@ -8,5 +8,7 @@ repository.workspace = true
 description = "استریم آنلاین و مدیریت شبکه"
 
 [dependencies]
+# از پیش همراه ureq هست.
+ring = "0.17"
 ureq = { version = "3.3", features = ["platform-verifier"] }
 url = "2"

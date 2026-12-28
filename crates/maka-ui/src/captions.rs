@@ -92,14 +92,24 @@ fn is_ready(model: Model) -> bool {
     fs::metadata(model_file(model)).is_ok_and(|m| m.len() == model.size())
 }
 
-/// کار هر فیلم با مسیر و اندازهٔ فایل شناخته می‌شود.
+/// کار هر فیلم با محتوای فایل شناخته می‌شود، تا با عوض شدن نام و پوشه گم نشود.
 pub fn draft_file(film: &str) -> Option<PathBuf> {
+    let folder = default_settings_path().with_file_name("subtitles");
+    // زیرنویس‌های پیش از نسخهٔ ۰٫۱۴ با مسیر و اندازهٔ فایل ذخیره شده‌اند.
+    let old = old_draft_file(&folder, film)?;
+    let mark = crate::app::mark(film);
+    if old.exists() || mark.is_empty() {
+        return Some(old);
+    }
+    Some(folder.join(format!("{mark}.json")))
+}
+
+fn old_draft_file(folder: &Path, film: &str) -> Option<PathBuf> {
     let size = fs::metadata(film).ok()?.len();
     let bytes = film.bytes().chain(size.to_le_bytes());
     let name = bytes.fold(0xcbf2_9ce4_8422_2325_u64, |hash, byte| {
         (hash ^ u64::from(byte)).wrapping_mul(0x0100_0000_01b3)
     });
-    let folder = default_settings_path().with_file_name("subtitles");
     Some(folder.join(format!("{name:016x}.json")))
 }
 
@@ -140,6 +150,7 @@ impl PlayerWindow {
         self.captions.asking.set(false);
         self.show_captions();
         self.forget_translation();
+        self.forget_seeing();
     }
 
     fn stop_captions(&self) {
@@ -365,6 +376,9 @@ impl PlayerWindow {
     }
 
     pub fn answer_offer(&self, yes: bool) {
+        if self.is_offering_scenes() {
+            return self.answer_scene_offer(yes);
+        }
         if !self.captions.asking.get() {
             return self.answer_translation_offer(yes);
         }
@@ -383,7 +397,7 @@ impl PlayerWindow {
         let ui = self.model();
         let asking = self.captions.asking.get();
         if !asking {
-            if !self.is_offering_translation() {
+            if !self.is_offering_translation() && !self.is_offering_scenes() {
                 ui.set_offering(false);
             }
             return;
@@ -562,6 +576,12 @@ impl PlayerWindow {
         ui.set_caption_savable(state.subtitle.is_some() && !state.empty);
     }
 
+    /// پیشرفت ساختن زیرنویس، اگر همین حالا در حال انجام باشد
+    pub fn captions_progress(&self) -> Option<f64> {
+        let running = self.captions.job.borrow().is_some();
+        running.then(|| self.captions.state.borrow().progress)
+    }
+
     pub fn describe_captions(&self) -> String {
         let state = self.captions.state.borrow();
         format!(
@@ -618,6 +638,7 @@ pub fn measure(address: &str, most: usize) {
             for window in app::windows() {
                 window.show_captions();
                 window.show_translation();
+                window.show_seeing();
             }
         });
     });
