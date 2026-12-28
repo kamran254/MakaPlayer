@@ -1,7 +1,7 @@
 // منوی کناری: سربرگ و پایین آن همیشه سر جایشان می‌مانند و فقط میانه پیمایش می‌شود.
 
 import { Theme, Fmt, Icons } from "theme.slint";
-import { Panel, Player } from "model.slint";
+import { Panel, Player, OptionEntry } from "model.slint";
 import { Icon, Button, Heading, Note, Slider, Fix, Segment, Switch, Row, Stepper, Field, Scroll } from "widgets.slint";
 
 component Tab {
@@ -244,6 +244,58 @@ component Coming {
     }
 }
 
+// یک صفحه از فهرست تنظیمات، با توضیح کوتاه آنچه در آن است
+component OptionRow {
+    in property <OptionEntry> option;
+    callback clicked();
+    accessible-role: button;
+    accessible-label: root.option.title;
+    accessible-description: root.option.note;
+    accessible-action-default => { root.clicked(); }
+    height: 60px * Theme.k;
+    Rectangle {
+        border-radius: Theme.radius;
+        background: touch.has-hover ? Theme.hover : transparent;
+    }
+    HorizontalLayout {
+        padding-left: 12px * Theme.k;
+        padding-right: 10px * Theme.k;
+        spacing: 14px * Theme.k;
+        VerticalLayout {
+            alignment: center;
+            Icon { name: "enter"; size: 14px * Theme.k; opacity: 0.5; }
+        }
+        VerticalLayout {
+            horizontal-stretch: 1;
+            alignment: center;
+            spacing: 2px * Theme.k;
+            Text {
+                text: root.option.title;
+                color: Theme.ink;
+                font-size: Theme.text;
+                font-weight: 600;
+                horizontal-alignment: right;
+                overflow: elide;
+            }
+            Text {
+                text: root.option.note;
+                color: Theme.muted;
+                font-size: Theme.small;
+                horizontal-alignment: right;
+                overflow: elide;
+            }
+        }
+        VerticalLayout {
+            alignment: center;
+            Icon { name: root.option.icon; size: 22px * Theme.k; }
+        }
+    }
+    touch := TouchArea {
+        mouse-cursor: pointer;
+        clicked => { root.clicked(); }
+    }
+}
+
 component Body inherits Scroll {
     in property <length> inner;
     content: root.inner;
@@ -383,14 +435,19 @@ component Sample {
 
 export component SidePanel {
     in property <Panel> panel;
-    out property <bool> typing: (root.panel == Panel.find && root.finding) || (root.panel == Panel.open && root.linking);
+    out property <bool> typing: (root.panel == Panel.find && root.finding) || (root.panel == Panel.open && root.linking) || (root.panel == Panel.suggest && root.naming)
+        || (root.panel == Panel.settings && root.seeking);
     property <bool> finding;
     property <bool> linking;
+    property <bool> naming;
+    property <bool> seeking;
+    in property <bool> far-view;
     callback show(Panel);
     callback close();
     property <length> side: 20px * Theme.k;
     property <bool> tuning: root.panel == Panel.sound || root.panel == Panel.picture || root.panel == Panel.enhance;
-    property <bool> configuring: root.panel == Panel.settings || root.panel == Panel.keys || root.panel == Panel.phone || root.panel == Panel.bar;
+    property <bool> configuring: root.panel == Panel.keys || root.panel == Panel.phone || root.panel == Panel.bar
+        || root.panel == Panel.general || root.panel == Panel.automatic || root.panel == Panel.tv;
     property <bool> choosing: root.panel == Panel.tracks || root.panel == Panel.look || root.panel == Panel.audio;
     property <bool> has-footer: root.tuning || root.choosing || root.panel == Panel.playlist || root.panel == Panel.keys
         || root.panel == Panel.bar;
@@ -427,26 +484,6 @@ export component SidePanel {
                     current: root.panel == Panel.sound;
                     clicked => { root.show(Panel.sound); }
                 }
-                if root.configuring: Tab {
-                    text: "گوشی";
-                    current: root.panel == Panel.phone;
-                    clicked => { root.show(Panel.phone); }
-                }
-                if root.configuring: Tab {
-                    text: "نوار پایین";
-                    current: root.panel == Panel.bar;
-                    clicked => { root.show(Panel.bar); }
-                }
-                if root.configuring: Tab {
-                    text: "میان‌برها";
-                    current: root.panel == Panel.keys;
-                    clicked => { root.show(Panel.keys); }
-                }
-                if root.configuring: Tab {
-                    text: "تنظیمات";
-                    current: root.panel == Panel.settings;
-                    clicked => { root.show(Panel.settings); }
-                }
                 if root.choosing: Tab {
                     text: "صدای فیلم";
                     current: root.panel == Panel.audio;
@@ -462,18 +499,32 @@ export component SidePanel {
                     current: root.panel == Panel.tracks;
                     clicked => { root.show(Panel.tracks); }
                 }
-                if !root.tuning && !root.configuring && !root.choosing: Text {
+                if !root.tuning && !root.choosing: Text {
                     horizontal-stretch: 1;
                     text: root.panel == Panel.find ? "پیدا کردن با جمله"
                         : root.panel == Panel.playlist ? "فهرست پخش"
-                        : root.panel == Panel.tv ? "پخش روی تلویزیون" : "باز کردن";
+                        : root.panel == Panel.tv ? "پخش روی تلویزیون"
+                        : root.panel == Panel.suggest ? "پیشنهاد فیلم"
+                        : root.panel == Panel.settings ? "همهٔ تنظیمات"
+                        : root.panel == Panel.general ? "پنجره و پخش"
+                        : root.panel == Panel.automatic ? "کارهای خودکار و حافظه"
+                        : root.panel == Panel.keys ? "میان‌برهای موس و کیبورد"
+                        : root.panel == Panel.bar ? "دکمه‌های نوار پایین"
+                        : root.panel == Panel.phone ? "گوشی" : "باز کردن";
                     color: Theme.ink;
                     font-size: Theme.large;
                     font-weight: 700;
                     horizontal-alignment: right;
                     vertical-alignment: center;
                 }
-                if !root.tuning && !root.configuring: Rectangle { width: 6px * Theme.k; }
+                // از هر صفحهٔ تنظیم، برگشتن به فهرست همهٔ آن‌ها
+                if root.tuning || root.choosing || root.configuring: Button {
+                    icon: "return";
+                    icon-size: 18px * Theme.k;
+                    label: "همهٔ تنظیمات";
+                    clicked => { root.show(Panel.settings); }
+                }
+                if !root.tuning && !root.choosing && !root.configuring: Rectangle { width: 6px * Theme.k; }
             }
             Rectangle {
                 y: parent.height - 1px;
@@ -1003,11 +1054,55 @@ export component SidePanel {
                 }
             }
 
-            if root.panel == Panel.settings: Body {
+            if root.panel == Panel.settings: VerticalLayout {
+                padding-top: 14px * Theme.k;
+                HorizontalLayout {
+                    padding-left: root.side;
+                    padding-right: root.side;
+                    Field {
+                        placeholder: "دنبال چه تنظیمی هستید؟";
+                        edited(text) => { Player.find-option(text); }
+                        accepted => { if (Player.options.length > 0) { Player.open-option(Player.options[0].panel); } }
+                        changed has-focus => { root.seeking = self.has-focus; }
+                        init => { root.seeking = false; Player.find-option(""); }
+                    }
+                }
+                Body {
+                    vertical-stretch: 1;
+                    inner: options.preferred-height;
+                    options := VerticalLayout {
+                        x: root.side - 10px * Theme.k;
+                        y: 0;
+                        width: root.width - 2 * self.x;
+                        height: self.preferred-height;
+                        padding-top: 6px * Theme.k;
+                        padding-bottom: 18px * Theme.k;
+                        spacing: 2px * Theme.k;
+                        for option in Player.options: VerticalLayout {
+                            if option.heading != "": HorizontalLayout {
+                                padding: 10px * Theme.k;
+                                padding-top: 14px * Theme.k;
+                                padding-bottom: 4px * Theme.k;
+                                Heading { text: option.heading; }
+                            }
+                            OptionRow {
+                                option: option;
+                                clicked => { Player.open-option(option.panel); }
+                            }
+                        }
+                        if Player.options.length == 0: HorizontalLayout {
+                            padding: 10px * Theme.k;
+                            Note { text: "چنین تنظیمی پیدا نشد. یک واژهٔ کوتاه‌تر بنویسید."; }
+                        }
+                    }
+                }
+            }
+
+            if root.panel == Panel.general: Body {
                 width: 100%;
                 height: 100%;
-                inner: options.preferred-height;
-                options := VerticalLayout {
+                inner: general.preferred-height;
+                general := VerticalLayout {
                     y: 0;
                     x: root.side;
                     width: root.width - 2 * root.side;
@@ -1026,6 +1121,32 @@ export component SidePanel {
                         current: Player.new-window ? 1 : 0;
                         chosen(i) => { Player.choose-new-window(i == 1); }
                     }
+                    Heading { text: "تماشا"; }
+                    Stepper {
+                        text: "سرعت پخش";
+                        value: Fmt.number(round(Player.speed * 100)) + "٪";
+                        step(by) => { Player.step-speed(by); }
+                    }
+                    Switch {
+                        text: "نمای راه دور";
+                        note: "همهٔ نوشته‌ها و دکمه‌ها بزرگ می‌شوند تا از روی مبل خوانده شوند.";
+                        checked: root.far-view;
+                        toggled => { Player.run("far-view"); }
+                    }
+                }
+            }
+
+            if root.panel == Panel.automatic: Body {
+                width: 100%;
+                height: 100%;
+                inner: automatic.preferred-height;
+                automatic := VerticalLayout {
+                    y: 0;
+                    x: root.side;
+                    width: root.width - 2 * root.side;
+                    height: self.preferred-height;
+                    padding-bottom: 18px * Theme.k;
+                    spacing: 8px * Theme.k;
                     Heading { text: "فهرست پخش"; }
                     Switch {
                         text: "افزودن خودکار ویدئوهای همان پوشه";
@@ -1114,6 +1235,85 @@ export component SidePanel {
                         text: "کد تازه، قطع گوشی‌های قبلی";
                         filled: true;
                         clicked => { Player.new-phone-code(); }
+                    }
+                }
+            }
+
+            if root.panel == Panel.suggest: VerticalLayout {
+                padding-top: 14px * Theme.k;
+                HorizontalLayout {
+                    padding-left: root.side;
+                    padding-right: root.side;
+                    Field {
+                        placeholder: "نام یک فیلم دیگر";
+                        edited(text) => { Player.suggest-for(text); }
+                        accepted => { Player.suggest-for(self.text); }
+                        changed has-focus => { root.naming = self.has-focus; }
+                        init => { root.naming = false; }
+                    }
+                }
+                Body {
+                    vertical-stretch: 1;
+                    inner: similar.preferred-height;
+                    similar := VerticalLayout {
+                        x: root.side - 7px * Theme.k;
+                        y: 0;
+                        width: root.width - 2 * self.x;
+                        height: self.preferred-height;
+                        padding-bottom: 18px * Theme.k;
+                        spacing: 2px * Theme.k;
+                        HorizontalLayout {
+                            padding: 7px * Theme.k;
+                            padding-top: 16px * Theme.k;
+                            VerticalLayout {
+                                spacing: 8px * Theme.k;
+                                if Player.similar-title != "": Heading {
+                                    text: Player.similar-title;
+                                    wrap: word-wrap;
+                                }
+                                if Player.similar-note != "": Note { text: Player.similar-note; }
+                            }
+                        }
+                        for film in Player.similar: Rectangle {
+                            border-radius: Theme.radius;
+                            background: pick.has-hover ? Theme.hover : transparent;
+                            accessible-role: list-item;
+                            accessible-label: film.name;
+                            accessible-description: film.about;
+                            VerticalLayout {
+                                padding: 10px * Theme.k;
+                                spacing: 3px * Theme.k;
+                                Text {
+                                    text: film.name;
+                                    color: Theme.ink;
+                                    font-size: Theme.large;
+                                    font-weight: 600;
+                                    horizontal-alignment: right;
+                                    wrap: word-wrap;
+                                }
+                                Note { text: film.about; }
+                            }
+                            // کپی کردن از راه یک کادر متن ناپیدا انجام می‌شود.
+                            copied := TextInput {
+                                visible: false;
+                                width: 0px;
+                                height: 0px;
+                                text: film.name;
+                                read-only: true;
+                            }
+                            pick := TouchArea {
+                                mouse-cursor: pointer;
+                                clicked => {
+                                    copied.select-all();
+                                    copied.copy();
+                                    Player.similar-copied();
+                                }
+                            }
+                        }
+                        if Player.similar.length > 0: HorizontalLayout {
+                            padding: 10px * Theme.k;
+                            Note { text: "با کلیک، نام فیلم کپی می‌شود. فهرست همراه خود برنامه است و نام فیلم شما جایی فرستاده نمی‌شود."; }
+                        }
                     }
                 }
             }

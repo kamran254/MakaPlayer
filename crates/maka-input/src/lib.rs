@@ -74,6 +74,7 @@ actions! {
     Settings, "settings", "تنظیمات", ["KeyG"];
     Phone, "phone", "کنترل با گوشی", ["KeyH"];
     Tv, "tv", "پخش روی تلویزیون", ["KeyU"];
+    Suggest, "suggest", "پیشنهاد فیلم", ["KeyQ"];
     Keys, "keys", "میان‌برها", ["KeyK", "F1"];
 }
 
@@ -266,8 +267,8 @@ mod tests {
         assert_eq!(b.inputs(Action::PlayPause), ["Click"]);
         assert_eq!(b.assign(Action::Mute, 0, "Space"), None);
         assert_eq!(b.inputs(Action::Mute), ["Space"]);
-        assert_eq!(b.assign(Action::Louder, 0, "KeyQ"), None);
-        assert_eq!(b.inputs(Action::Louder), ["KeyQ", "ArrowUp"]);
+        assert_eq!(b.assign(Action::Louder, 0, "KeyZ"), None);
+        assert_eq!(b.inputs(Action::Louder), ["KeyZ", "ArrowUp"]);
         assert_eq!(b.action("WheelUp"), None);
     }
 
@@ -278,11 +279,11 @@ mod tests {
         b.assign(Action::Find, 0, "Ctrl+KeyF");
         assert_eq!(Bindings::with_changes(&b.changes()), b);
         let odd = BTreeMap::from([
-            ("no-such-action".to_owned(), vec!["KeyQ".to_owned()]),
+            ("no-such-action".to_owned(), vec!["KeyZ".to_owned()]),
             ("mute".to_owned(), vec![String::new(), "KeyB".to_owned()]),
         ]);
         let b = Bindings::with_changes(&odd);
-        assert_eq!(b.action("KeyQ"), None);
+        assert_eq!(b.action("KeyZ"), None);
         assert_eq!(b.inputs(Action::Mute), ["KeyB"]);
     }
 

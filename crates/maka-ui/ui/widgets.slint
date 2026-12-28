@@ -433,11 +433,48 @@ export component Stepper {
     }
 }
 
+// منوی راست‌کلیک کادر متن باز است؛ تا بسته شدنش کلیدها میان‌بر نیستند.
+export global FieldMenu {
+    in-out property <bool> open;
+}
+
+component FieldAction {
+    in property <string> text;
+    in property <string> keys;
+    in property <bool> enabled: true;
+    callback clicked();
+
+    height: 40px * Theme.k;
+    Rectangle {
+        border-radius: 8px * Theme.k;
+        background: root.enabled && area.has-hover ? #ffffff1f : transparent;
+    }
+    Text {
+        x: parent.width - self.width - 14px * Theme.k;
+        text: root.text;
+        color: root.enabled ? Theme.ink : #ffffff55;
+        font-size: 15px * Theme.k;
+    }
+    Text {
+        x: 14px * Theme.k;
+        text: root.keys;
+        color: root.enabled ? Theme.muted : #ffffff40;
+        font-size: 13px * Theme.k;
+    }
+    area := TouchArea {
+        enabled: root.enabled;
+        clicked => { root.clicked(); }
+    }
+}
+
 export component Field {
     in-out property <string> text <=> input.text;
     in property <string> placeholder;
     in property <bool> latin;
     out property <bool> has-focus: input.has-focus;
+    property <length> menu-x;
+    property <length> menu-y;
+    property <bool> selected: input.anchor-position-byte-offset != input.cursor-position-byte-offset;
     callback edited(string);
     callback accepted();
     public function take-focus() { input.focus(); }
@@ -459,6 +496,59 @@ export component Field {
         horizontal-alignment: root.latin ? left : right;
         overflow: elide;
     }
+    // نوشته راست‌کلیک را نمی‌گیرد و به این لایهٔ زیرش می‌رسد.
+    TouchArea {
+        mouse-cursor: MouseCursor.text;
+        pointer-event(event) => {
+            if (event.kind == PointerEventKind.down) {
+                input.focus();
+                if (event.button == PointerEventButton.right) {
+                    root.menu-x = self.mouse-x;
+                    root.menu-y = self.mouse-y;
+                    FieldMenu.open = true;
+                    menu.show();
+                }
+            }
+        }
+    }
+    menu := PopupWindow {
+        x: root.menu-x;
+        y: root.menu-y;
+        width: 220px * Theme.k;
+        height: 172px * Theme.k;
+        Rectangle {
+            border-radius: 12px * Theme.k;
+            background: #2b2c2f;
+            border-width: 1px;
+            border-color: #ffffff26;
+        }
+        VerticalLayout {
+            padding: 6px * Theme.k;
+            FieldAction {
+                text: "برش";
+                keys: "Ctrl+X";
+                enabled: root.selected;
+                clicked => { input.cut(); }
+            }
+            FieldAction {
+                text: "کپی";
+                keys: "Ctrl+C";
+                enabled: root.selected;
+                clicked => { input.copy(); }
+            }
+            FieldAction {
+                text: "چسباندن";
+                keys: "Ctrl+V";
+                clicked => { input.paste(); }
+            }
+            FieldAction {
+                text: "انتخاب همه";
+                keys: "Ctrl+A";
+                enabled: input.text != "";
+                clicked => { input.select-all(); }
+            }
+        }
+    }
     // نوشتهٔ بلندتر از کادر با نشانگر جابه‌جا شود.
     Rectangle {
         x: 16px * Theme.k;
@@ -477,6 +567,7 @@ export component Field {
             horizontal-alignment: root.latin ? left : right;
             vertical-alignment: center;
             accessible-label: root.placeholder;
+            changed has-focus => { if (self.has-focus) { FieldMenu.open = false; } }
             edited => { root.edited(self.text); }
             accepted => { root.accepted(); }
             cursor-position-changed(at) => {

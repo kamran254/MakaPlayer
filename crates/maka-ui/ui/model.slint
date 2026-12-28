@@ -1,6 +1,6 @@
 // داده‌ها و فرمان‌هایی که بین برنامه و رابط رد و بدل می‌شود.
 
-export enum Panel { none, sound, picture, enhance, find, tracks, audio, playlist, open, settings, keys, phone, bar, look, tv }
+export enum Panel { none, sound, picture, enhance, find, tracks, audio, playlist, open, settings, keys, phone, bar, look, tv, suggest, general, automatic }
 
 export struct PlaylistEntry { name: string, current: bool }
 // `family` خالی یعنی عنوان گروه.
@@ -22,6 +22,9 @@ export struct PictureValues {
     bright: float, contrast: float, warm: float, saturation: float,
 }
 
+// `heading` فقط برای اولین صفحهٔ هر گروه پر است.
+export struct OptionEntry { heading: string, icon: string, title: string, note: string, panel: Panel }
+export struct SimilarEntry { name: string, about: string }
 export struct TvEntry { name: string, maker: string, selected: bool }
 
 export struct AiState {
@@ -144,6 +147,10 @@ export global Player {
     in property <string> phone-address;
     in property <bool> phone-more;
     in property <string> phone-note;
+    in property <[OptionEntry]> options;
+    in property <string> similar-title;
+    in property <string> similar-note;
+    in property <[SimilarEntry]> similar;
     in property <[TvEntry]> tvs;
     in property <bool> tv-searching;
     in property <string> tv-note;
@@ -207,6 +214,11 @@ export global Player {
     callback toggle-phone();
     callback next-phone-address();
     callback new-phone-code();
+    callback step-speed(int);
+    callback find-option(string);
+    callback open-option(Panel);
+    callback suggest-for(string);
+    callback similar-copied();
     callback choose-tv(int);
     callback leave-tv();
     callback look-for-tvs();
