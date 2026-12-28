@@ -34,8 +34,8 @@ use crate::ears::can_be_heard;
 use crate::film::{Film, MapView, SCENES};
 use crate::input::Input;
 use crate::labels::{
-    channels_label, clock, counted_label, delay_label, persian, short_label, signed, speed_label,
-    track_label,
+    clock, counted_label, delay_label, persian, short_label, signed, speed_label, track_label,
+    track_note,
 };
 use crate::phone;
 use crate::recap::{Recap, today};
@@ -1029,9 +1029,10 @@ impl PlayerWindow {
             let tracks = self.tracks_of(kind);
             let tracks = tracks.iter().enumerate();
             tracks
-                .map(|(i, t)| json!({ "id": t.id, "label": track_label(t, i + 1), "on": t.selected }))
+                .map(|(i, t)| json!({ "id": t.id, "label": track_label(t, i + 1), "note": track_note(t), "on": t.selected }))
                 .collect()
         };
+        let playlist = self.playlist.borrow();
         let state = json!({
             "film": true,
             "name": name,
@@ -1044,6 +1045,8 @@ impl PlayerWindow {
             "line": line.map_or("", |l| l.text.as_str()),
             "now": is_now,
             "skip": self.model().get_skip().as_str(),
+            "full": self.ui.get_fullscreen(),
+            "list": [playlist.current_index(), playlist.items().len()],
             "ears": can_be_heard(&self.address.borrow()),
             "audios": tracks(TrackKind::Audio),
             "subtitles": tracks(TrackKind::Subtitle),
@@ -1053,6 +1056,29 @@ impl PlayerWindow {
             status.position,
             if playing { status.speed } else { 0.0 },
         )
+    }
+
+    pub fn playlist_for_phone(&self) -> Vec<String> {
+        let playlist = self.playlist.borrow();
+        let names = playlist.items().iter().map(|i| display_name(&i.name));
+        names.collect()
+    }
+
+    /// `name` همان است که گوشی دیده؛ شاید فهرست در این فاصله عوض شده باشد.
+    pub fn play_item(&self, index: usize, name: &str) {
+        let is_same = self
+            .playlist_for_phone()
+            .get(index)
+            .is_some_and(|n| n == name);
+        if is_same && index != self.playlist.borrow().current_index() {
+            self.go(|list| list.select(index).is_some());
+        }
+    }
+
+    /// بستن پنجره، مثل زدن ضربدر آن
+    pub fn close(&self) {
+        let event = slint::platform::WindowEvent::CloseRequested;
+        let _ = self.ui.window().dispatch_event_with_result(event);
     }
 
     /// نام یکتای فیلم باز، ساعت صدایش و فایلش؛ `None` یعنی صدایی برای گوشی نیست.
@@ -1898,7 +1924,7 @@ impl PlayerWindow {
                 .map(|(i, track)| TrackEntry {
                     id: i32::try_from(track.id).unwrap_or_default(),
                     label: track_label(track, i + 1).into(),
-                    note: channels_label(track).into(),
+                    note: track_note(track).into(),
                     selected: track.selected,
                 })
                 .collect();

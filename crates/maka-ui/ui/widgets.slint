@@ -349,8 +349,10 @@ export component Row {
         border-radius: Theme.radius;
         background: root.selected ? Theme.hover : touch.has-hover && root.enabled ? Theme.fill : transparent;
     }
-    if root.note != "": Text {
+    aside := Text {
         x: 12px * Theme.k;
+        width: min(self.preferred-width, root.width * 0.6);
+        overflow: elide;
         text: root.note;
         color: Theme.muted;
         font-size: Theme.small;
@@ -363,7 +365,7 @@ export component Row {
         opacity: root.enabled ? 1 : 0.4;
     }
     Text {
-        x: (root.note == "" ? 12px : 72px) * Theme.k;
+        x: root.note == "" ? 12px * Theme.k : max(72px * Theme.k, aside.x + aside.width + 10px * Theme.k);
         width: mark.x - self.x - 10px * Theme.k;
         height: 100%;
         text: root.text;

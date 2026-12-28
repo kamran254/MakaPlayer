@@ -57,6 +57,32 @@ pub fn channels_label(track: &Track) -> String {
     }
 }
 
+/// آنچه دو ترک هم‌زبان را از هم جدا می‌کند: بلندگوها، یا جا و نوع زیرنویس
+pub fn track_note(track: &Track) -> String {
+    if track.kind == TrackKind::Audio {
+        return channels_label(track);
+    }
+    // نام فایل جدا یا «ساخته‌شده از صدا» خودش در برچسب هست.
+    if track.external_file.is_some() {
+        return String::new();
+    }
+    let mut notes = vec!["داخل ویدئو"];
+    if is_picture(track) {
+        notes.push("تصویری");
+    }
+    if track.forced {
+        notes.push("فقط بخش‌های خارجی");
+    }
+    notes.join("، ")
+}
+
+/// زیرنویسی که عکس است؛ نمایش داده می‌شود ولی متنی برای جست‌وجو ندارد.
+pub fn is_picture(track: &Track) -> bool {
+    let codec = track.codec.as_str();
+    let pictures = ["pgs", "dvd_sub", "dvb_sub", "vobsub", "xsub"];
+    track.kind == TrackKind::Subtitle && pictures.iter().any(|p| codec.contains(p))
+}
+
 fn file_name(path: &str) -> String {
     // مسیر ویندوز روی سیستم‌های دیگر هم درست جدا شود.
     let name = path.rsplit(['/', '\\']).next().unwrap_or(path);
@@ -87,6 +113,43 @@ pub fn language_name(code: &str) -> String {
         "ja" | "jpn" => "ژاپنی",
         "ko" | "kor" => "کره‌ای",
         "zh" | "zho" | "chi" => "چینی",
+        "nl" | "nld" | "dut" => "هلندی",
+        "sv" | "swe" => "سوئدی",
+        "no" | "nor" | "nb" | "nob" | "nn" | "nno" => "نروژی",
+        "da" | "dan" => "دانمارکی",
+        "fi" | "fin" => "فنلاندی",
+        "is" | "isl" | "ice" => "ایسلندی",
+        "pl" | "pol" => "لهستانی",
+        "cs" | "ces" | "cze" => "چکی",
+        "sk" | "slk" | "slo" => "اسلواکی",
+        "sl" | "slv" => "اسلوونیایی",
+        "hu" | "hun" => "مجارستانی",
+        "ro" | "ron" | "rum" => "رومانیایی",
+        "bg" | "bul" => "بلغاری",
+        "hr" | "hrv" => "کرواتی",
+        "sr" | "srp" => "صربی",
+        "el" | "ell" | "gre" => "یونانی",
+        "uk" | "ukr" => "اوکراینی",
+        "et" | "est" => "استونیایی",
+        "lv" | "lav" => "لتونیایی",
+        "lt" | "lit" => "لیتوانیایی",
+        "ca" | "cat" => "کاتالان",
+        "he" | "heb" | "iw" => "عبری",
+        "hy" | "hye" | "arm" => "ارمنی",
+        "ka" | "kat" | "geo" => "گرجی",
+        "ps" | "pus" => "پشتو",
+        "tg" | "tgk" => "تاجیکی",
+        "uz" | "uzb" => "ازبکی",
+        "tk" | "tuk" => "ترکمنی",
+        "kk" | "kaz" => "قزاقی",
+        "bn" | "ben" => "بنگالی",
+        "ta" | "tam" => "تامیلی",
+        "te" | "tel" => "تلوگو",
+        "th" | "tha" => "تایلندی",
+        "vi" | "vie" => "ویتنامی",
+        "id" | "ind" => "اندونزیایی",
+        "ms" | "msa" | "may" => "مالایی",
+        "tl" | "tgl" | "fil" => "فیلیپینی",
         "und" => "زبان نامشخص",
         _ => return display_code(code),
     };
@@ -169,6 +232,8 @@ mod tests {
             language: language.map(Into::into),
             external_file: file.map(Into::into),
             channels: None,
+            codec: String::new(),
+            forced: false,
             selected: false,
         }
     }
@@ -202,6 +267,17 @@ mod tests {
             track_label(&track(Some("xx"), None, None), 1),
             "\u{2066}xx\u{2069}"
         );
+    }
+
+    #[test]
+    fn a_note_says_where_a_subtitle_is_and_what_it_is() {
+        let mut inside = track(Some("eng"), None, None);
+        inside.codec = "subrip".into();
+        assert_eq!(track_note(&inside), "داخل ویدئو");
+        inside.codec = "hdmv_pgs_subtitle".into();
+        inside.forced = true;
+        assert_eq!(track_note(&inside), "داخل ویدئو، تصویری، فقط بخش‌های خارجی");
+        assert_eq!(track_note(&track(None, None, Some("a.srt"))), "");
     }
 
     #[test]

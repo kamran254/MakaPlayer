@@ -661,6 +661,7 @@ export component SidePanel {
                     }
                     for entry in Player.subtitles: Row {
                         text: entry.label;
+                        note: entry.note;
                         selected: entry.selected;
                         clicked => { Player.choose-subtitle(entry.id); }
                     }
