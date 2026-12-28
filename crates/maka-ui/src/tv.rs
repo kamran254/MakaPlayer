@@ -5,6 +5,7 @@
 //! با کنترل خود تلویزیون فیلم را نگه دارد، این‌جا هم می‌ایستد.
 
 use std::cell::{Cell, RefCell};
+use std::net::Ipv4Addr;
 use std::path::{Path, PathBuf};
 use std::rc::Rc;
 use std::sync::Arc;
@@ -152,7 +153,10 @@ pub fn search() {
         let hosts = maka_remote::look_around();
         let real: Vec<_> = hosts.iter().filter(|h| !h.made_up).map(|h| h.ip).collect();
         let all: Vec<_> = hosts.iter().map(|h| h.ip).collect();
-        let found = look(if real.is_empty() { &all } else { &real });
+        // اگر کارت‌های شبکه شناخته نشدند، خود سیستم‌عامل راه را انتخاب کند.
+        let any = [Ipv4Addr::UNSPECIFIED];
+        let from = [&real[..], &all, &any].into_iter().find(|f| !f.is_empty());
+        let found = look(from.unwrap_or(&any));
         let _ = slint::invoke_from_event_loop(move || {
             STATE.with_borrow_mut(|state| {
                 state.searching = false;
