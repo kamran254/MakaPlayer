@@ -8,6 +8,7 @@ use std::io::{self, Read, Write};
 use std::path::Path;
 use std::time::{Duration, Instant};
 
+use ring::digest::{Context, SHA256};
 use url::Url;
 
 /// یک کیفیت از فهرست پخش HLS.
@@ -174,6 +175,51 @@ pub fn resume_download(
     address: &str,
     to: &Path,
     wanted: impl Fn() -> bool,
+    progress: impl FnMut(f32),
+) -> io::Result<()> {
+    keep_trying(address, None, to, &wanted, progress)
+}
+
+/// مثل [`resume_download`] برای `size` بایت از وسط فایل، از بایت `from`؛ درستی آن با `sha256`
+/// بررسی می‌شود.
+pub fn download_piece(
+    address: &str,
+    (from, size): (u64, u64),
+    sha256: &str,
+    to: &Path,
+    wanted: impl Fn() -> bool,
+    progress: impl FnMut(f32),
+) -> io::Result<()> {
+    keep_trying(address, Some((from, size)), to, &wanted, progress)?;
+    if digest(to)? != sha256 {
+        fs::remove_file(to)?;
+        return Err(io::Error::other(
+            "downloaded piece is not what was expected",
+        ));
+    }
+    Ok(())
+}
+
+fn digest(file: &Path) -> io::Result<String> {
+    let mut source = fs::File::open(file)?;
+    let mut state = Context::new(&SHA256);
+    let mut buffer = vec![0; 1 << 16];
+    loop {
+        let n = source.read(&mut buffer)?;
+        if n == 0 {
+            break;
+        }
+        state.update(&buffer[..n]);
+    }
+    let bytes = state.finish();
+    Ok(bytes.as_ref().iter().map(|b| format!("{b:02x}")).collect())
+}
+
+fn keep_trying(
+    address: &str,
+    piece: Option<(u64, u64)>,
+    to: &Path,
+    wanted: &impl Fn() -> bool,
     mut progress: impl FnMut(f32),
 ) -> io::Result<()> {
     const TRIES: u32 = 6;
@@ -181,7 +227,10 @@ pub fn resume_download(
     let mut tries = 0;
     loop {
         let before = fs::metadata(&part).map_or(0, |m| m.len());
-        match fetch_rest(address, &part, before, &wanted, &mut progress) {
+        if piece.is_some_and(|(_, size)| before == size) {
+            return fs::rename(&part, to);
+        }
+        match fetch_rest(address, piece, &part, before, wanted, &mut progress) {
             Ok(()) => return fs::rename(&part, to),
             Err(e) if !wanted() => return Err(e),
             Err(e) => {
@@ -239,6 +288,7 @@ pub fn measure_speed(address: &str, most: usize) -> io::Result<f64> {
 
 fn fetch_rest(
     address: &str,
+    piece: Option<(u64, u64)>,
     part: &Path,
     from: u64,
     wanted: &impl Fn() -> bool,
@@ -251,11 +301,18 @@ fn fetch_rest(
             .build(),
     );
     let mut request = agent.get(address);
-    if from > 0 {
+    if let Some((start, size)) = piece {
+        let range = format!("bytes={}-{}", start + from, start + size - 1);
+        request = request.header("Range", range);
+    } else if from > 0 {
         request = request.header("Range", format!("bytes={from}-"));
     }
     let mut response = request.call().map_err(io::Error::other)?;
-    let resumed = response.status().as_u16() == 206;
+    let partial = response.status().as_u16() == 206;
+    if piece.is_some() && !partial {
+        return Err(io::Error::other("server sent the whole file"));
+    }
+    let resumed = partial && from > 0;
     let length = response
         .headers()
         .get("content-length")
@@ -330,6 +387,38 @@ https://other.example/4k.m3u8
         assert!(is_playlist("https://a.example/X.M3U8?token=1"));
         assert!(!is_playlist("https://a.example/film.mp4?next=.m3u8"));
         assert!(!is_playlist("/home/a.m3u8"));
+    }
+
+    #[test]
+    fn a_wrong_piece_is_thrown_away() {
+        const SUM: &str = "d6a9a933c8aafc51e55ac0662b6e4d4a5b1a5e6e3a2e5c8d9b1b6f6f3a0f3c1b";
+        let server = TcpListener::bind("127.0.0.1:0").unwrap();
+        let address = format!("http://{}/model", server.local_addr().unwrap());
+        let serving = std::thread::spawn(move || {
+            let mut asked = Vec::new();
+            for _ in 0..2 {
+                let (mut stream, _) = server.accept().unwrap();
+                let mut request = [0; 2048];
+                let n = stream.read(&mut request).unwrap();
+                asked.push(String::from_utf8_lossy(&request[..n]).to_lowercase());
+                let reply = "HTTP/1.1 206 Partial Content\r\nContent-Length: 3\r\nConnection: close\r\n\r\nabc";
+                stream.write_all(reply.as_bytes()).unwrap();
+            }
+            asked
+        });
+        let folder = std::env::temp_dir().join(format!("maka-piece-{}", std::process::id()));
+        fs::create_dir_all(&folder).unwrap();
+        let file = folder.join("model.bin");
+        let get = |sum| download_piece(&address, (5, 3), sum, &file, || true, |_| {});
+        let good = get("ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad");
+        let kept = fs::read_to_string(&file);
+        let bad = get(SUM);
+        let left = file.exists();
+        fs::remove_dir_all(&folder).unwrap();
+        good.unwrap();
+        assert_eq!(kept.unwrap(), "abc");
+        assert!(bad.is_err() && !left);
+        assert!(serving.join().unwrap()[0].contains("range: bytes=5-7"));
     }
 
     /// سرور بار اول وسط کار قطع می‌کند و بار دوم از همان‌جا ادامه می‌دهد.

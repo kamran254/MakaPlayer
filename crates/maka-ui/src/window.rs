@@ -41,6 +41,9 @@ use crate::labels::{
 use crate::look;
 use crate::phone;
 use crate::recap::{Recap, today};
+use crate::seeing::{Seeing, sights_folder};
+use crate::smooth::Smoothing;
+use crate::status::Health;
 use crate::sync::Sync;
 use crate::talk::Talk;
 use crate::titles::Titles;
@@ -107,6 +110,11 @@ pub struct PlayerWindow {
     pub ui: Main,
     pub player: Option<Player>,
     video: RefCell<Option<Video>>,
+    pub smoothing: Smoothing,
+    pub health: Health,
+    #[cfg(windows)]
+    pub taskbar: crate::taskbar::Taskbar,
+    pub seeing: Seeing,
     pub playlist: RefCell<Playlist>,
     /// فیلمی که پیش از آماده شدن OpenGL خواسته شده است.
     pending: RefCell<Option<PathBuf>>,
@@ -114,7 +122,7 @@ pub struct PlayerWindow {
     pub address: RefCell<String>,
     subtitle_position: Cell<f64>,
     /// ترک‌هایی که اکنون در منو نشان داده شده‌اند.
-    tracks: RefCell<Vec<Track>>,
+    pub tracks: RefCell<Vec<Track>>,
 
     pub film: RefCell<Film>,
     pub sync: Sync,
@@ -137,7 +145,7 @@ pub struct PlayerWindow {
     query: RefCell<String>,
     hits: RefCell<Vec<usize>>,
 
-    tuning: RefCell<Tuning>,
+    pub tuning: RefCell<Tuning>,
     /// زنجیرهٔ صدا فقط وقتی ساخته می‌شود که لازم شود، و بعد می‌ماند.
     sound_ready: Cell<bool>,
     mentioned: Cell<bool>,
@@ -190,6 +198,11 @@ impl PlayerWindow {
             ui,
             player: player.ok(),
             video: RefCell::new(None),
+            smoothing: Smoothing::default(),
+            health: Health::default(),
+            #[cfg(windows)]
+            taskbar: crate::taskbar::Taskbar::default(),
+            seeing: Seeing::default(),
             playlist: RefCell::default(),
             pending: RefCell::new(None),
             address: RefCell::default(),
@@ -342,6 +355,23 @@ impl PlayerWindow {
         }
     }
 
+    pub fn ui_panel(&self) -> Panel {
+        self.ui.get_panel()
+    }
+
+    pub fn is_studying(&self) -> bool {
+        self.analysis.borrow().is_some()
+    }
+
+    /// خلاصه برای `MAKA_STATS`
+    pub fn describe_video(&self) -> String {
+        self.video
+            .borrow()
+            .as_ref()
+            .map(Video::describe)
+            .unwrap_or_default()
+    }
+
     fn stage(&self) -> (u32, u32) {
         let window = self.ui.window();
         let width = self.ui.get_stage_width() * window.scale_factor();
@@ -401,6 +431,8 @@ impl PlayerWindow {
             } else {
                 1.0
             },
+            smooth: self.wanted_smooth(),
+            scenes: settings().scene_light,
         }
     }
 
@@ -414,10 +446,22 @@ impl PlayerWindow {
         self.ui.set_film_bottom(bottom);
         let mut histogram = None;
         let times;
+        let (strained, problem);
         let drawn = match &mut *self.video.borrow_mut() {
             Some(video) => {
                 let drawn = video.draw(stage, view);
                 times = video.times();
+                strained = video.is_strained();
+                problem = video.smooth_problem().map(str::to_owned);
+                if video.is_unfinished() {
+                    // وسط رندر، درخواست تازه به رندر جاری می‌چسبد و گم می‌شود.
+                    let ui = self.ui.as_weak();
+                    Timer::single_shot(Duration::ZERO, move || {
+                        if let Some(ui) = ui.upgrade() {
+                            ui.window().request_redraw();
+                        }
+                    });
+                }
                 if self.want_histogram.take() {
                     histogram = video.sample();
                 }
@@ -431,6 +475,7 @@ impl PlayerWindow {
             Err(e) => eprintln!("draw: {e}"),
         }
         self.measured(&times);
+        self.smoothing_answered(strained, problem);
         if let Some(sample) = histogram {
             self.model().set_histogram(draw_histogram(&sample));
         }
@@ -577,6 +622,10 @@ impl PlayerWindow {
                 this.play_line(line);
             }
         });
+        on!(on_search_scenes, |this, on| this.search_scenes(on));
+        on!(on_describe_scene, |this, words| this.describe_scene(&words));
+        on!(on_choose_scene, |this, index| this.choose_scene(index));
+        on!(on_press_scene_button, |this| this.scene_button());
         on!(on_open_web, |this, text| this.open_web(&text));
         on!(on_open_film, |this, index| {
             let film = usize::try_from(index)
@@ -591,6 +640,7 @@ impl PlayerWindow {
                 this.notify(&format!("پاک نشد: {e}"));
             }
             let _ = std::fs::remove_dir_all(frames_folder());
+            let _ = std::fs::remove_dir_all(sights_folder());
             this.show_films();
         });
         on!(on_choose_caption_model, |this, index| this
@@ -659,6 +709,11 @@ impl PlayerWindow {
                 change_settings(|s| s.ai_strength = strength);
             }
         });
+        model.on_toggle_smooth(|| change_settings(|s| s.smooth = !s.smooth));
+        model.on_choose_smooth(|gentle| change_settings(|s| s.smooth_gentle = gentle));
+        model.on_toggle_scene_light(|| {
+            change_settings(|s| s.scene_light = !s.scene_light);
+        });
         model.on_toggle_debanding(|| change_settings(|s| s.debanding = !s.debanding));
         model.on_toggle_sites(web::toggle_sites);
         model.on_toggle_phone(phone::toggle);
@@ -671,6 +726,7 @@ impl PlayerWindow {
         });
         on!(on_find_option, |this, words| this.show_options(&words));
         on!(on_open_option, |this, panel| this.open_option(panel));
+        on!(on_follow_advice, |this| this.follow_advice());
         on!(on_suggest_for, |this, words| this.suggest_for(&words));
         on!(on_similar_copied, |this| this.similar_copied());
         on!(on_choose_tv, |this, i| tv::choose(&this, i));
@@ -796,6 +852,8 @@ impl PlayerWindow {
                 self.osd("mood", &format!("حالت {}", mood_name(mood)), None);
             }
             Action::NextAi => self.next_ai(),
+            Action::Smooth => self.next_smooth(),
+            Action::SceneLight => self.toggle_scene_light(),
             Action::NextSubtitle if has_file => self.next_subtitle(),
             Action::NextAudio if has_file => self.next_audio(),
             Action::SyncSubtitle if has_file => self.toggle_sync(),
@@ -810,12 +868,20 @@ impl PlayerWindow {
             Action::Picture => self.show_panel(Panel::Picture),
             Action::Enhance => self.show_panel(Panel::Enhance),
             Action::Tracks => self.show_panel(Panel::Tracks),
-            Action::Find => self.show_panel(Panel::Find),
+            Action::Find => {
+                self.search_scenes(false);
+                self.show_panel(Panel::Find);
+            }
+            Action::FindScene => {
+                self.search_scenes(true);
+                self.show_panel(Panel::Find);
+            }
             Action::Playlist => self.show_panel(Panel::Playlist),
             Action::Web => self.show_panel(Panel::Open),
             Action::Settings => self.show_panel(Panel::Settings),
             Action::Keys => self.show_panel(Panel::Keys),
             Action::Phone => self.show_panel(Panel::Phone),
+            Action::Status => self.show_panel(Panel::Status),
             Action::Suggest => {
                 self.show_panel(Panel::Suggest);
                 self.suggest();
@@ -1640,6 +1706,8 @@ impl PlayerWindow {
         self.remember();
         self.end_replay();
         self.forget_film();
+        self.forget_smoothing();
+        self.forget_health();
         let Some(address) = file.to_str() else {
             self.notify(&PlayerError::InvalidPath.to_string());
             return;
@@ -1911,12 +1979,14 @@ impl PlayerWindow {
         {
             eprintln!("history: {e}");
         }
+        let mark = app::mark(&address);
         app::remember(Memory {
             address,
             position: self.recap.home().unwrap_or(status.position),
             duration: status.duration,
             seen: today(),
             tuning: self.tuning.borrow().changes(),
+            mark,
         });
     }
 
@@ -2073,6 +2143,7 @@ impl PlayerWindow {
         model.set_position(status.position as f32);
         self.look_for_fonts();
         awake::keep();
+        self.show_taskbar();
         if model.get_duration() != status.duration as f32 {
             model.set_duration(status.duration as f32);
             self.show_bar();
@@ -2096,6 +2167,11 @@ impl PlayerWindow {
         let frame = self.film_frame(stage);
         let film_width = f64::from(frame[2] - frame[0]) * f64::from(stage.0);
         self.watch_ai(&status, film_width);
+        self.watch_smoothing(&status);
+        self.watch_health(&status);
+        if self.ui.get_panel() == Panel::Enhance {
+            self.show_smoothing();
+        }
         self.refresh_ai();
         self.refresh_panel_state();
         if self.remembered.get().elapsed() > REMEMBER_EVERY && model.get_playing() {
@@ -2107,7 +2183,7 @@ impl PlayerWindow {
         }
         if std::env::var_os("MAKA_STATS").is_some() {
             println!(
-                "window={} state={:?} t={:.2} dropped={} top={} speed={:.2} lines={} vol={} muted={} panel={:?} ring={} typing={} osd={:?} full={} ai={} tuning={:?} titles={} recap={} skip={:?} captions={} translate={}",
+                "window={} state={:?} t={:.2} dropped={} top={} speed={:.2} lines={} vol={} muted={} panel={:?} ring={} typing={} osd={:?} full={} ai={} tuning={:?} titles={} recap={} skip={:?} captions={} translate={} smooth={} scenes={}",
                 self.id,
                 status.state,
                 status.position,
@@ -2133,6 +2209,8 @@ impl PlayerWindow {
                 self.model().get_skip(),
                 self.describe_captions(),
                 self.describe_translation(),
+                self.describe_smoothing(),
+                self.describe_seeing(),
             );
         }
     }
@@ -2222,6 +2300,8 @@ impl PlayerWindow {
         self.show_bar_setup();
         self.show_keys();
         self.show_sites(sites);
+        self.show_smoothing();
+        self.ui.window().request_redraw();
         self.refresh_ai();
         self.run(|p| {
             p.set_subtitle_size(subtitle_size.into())?;

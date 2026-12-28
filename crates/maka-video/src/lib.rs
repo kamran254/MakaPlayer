@@ -2,6 +2,9 @@
 //!
 //! این crate فقط عددها و برنامهٔ سایه‌زن را دارد؛ کشیدن با OpenGL کار رابط است.
 
+pub mod motion;
+pub mod scene;
+
 /// خواستهٔ بیننده؛ صفر یعنی دست‌نخورده.
 #[derive(Debug, Clone, Copy, PartialEq, Default)]
 pub struct Look {
@@ -23,6 +26,19 @@ pub struct Look {
 impl Look {
     pub fn is_plain(&self) -> bool {
         *self == Self::default()
+    }
+
+    /// اصلاح صحنه روی خواستهٔ بیننده؛ خواستهٔ بیننده همیشه سر جایش می‌ماند.
+    pub fn with(self, scene: Self) -> Self {
+        let add = |a: f32, b: f32, lowest: f32| (a + b).clamp(lowest, 1.0);
+        Self {
+            dark: add(self.dark, scene.dark, 0.0),
+            vivid: add(self.vivid, scene.vivid, 0.0),
+            bright: add(self.bright, scene.bright, -1.0),
+            contrast: add(self.contrast, scene.contrast, -1.0),
+            warm: add(self.warm, scene.warm, -1.0),
+            ..self
+        }
     }
 
     /// نام و مقدار ورودی‌های [`FRAGMENT`].

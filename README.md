@@ -48,6 +48,9 @@ Every shortcut can be changed in the shortcuts menu (K), to a key, a mouse butto
 | D | نمای راه دور / View from a distance |
 | N | حالت بعدی صدا / Next sound mood |
 | S، P، I | صدا، نور و رنگ، بهبود تصویر / Sound, picture, enhancement |
+| Shift + F | پیدا کردن صحنه با توصیف / Find a scene by describing it |
+| Z، Shift + P | حرکت روان‌تر، نور و رنگ خودکار هر صحنه / Smooth motion, automatic light per scene |
+| Shift + I | وضعیت پخش / Playback status |
 | A | سطح بازسازی با هوش مصنوعی / AI enhancement level |
 | V، B | زیرنویس بعدی، زبان بعدی صدا / Next subtitle, next audio language |
 | Y | هماهنگ کردن زیرنویس با صدا، یا برگرداندن آن / Sync the subtitle to the audio, or undo it |
@@ -75,11 +78,45 @@ G or the gear opens every setting in one searchable list; the arrow at the top o
 
 Q lists good films of the same genre and style as the one playing. The film is recognised from its file name against a bundled list of about 26,000 titles from Wikidata (CC0); nothing is sent online.
 
+پیشنهادها پیشاپیش حساب شده‌اند: از شباهت داستان‌ها، حال‌وهوا، ژانر، سازنده و رفت‌وآمد خواننده‌های ویکی‌پدیا بین فیلم‌ها. هیچ متنی از ویکی‌پدیا در برنامه نیست.
+
+The suggestions are computed in advance from similar stories, mood, genre, makers and how Wikipedia readers move between films. No Wikipedia text is included.
+
+### پیدا کردن صحنه با توصیف / Find a scene by describing it
+
+با Shift+F بنویسید چه چیزی در تصویر بود، مثلاً «ماشین قرمز زیر باران»، فارسی یا انگلیسی. برنامه نزدیک‌ترین صحنه‌ها را نشان می‌دهد و با کلیک به همان‌جا می‌رود، حتی اگر کسی حرفی نزده باشد. بار اول مدلی حدود ۲۲۰ مگابایت لازم است؛ حجم و زمان پیش از دانلود گفته و پرسیده می‌شود. فیلم در پس‌زمینه و روی همین کامپیوتر دیده می‌شود و نتیجه برای دفعهٔ بعد می‌ماند. جواب‌ها حدس‌اند و گاهی صحنهٔ بی‌ربطی هم بینشان هست. فقط برای فیلم‌های روی کامپیوتر است.
+
+Press Shift+F and describe what was on screen, in Persian or English. The player shows the closest scenes and jumps to the one you click, even if nobody spoke. The first time it needs a model of about 220 MB and asks before downloading, with the size and expected time. The film is read in the background on this computer and the result is kept. Answers are guesses, best first. Local files only.
+
+### حرکت روان‌تر و نور هر صحنه / Smooth motion and light per scene
+
+Z بین فریم‌های فیلم فریم‌های میانی می‌سازد تا صحنه‌های پرتحرک نرم‌تر دیده شوند؛ «ملایم» کمی از حس سینما را نگه می‌دارد. اگر کارت گرافیک نرسد، برنامه خودش آن را سبک‌تر یا خاموش می‌کند و خبر می‌دهد. Shift+P نور و رنگ را برای هر صحنه جدا تنظیم می‌کند: صحنهٔ تاریک روشن‌تر می‌شود و صحنهٔ خوب دست نمی‌خورد. هر دو در منوی «بهبود تصویر» هستند.
+
+Z creates in-between frames so fast scenes look smoother, with a gentle mode that keeps some of the film look. If the graphics card can't keep up, it is made lighter or switched off, with a notice. Shift+P corrects light and colour for each scene separately. Both live in the enhancement menu.
+
+### وضعیت پخش / Playback status
+
+Shift+I به زبان ساده می‌گوید فیلم با کارت گرافیک باز می‌شود یا پردازنده، HDR است یا نه، چند فریم جا افتاده، چه چیزی روی تصویر و صدا اثر گذاشته، زیرنویس از کجا آمده و چه کاری در پس‌زمینه است. اگر فیلم روان نباشد، علت و راه حل را هم می‌نویسد. خروجی HDR واقعی نداریم: رنگ فیلم HDR برای نمایشگر معمولی تبدیل می‌شود.
+
+Shift+I says in plain words how the film is being played: graphics card or processor, HDR or not, dropped frames, what changes the picture and sound, where the subtitle came from, and what runs in the background. If playback isn't smooth it names the cause and a fix. There is no true HDR output; HDR films are converted for a normal display.
+
+### فیلم جابه‌جاشده / Moved films
+
+اگر نام یا پوشهٔ فیلمی عوض شود، جای تماشا، تنظیم‌های صدا و تصویر و زیرنویس ساخته‌شده‌اش گم نمی‌شود، چون فیلم از محتوای فایل شناخته می‌شود. فیلم‌هایی که پیش از نسخهٔ ۰٫۱۴ دیده شده‌اند باید یک بار دیگر باز شوند.
+
+Rename or move a film and its position, tuning and generated subtitles stay with it, because it is recognised by its content. Films watched before 0.14 need to be opened once more first.
+
 ### نوار پایین / The bottom bar
 
 دکمهٔ «باز کردن» همیشه کنار پخش است. بقیهٔ دکمه‌ها را خودتان بچینید: در منوی سه‌نقطه «چیدن نوار پایین» را بزنید، ردیف‌ها را بکشید و هر کدام را خواستید خاموش کنید. دکمه‌ای که خاموش است یا در پنجرهٔ کوچک جا نمی‌شود، در همان منو می‌ماند.
 
 The open button always sits next to play. Arrange the rest yourself from the three-dot menu: drag rows to reorder, switch off what you don't use. Buttons that are off or don't fit a small window stay in that menu.
+
+### نوار وظیفهٔ ویندوز / The Windows taskbar
+
+ماوس را که روی نشان ماکا در نوار وظیفه نگه دارید، زیر پیش‌نمایش پنجره دکمه‌های قبلی، پخش و توقف و بعدی دیده می‌شوند و با پنجرهٔ کوچک‌شده هم کار می‌کنند. اگر چند پنجره باز باشد، هر کدام دکمه‌های خودش را دارد.
+
+Hover over Maka in the Windows taskbar and the window preview shows previous, play/pause and next. They work while the window is minimized, and every window has its own.
 
 ### زیرنویس از صدای فیلم / Subtitles from the sound
 

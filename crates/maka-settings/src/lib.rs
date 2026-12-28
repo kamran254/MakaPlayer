@@ -11,7 +11,7 @@
 
 mod history;
 
-pub use history::{Film, History};
+pub use history::{Film, History, mark};
 
 use serde::{Deserialize, Serialize};
 use std::collections::BTreeMap;
@@ -115,6 +115,12 @@ pub struct Settings {
     pub fine_scaling: bool,
     /// صاف کردن پله‌های رنگ
     pub debanding: bool,
+    /// ساختن فریم‌های میانی برای حرکت روان‌تر
+    pub smooth: bool,
+    /// حس سینمایی فیلم کمی بماند.
+    pub smooth_gentle: bool,
+    /// نور و رنگ هر صحنه خودکار تنظیم شود.
+    pub scene_light: bool,
     /// بازسازی تصویر با هوش مصنوعی
     pub ai: bool,
     /// `auto` یا نام یکی از سطح‌های `maka_ai::Level`
@@ -201,6 +207,9 @@ impl Default for Settings {
             volume: 90,
             fine_scaling: false,
             debanding: false,
+            smooth: false,
+            smooth_gentle: true,
+            scene_light: false,
             ai: false,
             ai_level: "auto".to_owned(),
             ai_strength: 50,
@@ -295,6 +304,9 @@ impl Settings {
             ("clear_speech", &mut settings.clear_speech),
             ("fine_scaling", &mut settings.fine_scaling),
             ("debanding", &mut settings.debanding),
+            ("smooth", &mut settings.smooth),
+            ("smooth_gentle", &mut settings.smooth_gentle),
+            ("scene_light", &mut settings.scene_light),
             ("ai", &mut settings.ai),
             ("sites", &mut settings.sites),
             ("phone", &mut settings.phone),

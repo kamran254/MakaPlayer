@@ -66,8 +66,11 @@ actions! {
     Picture, "picture", "منوی نور و رنگ", ["KeyP"];
     Enhance, "enhance", "بهبود تصویر", ["KeyI"];
     NextAi, "next-ai", "سطح بازسازی با هوش مصنوعی", ["KeyA"];
+    Smooth, "smooth", "حرکت روان‌تر", ["KeyZ"];
+    SceneLight, "scene-light", "نور و رنگ خودکار هر صحنه", ["Shift+KeyP"];
     Tracks, "tracks", "منوی زیرنویس و زبان", ["KeyT"];
     Find, "find", "پیدا کردن با جمله", ["KeyF", "Slash"];
+    FindScene, "find-scene", "پیدا کردن صحنه با توصیف", ["Shift+KeyF"];
     Playlist, "playlist", "فهرست پخش", ["KeyL"];
     OpenFile, "open-file", "باز کردن فایل", ["Ctrl+KeyO"];
     Web, "web", "باز کردن از وب", ["KeyO"];
@@ -75,6 +78,7 @@ actions! {
     Phone, "phone", "کنترل با گوشی", ["KeyH"];
     Tv, "tv", "پخش روی تلویزیون", ["KeyU"];
     Suggest, "suggest", "پیشنهاد فیلم", ["KeyQ"];
+    Status, "status", "وضعیت پخش", ["Shift+KeyI"];
     Keys, "keys", "میان‌برها", ["KeyK", "F1"];
 }
 
@@ -267,8 +271,8 @@ mod tests {
         assert_eq!(b.inputs(Action::PlayPause), ["Click"]);
         assert_eq!(b.assign(Action::Mute, 0, "Space"), None);
         assert_eq!(b.inputs(Action::Mute), ["Space"]);
-        assert_eq!(b.assign(Action::Louder, 0, "KeyZ"), None);
-        assert_eq!(b.inputs(Action::Louder), ["KeyZ", "ArrowUp"]);
+        assert_eq!(b.assign(Action::Louder, 0, "Ctrl+KeyZ"), None);
+        assert_eq!(b.inputs(Action::Louder), ["Ctrl+KeyZ", "ArrowUp"]);
         assert_eq!(b.action("WheelUp"), None);
     }
 
@@ -279,11 +283,11 @@ mod tests {
         b.assign(Action::Find, 0, "Ctrl+KeyF");
         assert_eq!(Bindings::with_changes(&b.changes()), b);
         let odd = BTreeMap::from([
-            ("no-such-action".to_owned(), vec!["KeyZ".to_owned()]),
+            ("no-such-action".to_owned(), vec!["Ctrl+KeyZ".to_owned()]),
             ("mute".to_owned(), vec![String::new(), "KeyB".to_owned()]),
         ]);
         let b = Bindings::with_changes(&odd);
-        assert_eq!(b.action("KeyZ"), None);
+        assert_eq!(b.action("Ctrl+KeyZ"), None);
         assert_eq!(b.inputs(Action::Mute), ["KeyB"]);
     }
 

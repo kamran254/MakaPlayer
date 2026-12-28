@@ -99,6 +99,7 @@ pub const RENDER_PARAM_API_TYPE: c_int = 1;
 pub const RENDER_PARAM_OPENGL_INIT_PARAMS: c_int = 2;
 pub const RENDER_PARAM_OPENGL_FBO: c_int = 3;
 pub const RENDER_PARAM_FLIP_Y: c_int = 4;
+pub const RENDER_PARAM_NEXT_FRAME_INFO: c_int = 11;
 pub const RENDER_PARAM_BLOCK_FOR_TARGET_TIME: c_int = 12;
 pub const RENDER_PARAM_SW_SIZE: c_int = 17;
 pub const RENDER_PARAM_SW_FORMAT: c_int = 18;
@@ -126,6 +127,14 @@ pub struct MpvOpenGLFbo {
     pub w: c_int,
     pub h: c_int,
     pub internal_format: c_int,
+}
+
+#[repr(C)]
+#[derive(Default)]
+pub struct MpvRenderFrameInfo {
+    pub flags: u64,
+    /// زمان نمایش، با ساعت [`Api::get_time_us`]
+    pub target_time: i64,
 }
 
 macro_rules! api {
@@ -181,6 +190,9 @@ api! {
     render_context_update = b"mpv_render_context_update\0": fn(*mut MpvRenderContext) -> u64;
     render_context_render = b"mpv_render_context_render\0":
         fn(*mut MpvRenderContext, *mut MpvRenderParam) -> c_int;
+    render_context_get_info = b"mpv_render_context_get_info\0":
+        fn(*mut MpvRenderContext, MpvRenderParam) -> c_int;
+    get_time_us = b"mpv_get_time_us\0": fn(*mut MpvHandle) -> i64;
     render_context_report_swap = b"mpv_render_context_report_swap\0": fn(*mut MpvRenderContext);
     render_context_free = b"mpv_render_context_free\0": fn(*mut MpvRenderContext);
 }

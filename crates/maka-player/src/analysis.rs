@@ -193,6 +193,15 @@ impl Reader {
         })
     }
 
+    fn number(&self, name: &std::ffi::CStr) -> Option<f64> {
+        let mut value = 0.0f64;
+        let code = unsafe {
+            let place = (&raw mut value).cast();
+            (self.api.get_property)(self.raw, name.as_ptr(), sys::FORMAT_DOUBLE, place)
+        };
+        (code >= 0).then_some(value)
+    }
+
     /// انتظار کوتاه برای رویداد بعدی.
     pub(crate) fn listen(&self, seconds: f64, number: &mut f64) -> Heard {
         let event = unsafe { &*(self.api.wait_event)(self.raw, seconds) };
@@ -325,7 +334,7 @@ impl Drop for Painter<'_> {
 }
 
 /// ترتیب از درشت به ریز، تا نقشه از همان ثانیهٔ اول کل فیلم را نشان دهد.
-fn coarse_to_fine(count: usize) -> Vec<usize> {
+pub fn coarse_to_fine(count: usize) -> Vec<usize> {
     let mut order = Vec::with_capacity(count);
     let mut step = count.next_power_of_two().max(1);
     let mut seen = vec![false; count];
@@ -340,22 +349,27 @@ fn coarse_to_fine(count: usize) -> Vec<usize> {
     order
 }
 
-fn read_frames(
-    file: &Path,
-    count: usize,
-    cancel: &AtomicBool,
-    found: &dyn Fn(Finding),
-) -> Result<(), String> {
-    let reader = Reader::new(&[
+/// نمونه‌ای از mpv که فقط روی فریم‌های کلیدی می‌پرد.
+fn frame_reader(options: &[(&str, &str)]) -> Result<Reader, String> {
+    const COMMON: &[(&str, &str)] = &[
         ("vo", "libmpv"),
         ("aid", "no"),
         ("pause", "yes"),
         ("keep-open", "yes"),
         ("hr-seek", "no"),
         ("vd-lavc-skiploopfilter", "all"),
-        ("sws-fast", "yes"),
         ("video-timing-offset", "0"),
-    ])?;
+    ];
+    Reader::new(&[COMMON, options].concat())
+}
+
+fn read_frames(
+    file: &Path,
+    count: usize,
+    cancel: &AtomicBool,
+    found: &dyn Fn(Finding),
+) -> Result<(), String> {
+    let reader = frame_reader(&[("sws-fast", "yes")])?;
     let painter = Painter::new(&reader)?;
     reader.observe(c"duration")?;
     reader.open(file)?;
@@ -375,6 +389,41 @@ fn read_frames(
             count,
             image,
         });
+    }
+    Ok(())
+}
+
+/// تصویر نزدیک‌ترین فریم کلیدی به هر یک از `times`، همراه با زمان واقعی آن.
+///
+/// تصویر همهٔ اندازهٔ خواسته‌شده را پر می‌کند: با `stretch` کشیده می‌شود و بی آن، کناره‌هایش
+/// بریده می‌شود. `tell` شمارهٔ زمان را هم
+/// می‌گیرد؛ با `None` همان فریمی است که دفعهٔ قبل داده شد.
+pub fn glimpses(
+    file: &Path,
+    size: (usize, usize),
+    stretch: bool,
+    times: impl IntoIterator<Item = (usize, f64)>,
+    cancel: &AtomicBool,
+    mut tell: impl FnMut(usize, Option<(f64, Thumbnail)>),
+) -> Result<(), String> {
+    let reader = frame_reader(&[
+        ("keepaspect", if stretch { "no" } else { "yes" }),
+        ("panscan", "1.0"),
+    ])?;
+    let painter = Painter::new(&reader)?;
+    reader.open(file)?;
+    if painter.next_frame(size, &mut 0.0, cancel)?.is_none() {
+        return Ok(());
+    }
+    let mut last = None;
+    for (index, time) in times {
+        reader.command(&["seek", &time.to_string(), "absolute+keyframes"])?;
+        let Some(image) = painter.next_frame(size, &mut 0.0, cancel)? else {
+            return Ok(());
+        };
+        let at = reader.number(c"time-pos").unwrap_or(time);
+        let same = last.replace(at) == Some(at);
+        tell(index, (!same).then_some((at, image)));
     }
     Ok(())
 }

@@ -173,7 +173,13 @@ impl PlayerWindow {
         if !self.ai.is_running() || self.model().get_magnified() {
             return;
         }
-        let budget = 1.0 / (conditions.fps * conditions.speed);
+        // ساختن فریم‌های میانی هم سهمی از کارت گرافیک می‌خواهد.
+        let part = if self.wanted_smooth().is_some() {
+            0.75
+        } else {
+            1.0
+        };
+        let budget = part / (conditions.fps * conditions.speed);
         let mut governor = self.ai.governor.borrow_mut();
         let mut changed = false;
         for time in times {

@@ -149,8 +149,30 @@ pub fn films() -> Vec<Film> {
     with_app(|app| app.history.films().to_vec())
 }
 
+/// آنچه از این فیلم به یاد مانده، حتی اگر نام یا پوشه‌اش عوض شده باشد.
 pub fn film(address: &str) -> Option<Film> {
-    with_app(|app| app.history.find(address).cloned())
+    with_app(|app| app.history.find(address).cloned()).or_else(|| {
+        let mark = mark(address);
+        with_app(|app| app.history.find_moved(address, &mark))
+    })
+}
+
+/// نشان محتوای فایل؛ برای وب و فایل ناخوانا خالی است. آخرین نشان می‌ماند، چون یک فیلم
+/// چند بار پشت سر هم پرسیده می‌شود.
+pub fn mark(address: &str) -> String {
+    thread_local! {
+        static LAST: RefCell<(String, u64, String)> = RefCell::default();
+    }
+    if crate::web::is_web(address) {
+        return String::new();
+    }
+    let size = std::fs::metadata(address).map_or(0, |m| m.len());
+    let known = LAST.with_borrow(|(a, s, m)| (a == address && *s == size).then(|| m.clone()));
+    known.unwrap_or_else(|| {
+        let mark = maka_settings::mark(std::path::Path::new(address)).unwrap_or_default();
+        LAST.set((address.to_owned(), size, mark.clone()));
+        mark
+    })
 }
 
 /// شکست در ذخیرهٔ یادِ فیلم نباید پخش را به هم بزند.

@@ -20,7 +20,7 @@ use std::ptr;
 use std::sync::{Arc, Weak};
 use std::time::{Duration, Instant};
 
-pub use analysis::{Analysis, Finding, Thumbnail, hear, hear_voice};
+pub use analysis::{Analysis, Finding, Thumbnail, coarse_to_fine, glimpses, hear, hear_voice};
 pub use convert::{Conversion, Order, Side};
 pub use earphones::{Earphones, SOUND_RATE, Voice};
 use maka_core::PlaybackState;
@@ -217,10 +217,63 @@ const OBSERVED: &[(&CStr, c_int)] = &[
     (c"video-format", sys::FORMAT_STRING),
     (c"video-params/pixelformat", sys::FORMAT_STRING),
     (c"track-list", sys::FORMAT_NODE),
+    (c"hwdec-current", sys::FORMAT_STRING),
+    (c"video-params/w", sys::FORMAT_STRING),
+    (c"video-params/h", sys::FORMAT_STRING),
+    (c"video-params/gamma", sys::FORMAT_STRING),
+    (c"audio-codec-name", sys::FORMAT_STRING),
+    (c"audio-params/samplerate", sys::FORMAT_STRING),
+    (c"audio-params/channel-count", sys::FORMAT_STRING),
+    (c"audio-out-params/channel-count", sys::FORMAT_STRING),
+    (c"decoder-frame-drop-count", sys::FORMAT_STRING),
 ];
 
+/// مسیری که فیلم در موتور پخش می‌رود، برای صفحهٔ «وضعیت پخش». خالی یا صفر یعنی معلوم نیست.
+#[derive(Debug, Clone, PartialEq, Default)]
+pub struct Route {
+    pub codec: String,
+    /// بیشتر از ۸ بیت برای هر رنگ
+    pub deep: bool,
+    /// اندازهٔ واقعی فریم‌ها در فایل
+    pub size: (u32, u32),
+    /// راه باز کردن فیلم با کارت گرافیک، مثل `d3d11va-copy`؛ خالی یعنی با پردازنده.
+    pub card: String,
+    /// منحنی روشنایی در فایل؛ `pq` و `hlg` یعنی HDR.
+    pub gamma: String,
+    pub sound: String,
+    pub rate: u32,
+    /// کانال‌های صدای فیلم و آنچه به دستگاه صدا می‌رسد
+    pub channels: (u32, u32),
+    /// فریم‌هایی که پردازنده یا کارت گرافیک به باز کردنشان نرسیده است
+    pub skipped: u64,
+}
+
+impl Route {
+    pub fn is_hdr(&self) -> bool {
+        matches!(self.gamma.as_str(), "pq" | "hlg")
+    }
+
+    fn learn(&mut self, name: &str, value: &str) {
+        let number = || value.parse().unwrap_or(0);
+        match name {
+            "hwdec-current" => {
+                self.card = if value == "no" { "" } else { value }.to_owned();
+            }
+            "video-params/w" => self.size.0 = number(),
+            "video-params/h" => self.size.1 = number(),
+            "video-params/gamma" => value.clone_into(&mut self.gamma),
+            "audio-codec-name" => value.clone_into(&mut self.sound),
+            "audio-params/samplerate" => self.rate = number(),
+            "audio-params/channel-count" => self.channels.0 = number(),
+            "audio-out-params/channel-count" => self.channels.1 = number(),
+            "decoder-frame-drop-count" => self.skipped = u64::from(number()),
+            _ => {}
+        }
+    }
+}
+
 /// آخرین وضعیت شناخته‌شدهٔ پخش.
-#[derive(Debug, Clone, PartialEq)]
+#[derive(Debug, Clone, PartialEq, Default)]
 pub struct Status {
     pub state: PlaybackState,
     pub position: f64,
@@ -267,6 +320,7 @@ struct Model {
     seekable: bool,
     /// فقط در حافظهٔ خود mpv می‌شود جابه‌جا شد.
     partial: bool,
+    route: Route,
     subtitle_delay: f64,
     audio_delay: f64,
     codec: String,
@@ -301,6 +355,7 @@ impl Default for Model {
             audio_delay: 0.0,
             codec: String::new(),
             pixels: String::new(),
+            route: Route::default(),
             tracks: Vec::new(),
             subtitles_off: false,
             error: None,
@@ -317,6 +372,8 @@ impl Model {
             muted: self.muted,
             speed: self.speed,
             subtitles_off: self.subtitles_off,
+            // اگر فیلم بعد همین‌ها را داشته باشد، mpv دوباره خبر نمی‌دهد.
+            route: std::mem::take(&mut self.route),
             ..Self::default()
         };
     }
@@ -358,7 +415,7 @@ impl Model {
         match name {
             "video-format" => self.codec = value,
             "video-params/pixelformat" => self.pixels = value,
-            _ => {}
+            name => self.route.learn(name, &value),
         }
     }
 
@@ -775,6 +832,11 @@ impl Player {
         self.set_number("audio-delay", seconds)
     }
 
+    /// هر فریم این‌قدر زودتر از زمان نمایشش داده شود؛ ثانیه.
+    pub fn set_lead(&self, seconds: f64) -> Result<(), PlayerError> {
+        self.set_number("video-timing-offset", seconds)
+    }
+
     /// ساعت صدای همین فیلم، برای نخ‌های دیگر.
     pub fn clock(&self) -> SoundClock {
         SoundClock(Arc::downgrade(&self.handle))
@@ -784,6 +846,15 @@ impl Player {
     pub fn picture_format(&self) -> (String, bool) {
         let model = self.model.borrow();
         (model.codec.clone(), is_deep(&model.pixels))
+    }
+
+    pub fn route(&self) -> Route {
+        let model = self.model.borrow();
+        Route {
+            codec: model.codec.clone(),
+            deep: is_deep(&model.pixels),
+            ..model.route.clone()
+        }
     }
 
     pub fn tracks(&self) -> Vec<Track> {
@@ -1105,6 +1176,25 @@ impl VideoRenderer {
         unsafe { (self.handle.api.render_context_update)(self.raw) & FRAME != 0 }
     }
 
+    /// زمان نمایش فریمی که کشیده می‌شود، با ساعت [`Self::now`]. `None` یعنی همان فریم قبلی دوباره
+    /// کشیده می‌شود. باید بین [`Self::has_new_frame`] و [`Self::render`] صدا زده شود.
+    pub fn next_frame_time(&self) -> Option<i64> {
+        const PRESENT: u64 = 1;
+        const REDRAW: u64 = 2;
+        let mut info = sys::MpvRenderFrameInfo::default();
+        let ask = param(sys::RENDER_PARAM_NEXT_FRAME_INFO, (&raw mut info).cast());
+        let code = unsafe { (self.handle.api.render_context_get_info)(self.raw, ask) };
+        // بعضی نسخه‌های mpv برخلاف سندشان این زمان را به نانوثانیه می‌دهند.
+        let is_nano = info.target_time / 100 > self.now().max(1_000_000);
+        let time = info.target_time / if is_nano { 1000 } else { 1 };
+        (code >= 0 && info.flags & PRESENT != 0 && info.flags & REDRAW == 0).then_some(time)
+    }
+
+    /// ساعت mpv، میکروثانیه
+    pub fn now(&self) -> i64 {
+        unsafe { (self.handle.api.get_time_us)(self.handle.raw) }
+    }
+
     /// کشیدن فریم جاری در FBO. حالت OpenGL (از جمله FBO و viewport) تغییر می‌کند.
     pub fn render(&self, fbo: u32, width: u32, height: u32) -> Result<(), PlayerError> {
         let mut fbo = sys::MpvOpenGLFbo {
@@ -1114,7 +1204,13 @@ impl VideoRenderer {
             internal_format: 0,
         };
         let mut flip: c_int = 0;
+        // با فریم‌های میانی، mpv هر فریم را کمی زودتر می‌دهد و نباید منتظر زمانش بماند.
+        let mut block: c_int = 0;
         let mut params = [
+            param(
+                sys::RENDER_PARAM_BLOCK_FOR_TARGET_TIME,
+                (&raw mut block).cast(),
+            ),
             param(sys::RENDER_PARAM_OPENGL_FBO, (&raw mut fbo).cast()),
             param(sys::RENDER_PARAM_FLIP_Y, (&raw mut flip).cast()),
             param(sys::RENDER_PARAM_INVALID, ptr::null_mut()),

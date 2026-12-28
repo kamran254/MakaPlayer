@@ -19,9 +19,10 @@ use std::path::{Path, PathBuf};
 pub type WindowId = u64;
 
 /// وضعیت پخش یک پنجره.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Default, Debug, Clone, Copy, PartialEq, Eq)]
 pub enum PlaybackState {
     /// هنوز فایلی بارگذاری نشده یا در حال آماده‌سازی است.
+    #[default]
     Idle,
     /// در حال پخش.
     Playing,

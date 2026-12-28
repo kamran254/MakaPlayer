@@ -3,7 +3,7 @@ resolver = "3"
 members = ["crates/*"]
 
 [workspace.package]
-version = "0.13.0"
+version = "0.14.0"
 edition = "2024"
 license = "MIT"
 authors = ["Kamran"]
@@ -22,4 +22,7 @@ opt-level = 3
 opt-level = 3
 
 [profile.dev.package.maka-translate]
+opt-level = 3
+
+[profile.dev.package.maka-scene]
 opt-level = 3

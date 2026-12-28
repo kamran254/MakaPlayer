@@ -2,7 +2,8 @@
 """ساختن فهرست فیلم‌ها از ویکی‌داده (CC0) و حساب کردن فیلم‌های شبیه هر کدام.
 
 استفاده: python3 build.py پوشهٔ‌کار ../data/films.txt.z
-پاسخ‌های ویکی‌داده در پوشهٔ کار می‌ماند تا اجرای بعدی دوباره نپرسد.
+پاسخ‌های ویکی‌داده در پوشهٔ کار می‌ماند تا اجرای بعدی دوباره نپرسد. شباهت داستان‌ها از
+stories.py می‌آید: یک بار build.py (برای گرفتن فهرست)، بعد stories.py، و دوباره build.py.
 
 هر سطر خروجی یک فیلم است، از معروف‌ترین، با ستون‌های جداشده با Tab:
 نام، سال، f یا s (فیلم یا سریال)، ژانرها، نام فارسی، نام‌های دیگر با «|»، پیشنهادها.
@@ -12,7 +13,6 @@
 import collections
 import concurrent.futures
 import math
-import multiprocessing
 import pathlib
 import re
 import sys
@@ -20,6 +20,8 @@ import time
 import urllib.parse
 import urllib.request
 import zlib
+
+import numpy as np
 
 ENDPOINT = "https://query.wikidata.org/sparql"
 FILMS = "Q11424 Q202866 Q24862 Q506240 Q29168811 Q18011172 Q17517379 Q20650540 Q226730"
@@ -52,6 +54,13 @@ UNWANTED = {
     "rape and revenge", "erotic thriller", "sex comedy", "propaganda",
 }
 MOST = 10
+JAPAN = "Q17"
+# ژانرها و سبک‌هایی که از روی متن هر فیلم حدس زده می‌شوند.
+MOODS = GENRES + [
+    "heist", "martial arts", "psychological", "supernatural", "epic", "slasher", "detective",
+    "zombie", "vampire", "space", "coming-of-age", "disaster", "dystopia", "melodrama",
+    "black comedy", "sitcom", "monster", "anthology", "medical", "legal", "animation",
+]
 
 
 def ask(query):
@@ -188,7 +197,7 @@ def understand(kinds, facts, words):
         marks = list(scores(fact["P444"]))
         known = int(re.sub(r"\D.*", "", fact["sitelinks"][0].strip('"')))
         films.append({
-            "name": name, "persian": labels.get("fa", ""), "year": min(years),
+            "id": key, "name": name, "persian": labels.get("fa", ""), "year": min(years),
             "kind": kinds[key], "known": known, "marks": len(marks),
             "good": (sum(marks) + 0.62 * 2) / (len(marks) + 2)
             + min(len(fact["P166"]), 6) * 0.012 + 0.03 * math.log(known / KNOWN + 1),
@@ -196,7 +205,9 @@ def understand(kinds, facts, words):
             "makers": {item(v) for p in ("P57", "P170") for v in fact[p]} - {None},
             "saga": {item(v) for v in fact["P179"]} - {None},
             "lands": {item(v) for v in fact["P495"]} - {None},
-            "animated": "animation" in genres or any(item(v) in ANIMATED for v in fact["P31"]),
+            # نوع خود اثر قطعی است؛ ژانر به فیلم زندهٔ پر از جلوه هم داده شده است.
+            "animated": any(item(v) in ANIMATED for v in fact["P31"])
+            or (None if "animation" in genres else False),
             "others": {re.sub(r'^"|"(@[\w-]+)?$', "", v) for p in ("other", "P1476") for v in fact[p]},
         })
     films.sort(key=lambda f: (-f["known"], f["name"], f["year"]))
@@ -207,92 +218,170 @@ def worthy(film):
     if film["traits"] & UNWANTED or not film["genres"]:
         return False
     if film["kind"] == "f":
-        return film["good"] >= 0.70 and film["known"] >= 22 and film["marks"] >= 1
+        return film["good"] >= 0.66 and film["known"] >= 22 and film["marks"] >= 1
+    # انیمه‌ها در ویکی‌داده کمتر نمره دارند.
+    if film["animated"] and JAPAN in film["lands"]:
+        return film["good"] >= 0.62 and film["known"] >= 20
     return film["good"] >= 0.655 and film["known"] >= 28 and (film["marks"] or film["known"] >= 45)
 
 
-def call_rank(number):
-    return rank(number)
+def stories(work, films):
+    """بردار معرفی و داستان هر فیلم؛ فیلم بی‌مقاله صفر می‌ماند."""
+    place = {film["id"]: i for i, film in enumerate(films)}
+    found = [np.zeros((len(films), 384), "f4") for _ in range(2)]
+    for path in sorted(work.glob("stories-*.npz")):
+        data = np.load(path)
+        some = [(row, place[i]) for row, i in enumerate(data["ids"].tolist()) if i in place]
+        rows, places = (list(n) for n in zip(*some))
+        for vectors, name in zip(found, ("lead", "plot")):
+            vectors[places] = data[name][rows]
+    told = found[0].any(axis=1)
+    for vectors in found:
+        # آنچه بین همهٔ فیلم‌ها مشترک است شباهت نیست.
+        vectors[told] -= vectors[told].mean(axis=0)
+        vectors[told] /= np.linalg.norm(vectors[told], axis=1, keepdims=True)
+    return found, told
 
 
-def suggest(films, only=None):
+def moods(films, vectors, told):
+    """ژانر نوشته‌شده ناقص است؛ متن فیلم‌های دیگر نشان می‌دهد جایش چه باید باشد."""
+    written = np.array([[t in f["traits"] for t in MOODS] for f in films], "f4")
+    text = np.hstack([*vectors, np.ones((len(films), 1), "f4")])
+    known = told & np.array([bool(f["genres"]) for f in films])
+    sure = text[known]
+    learned = np.linalg.solve(sure.T @ sure + 3 * np.eye(sure.shape[1]), sure.T @ written[known])
+    guessed = np.clip(text @ learned, 0, 1) * told[:, None]
+    rare = np.sqrt(np.log(1 / written[known].mean(axis=0)))
+    drawn = guessed[:, MOODS.index("animation")]
+    for film, looks_drawn in zip(films, drawn):
+        # آواتار انیمیشن نیست، ولی پدینگتون نیمی زنده و نیمی نقاشی است و با هر دو می‌آید (None).
+        if film["animated"] is None and looks_drawn < 0.06:
+            film["animated"] = False
+    guessed /= np.maximum(guessed.max(axis=1, keepdims=True), 0.05)
+    mood = (0.6 * guessed + 0.4 * written) * rare
+    return mood / np.maximum(np.linalg.norm(mood, axis=1, keepdims=True), 1e-6)
+
+
+def same_name(one, other):
+    """«احضار» و «احضار ۲» دنبالهٔ هم‌اند، حتی اگر در ویکی‌داده نوشته نشده باشد."""
+    one, other = sorted((one["name"].lower(), other["name"].lower()), key=len)
+    return other.split(":")[0] == one.split(":")[0] or re.match(
+        re.escape(one) + r" (\d|[ivx]+\b|super\b|z\b)", other
+    )
+
+
+def suggest(films, work):
+    vectors, told = stories(work, films)
+    mood = moods(films, vectors, told)
+    good = [i for i, f in enumerate(films) if worthy(f)]
+    row = {film: n for n, film in enumerate(good)}
+
+    # فیلم‌هایی که به همه شبیه‌اند نباید همه‌جا پیشنهاد شوند.
+    crowded = [np.sort(v[good] @ v[good].T, axis=0)[-60:].mean(axis=0) for v in vectors]
+
     count = collections.Counter(t for f in films for t in f["traits"])
-    rare = {t: math.log(len(films) / n) for t, n in count.items() if n >= 4}
-    weight = {t: (r * (0.6 if t[0] == "#" else 1)) ** 2 for t, r in rare.items()}
-    broad = {g: max(0.5, rare.get(g, 0.5)) for g in GENRES}
-    for film in films:
-        film["size"] = math.sqrt(sum(weight.get(t, 0) for t in film["traits"])) or 1
-    good = [(i, f) for i, f in enumerate(films) if worthy(f)]
-    title = lambda f: f["name"].split(":")[0].lower()
+    weight = {
+        t: math.log(len(films) / n) * (0.6 if t[0] == "#" else 1)
+        for t, n in count.items() if n >= 4
+    }
+    column = {t: i for i, t in enumerate(weight)}
 
-    def ranked_for(number):
-        film = films[number]
-        own = sum(broad[g] for g in film["genres"])
-        # وقتی فقط یک ژانر نوشته شده، سال و کشور بیشتر از هر چیز سبک را نشان می‌دهند. سریال هم
-        # بیشتر از فیلم به کشور و سال خودش بسته است.
-        plain = len(film["genres"]) < 2 or film["kind"] == "s"
-        era, land = (0.34, 0.30) if plain else (0.16, 0.10)
-        # ژانر اضافهٔ فیلم دیگر وقتی ایراد است که ژانرهای این فیلم کامل نوشته شده باشد.
-        alike = 0.25 if len(film["genres"]) < 2 else 0.42
-        ranked = []
-        for i, other in good:
+    def traits(film):
+        found = np.zeros(len(column), "f4")
+        for trait in film["traits"] & weight.keys():
+            found[column[trait]] = weight[trait]
+        return found / (np.linalg.norm(found) or 1)
+
+    good_traits = np.array([traits(films[i]) for i in good])
+
+    # خواننده‌ها از مقالهٔ کدام فیلم به کدام فیلم رفته‌اند
+    place = {film["id"]: i for i, film in enumerate(films)}
+    visits, total = collections.defaultdict(collections.Counter), collections.Counter()
+    for one, other, number in rows_of(work / "flows.tsv"):
+        one, other = place.get(one), place.get(other)
+        if one is not None and other is not None and one != other:
+            for a, b in ((one, other), (other, one)):
+                visits[a][b] += int(number)
+                total[a] += int(number)
+
+    def column_of(value):
+        return np.array([value(films[i]) for i in good])
+
+    years = column_of(lambda f: f["year"])
+    worth = column_of(lambda f: 2 * (min(f["good"], 0.95) - 0.7) + 0.4 * math.log(f["known"] / 20))
+    kinds = column_of(lambda f: f["kind"])
+    drawn, alive = (column_of(lambda f: f["animated"] is not no) for no in (False, True))
+    japanese = column_of(lambda f: JAPAN in f["lands"])
+    factual = column_of(lambda f: "documentary" in f["genres"])
+    genres = column_of(lambda f: [g in f["genres"] for g in GENRES]).astype("f4")
+    owners = {name: collections.defaultdict(list) for name in ("lands", "makers")}
+    for n, i in enumerate(good):
+        for name, rows in owners.items():
+            for one in films[i][name]:
+                rows[one].append(n)
+
+    def same(name, film):
+        found = np.zeros(len(good))
+        for one in film[name]:
+            found[owners[name].get(one, [])] = 1
+        return found
+
+    for number, film in enumerate(films):
+        film["next"] = []
+        if not film["genres"] and not told[number]:
+            continue
+        near = []
+        for vector, crowd in zip(vectors, crowded):
+            close = vector[good] @ vector[number] - crowd / 2
+            near.append((close - close.mean()) / (close.std() or 1) * told[number])
+        both = np.zeros(len(good))
+        for other, times in visits[number].items():
+            if other in row:
+                both[row[other]] = min(math.sqrt(times / math.sqrt(total[number] * total[other])), 0.4)
+        own = np.array([g in film["genres"] for g in GENRES], "f4")
+        common = genres @ own
+        shared = common / np.maximum(1, genres.sum(axis=1) + own.sum() - common)
+        score = (
+            0.45 * near[0] + 0.5 * near[1]
+            + 4 * (mood[good] @ mood[number]) + 0.8 * (good_traits @ traits(film)) + 0.6 * shared
+            + 2 * both + 0.6 * np.exp(-np.abs(years - film["year"]) / 12)
+            + (0.3 if told[number] else 1.2) * same("lands", film)
+            + 0.4 * same("makers", film)
+            + 1.5 * (film["animated"] is True and japanese == (JAPAN in film["lands"])) + worth
+        )
+        wrong = (
+            (kinds != film["kind"]) | ~(alive if film["animated"] is False else drawn)
+            | (factual != ("documentary" in film["genres"]))
+        )
+        score[wrong] = -np.inf
+        chosen, makers, sagas = [], collections.Counter(), set(film["saga"])
+        for n in np.argsort(-score)[:200]:
+            other = films[good[n]]
+            if score[n] == -np.inf or len(chosen) == MOST:
+                break
             if (
-                i == number or not own
-                or other["kind"] != film["kind"] or other["animated"] != film["animated"]
-                or other["saga"] & film["saga"] or title(other) == title(film)
-                or ("documentary" in film["genres"]) != ("documentary" in other["genres"])
-                or ("sitcom" in film["traits"]) != ("sitcom" in other["traits"])
-            ):
-                continue
-            shared = sum(broad[g] for g in film["genres"] & other["genres"])
-            if shared / own < 0.3:
-                continue
-            every = sum(broad[g] for g in film["genres"] | other["genres"])
-            close = sum(weight.get(t, 0) for t in film["traits"] & other["traits"])
-            score = (
-                0.45 * close / (film["size"] * other["size"])
-                + alike * shared / every
-                + era * math.exp(-abs(film["year"] - other["year"]) / 12)
-                + land * bool(film["lands"] & other["lands"])
-                - 0.20 * (abs(film["year"] - other["year"]) > 35)
-                + 0.12 * bool(film["makers"] & other["makers"])
-            )
-            score *= 0.85 + 1.2 * (min(other["good"], 0.95) - 0.7)
-            score *= 1 + 0.2 * math.log(other["known"] / 20)
-            # کمتر از نصف ژانرها مشترک است: فقط وقتی که پیشنهاد بهتری نمانده باشد.
-            ranked.append((shared / own >= 0.5, score, i))
-        ranked.sort(reverse=True)
-        chosen, makers, sagas, names = [], collections.Counter(), set(), set()
-        for _, _, i in ranked:
-            other = films[i]
-            if (
-                any(makers[m] >= 2 for m in other["makers"])
-                or other["saga"] & sagas or title(other) in names
+                good[n] == number or other["saga"] & sagas or same_name(film, other)
+                or any(same_name(films[i], other) for i in chosen)
+                or any(makers[m] >= 2 for m in other["makers"])
             ):
                 continue
             makers.update(other["makers"])
             sagas |= other["saga"]
-            names.add(title(other))
-            chosen.append(f"{i}{'*' if film['makers'] & other['makers'] else ''}")
-            if len(chosen) == MOST:
-                break
+            chosen.append(good[n])
+        film["next"] = [
+            f"{i}{'*' if film['makers'] & films[i]['makers'] else ''}" for i in chosen
+        ]
 
-        return chosen
 
-    # هر پردازه یک کپی از فهرست را از پدرش به ارث می‌برد.
-    global rank
-    rank = ranked_for
-    with multiprocessing.get_context("fork").Pool() as pool:
-        wanted = [n for n, f in enumerate(films) if only is None or f["name"] in only]
-        for number, chosen in zip(wanted, pool.imap(call_rank, wanted, chunksize=50)):
-            films[number]["next"] = chosen
+def rows_of(path):
+    return (line.split("\t") for line in path.read_text().split("\n") if line)
 
 
 def main():
     work, target = pathlib.Path(sys.argv[1]), pathlib.Path(sys.argv[2])
     work.mkdir(parents=True, exist_ok=True)
     films = understand(*gather(work))
-    suggest(films)
+    suggest(films, work)
     clean = lambda text: re.sub(r"[\t\n|]+", " ", text).strip()
     lines = []
     for film in films:

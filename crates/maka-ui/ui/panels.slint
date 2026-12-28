@@ -1,7 +1,7 @@
 // منوی کناری: سربرگ و پایین آن همیشه سر جایشان می‌مانند و فقط میانه پیمایش می‌شود.
 
 import { Theme, Fmt, Icons } from "theme.slint";
-import { Panel, Player, OptionEntry } from "model.slint";
+import { Panel, SceneEntry, Player, OptionEntry } from "model.slint";
 import { Icon, Button, Heading, Note, Slider, Fix, Segment, Switch, Row, Stepper, Field, Scroll } from "widgets.slint";
 
 component Tab {
@@ -216,34 +216,6 @@ component Load {
     }
 }
 
-component Coming {
-    in property <string> icon;
-    in property <string> text;
-    in property <string> note;
-    height: 66px * Theme.k;
-    HorizontalLayout {
-        padding-left: 8px * Theme.k;
-        padding-right: 8px * Theme.k;
-        spacing: 14px * Theme.k;
-        VerticalLayout {
-            alignment: center;
-            horizontal-stretch: 1;
-            Text {
-                text: root.text;
-                color: Theme.ink;
-                font-size: Theme.text;
-                font-weight: 500;
-                horizontal-alignment: right;
-            }
-            Note { text: root.note; }
-        }
-        VerticalLayout {
-            alignment: center;
-            Icon { name: root.icon; colorize: Theme.muted; }
-        }
-    }
-}
-
 // یک صفحه از فهرست تنظیمات، با توضیح کوتاه آنچه در آن است
 component OptionRow {
     in property <OptionEntry> option;
@@ -447,7 +419,8 @@ export component SidePanel {
     property <length> side: 20px * Theme.k;
     property <bool> tuning: root.panel == Panel.sound || root.panel == Panel.picture || root.panel == Panel.enhance;
     property <bool> configuring: root.panel == Panel.keys || root.panel == Panel.phone || root.panel == Panel.bar
-        || root.panel == Panel.general || root.panel == Panel.automatic || root.panel == Panel.tv;
+        || root.panel == Panel.general || root.panel == Panel.automatic || root.panel == Panel.tv
+        || root.panel == Panel.status;
     property <bool> choosing: root.panel == Panel.tracks || root.panel == Panel.look || root.panel == Panel.audio;
     property <bool> has-footer: root.tuning || root.choosing || root.panel == Panel.playlist || root.panel == Panel.keys
         || root.panel == Panel.bar;
@@ -499,15 +472,25 @@ export component SidePanel {
                     current: root.panel == Panel.tracks;
                     clicked => { root.show(Panel.tracks); }
                 }
-                if !root.tuning && !root.choosing: Text {
+                if root.panel == Panel.find: Tab {
+                    text: "در تصویر";
+                    current: Player.scene-search;
+                    clicked => { Player.search-scenes(true); }
+                }
+                if root.panel == Panel.find: Tab {
+                    text: "در جمله‌ها";
+                    current: !Player.scene-search;
+                    clicked => { Player.search-scenes(false); }
+                }
+                if !root.tuning && !root.choosing && root.panel != Panel.find: Text {
                     horizontal-stretch: 1;
-                    text: root.panel == Panel.find ? "پیدا کردن با جمله"
-                        : root.panel == Panel.playlist ? "فهرست پخش"
+                    text: root.panel == Panel.playlist ? "فهرست پخش"
                         : root.panel == Panel.tv ? "پخش روی تلویزیون"
                         : root.panel == Panel.suggest ? "پیشنهاد فیلم"
                         : root.panel == Panel.settings ? "همهٔ تنظیمات"
                         : root.panel == Panel.general ? "پنجره و پخش"
                         : root.panel == Panel.automatic ? "کارهای خودکار و حافظه"
+                        : root.panel == Panel.status ? "وضعیت پخش"
                         : root.panel == Panel.keys ? "میان‌برهای موس و کیبورد"
                         : root.panel == Panel.bar ? "دکمه‌های نوار پایین"
                         : root.panel == Panel.phone ? "گوشی" : "باز کردن";
@@ -669,6 +652,24 @@ export component SidePanel {
                         changed(v) => { Player.set-ai-strength(v); }
                     }
                     if Player.ai.on: Load { }
+                    Heading { text: "حرکت و نور"; }
+                    Switch {
+                        text: "حرکت روان‌تر";
+                        note: Player.smooth-note;
+                        checked: Player.smooth;
+                        toggled => { Player.toggle-smooth(); }
+                    }
+                    if Player.smooth: Segment {
+                        options: ["ملایم", "کاملاً روان"];
+                        current: Player.smooth-gentle ? 0 : 1;
+                        chosen(i) => { Player.choose-smooth(i == 0); }
+                    }
+                    Switch {
+                        text: "تنظیم خودکار هر صحنه";
+                        note: "نور و رنگ هر صحنه جدا سنجیده می‌شود؛ شب شب می‌ماند ولی جزئیاتش دیده می‌شود.";
+                        checked: Player.scene-light;
+                        toggled => { Player.toggle-scene-light(); }
+                    }
                     Heading { text: "چه چیزی اذیتتان می‌کند؟"; }
                     Fix {
                         text: "تصویر دانه‌دانه و پر از نویز است";
@@ -693,21 +694,10 @@ export component SidePanel {
                         checked: Player.debanding;
                         toggled => { Player.toggle-debanding(); }
                     }
-                    Heading { text: "فاز بعد، در همین بخش"; }
-                    Coming {
-                        icon: "motion";
-                        text: "حرکت روان‌تر";
-                        note: "ساختن فریم‌های میانی برای صحنه‌های پرتحرک";
-                    }
-                    Coming {
-                        icon: "sun";
-                        text: "تنظیم خودکار هر صحنه";
-                        note: "نور و رنگ مناسب برای هر صحنه، جدا";
-                    }
                 }
             }
 
-            if root.panel == Panel.find: VerticalLayout {
+            if root.panel == Panel.find && !Player.scene-search: VerticalLayout {
                 padding-top: 14px * Theme.k;
                 HorizontalLayout {
                     padding-left: root.side;
@@ -797,6 +787,106 @@ export component SidePanel {
                             icon: "plus";
                             filled: true;
                             clicked => { Player.add-subtitle(); }
+                        }
+                    }
+                }
+            }
+
+            if root.panel == Panel.find && Player.scene-search: VerticalLayout {
+                padding-top: 14px * Theme.k;
+                HorizontalLayout {
+                    padding-left: root.side;
+                    padding-right: root.side;
+                    scene := Field {
+                        placeholder: "مثلاً ماشین قرمز زیر باران";
+                        edited(text) => { Player.describe-scene(text); }
+                        accepted => { if (Player.scenes.length > 0) { Player.choose-scene(0); } }
+                        changed has-focus => { root.finding = self.has-focus; }
+                        init => { root.finding = true; Player.describe-scene(""); }
+                    }
+                    begin := Timer {
+                        interval: 10ms;
+                        triggered => {
+                            begin.running = false;
+                            root.finding = true;
+                            scene.take-focus();
+                        }
+                    }
+                }
+                Body {
+                    vertical-stretch: 1;
+                    inner: seen.preferred-height;
+                    seen := VerticalLayout {
+                        x: root.side;
+                        y: 0;
+                        width: root.width - 2 * self.x;
+                        height: self.preferred-height;
+                        padding-top: 14px * Theme.k;
+                        padding-bottom: 18px * Theme.k;
+                        spacing: 10px * Theme.k;
+                        if Player.scene-note != "": Note { text: Player.scene-note; }
+                        if Player.scene-progress < 1: Rectangle {
+                            height: 3px * Theme.k;
+                            border-radius: self.height / 2;
+                            background: Theme.fill;
+                            Rectangle {
+                                x: parent.width - self.width;
+                                width: parent.width * Player.scene-progress;
+                                border-radius: self.height / 2;
+                                background: Theme.ink;
+                            }
+                        }
+                        if Player.scene-button != "": Button {
+                            text: Player.scene-button;
+                            filled: true;
+                            clicked => { Player.press-scene-button(); }
+                        }
+                        if Player.scene-title != "": Heading { text: Player.scene-title; wrap: word-wrap; }
+                        for row[r] in Player.scenes: HorizontalLayout {
+                            spacing: 10px * Theme.k;
+                            for shot[c] in row: Rectangle {
+                                // شبیه‌ترین، اول از راست
+                                property <int> index: 2 * r + (row.length - 1 - c);
+                                property <SceneEntry> entry: row[row.length - 1 - c];
+                                width: (seen.width - 10px * Theme.k) / 2;
+                                height: self.width * 9 / 16;
+                                border-radius: Theme.radius;
+                                background: Theme.fill;
+                                clip: true;
+                                accessible-role: button;
+                                accessible-label: "صحنهٔ " + Fmt.clock(self.entry.time);
+                                accessible-action-default => { Player.choose-scene(self.index); }
+                                Image {
+                                    width: 100%;
+                                    height: 100%;
+                                    source: parent.entry.picture;
+                                    image-fit: cover;
+                                }
+                                Rectangle {
+                                    x: 6px * Theme.k;
+                                    y: parent.height - self.height - 6px * Theme.k;
+                                    width: at.preferred-width + 12px * Theme.k;
+                                    height: at.preferred-height + 4px * Theme.k;
+                                    border-radius: 5px * Theme.k;
+                                    background: #000000b0;
+                                    at := Text {
+                                        text: Fmt.clock(entry.time);
+                                        color: white;
+                                        font-size: Theme.small;
+                                        font-weight: 600;
+                                    }
+                                }
+                                Rectangle {
+                                    border-radius: Theme.radius;
+                                    border-width: see.has-hover ? 2px * Theme.k : 0px;
+                                    border-color: Theme.ink;
+                                }
+                                see := TouchArea {
+                                    mouse-cursor: pointer;
+                                    clicked => { Player.choose-scene(index); }
+                                }
+                            }
+                            if row.length == 1: Rectangle { }
                         }
                     }
                 }
@@ -1132,6 +1222,58 @@ export component SidePanel {
                         note: "همهٔ نوشته‌ها و دکمه‌ها بزرگ می‌شوند تا از روی مبل خوانده شوند.";
                         checked: root.far-view;
                         toggled => { Player.run("far-view"); }
+                    }
+                }
+            }
+
+            if root.panel == Panel.status: Body {
+                width: 100%;
+                height: 100%;
+                inner: health.preferred-height;
+                health := VerticalLayout {
+                    y: 0;
+                    x: root.side;
+                    width: root.width - 2 * root.side;
+                    height: self.preferred-height;
+                    padding-top: 18px * Theme.k;
+                    padding-bottom: 18px * Theme.k;
+                    spacing: 6px * Theme.k;
+                    Text {
+                        text: Player.status-title;
+                        color: Theme.ink;
+                        font-size: Theme.large;
+                        font-weight: 700;
+                        horizontal-alignment: right;
+                    }
+                    Note { text: Player.status-note; }
+                    if Player.status-fix != "": Button {
+                        text: Player.status-fix;
+                        filled: true;
+                        clicked => { Player.follow-advice(); }
+                    }
+                    for entry in Player.status-lines: VerticalLayout {
+                        spacing: 2px * Theme.k;
+                        if entry.heading != "": Heading { text: entry.heading; }
+                        HorizontalLayout {
+                            padding-top: 6px * Theme.k;
+                            spacing: 12px * Theme.k;
+                            Text {
+                                horizontal-stretch: 1;
+                                text: entry.value;
+                                color: Theme.ink;
+                                font-size: Theme.text;
+                                font-weight: 700;
+                                horizontal-alignment: left;
+                                overflow: elide;
+                            }
+                            Text {
+                                text: entry.name;
+                                color: Theme.ink;
+                                font-size: Theme.text;
+                                horizontal-alignment: right;
+                            }
+                        }
+                        if entry.note != "": Note { text: entry.note; }
                     }
                 }
             }
