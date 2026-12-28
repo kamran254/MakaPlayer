@@ -143,7 +143,8 @@ pub fn for_conversion(delay: f64, speed: f64) -> Vec<(String, String)> {
         font: &settings.subtitle_font,
         color: &settings.subtitle_color,
         edge: player_edge(settings.subtitle_edge),
-        percent: settings.subtitle_size.into(),
+        // تلویزیون را از دورتر می‌بینند و نوار سیاه بالا و پایین جزو تصویر فرستاده‌شده نیست.
+        percent: f64::from(settings.subtitle_size) * 1.3,
         restyle: settings.restyle_subtitles,
     };
     let mut options = look.options();
