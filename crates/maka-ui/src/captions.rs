@@ -151,6 +151,7 @@ impl PlayerWindow {
         self.show_captions();
         self.forget_translation();
         self.forget_seeing();
+        self.forget_faces();
     }
 
     fn stop_captions(&self) {
@@ -376,6 +377,9 @@ impl PlayerWindow {
     }
 
     pub fn answer_offer(&self, yes: bool) {
+        if self.is_offering_faces() {
+            return self.answer_face_offer(yes);
+        }
         if self.is_offering_scenes() {
             return self.answer_scene_offer(yes);
         }
@@ -397,7 +401,10 @@ impl PlayerWindow {
         let ui = self.model();
         let asking = self.captions.asking.get();
         if !asking {
-            if !self.is_offering_translation() && !self.is_offering_scenes() {
+            if !self.is_offering_translation()
+                && !self.is_offering_scenes()
+                && !self.is_offering_faces()
+            {
                 ui.set_offering(false);
             }
             return;
@@ -639,6 +646,7 @@ pub fn measure(address: &str, most: usize) {
                 window.show_captions();
                 window.show_translation();
                 window.show_seeing();
+                window.show_face_offer();
             }
         });
     });

@@ -32,6 +32,7 @@ mod tuning;
 mod tv;
 mod video;
 mod web;
+mod who;
 mod window;
 
 /// در لپ‌تاپ‌های دو کارته، راه‌انداز NVIDIA و AMD با دیدن این نام‌ها در فایل برنامه، آن را

@@ -46,7 +46,10 @@ Speech recognition, built into MakaPlayer.exe
 Subtitle translation
   The translation models are not part of this package. When the viewer asks for
   a translation, the models of Firefox Translations are downloaded, unmodified,
-  from Mozilla's storage. They are made by Mozilla and licensed under the Mozilla
+  from a copy of them at
+    https://huggingface.co/mukowaty/firefox-translations
+  or from Mozilla's storage, and checked against
+  Mozilla's files. They are made by Mozilla and licensed under the Mozilla
   Public License 2.0, https://www.mozilla.org/MPL/2.0/
     https://github.com/mozilla/translations
   The program that runs them is our own and is part of Maka Player (MIT).
@@ -59,8 +62,20 @@ Scene search by description
     https://www.apache.org/licenses/LICENSE-2.0
   The program that runs it is our own and is part of Maka Player (MIT).
 
-Film list, built into MakaPlayer.exe
-  Titles, years, genres and review scores from Wikidata,
+Naming the actors of a film
+  The face detector is built into MakaPlayer.exe:
+    YuNet  https://github.com/opencv/opencv_zoo   MIT (YuNet-MIT.txt)
+  The recognition model is not part of this package. When the viewer asks who
+  someone is, SFace is downloaded from
+    https://huggingface.co/opencv/face_recognition_sface
+  It is licensed under the Apache License 2.0,
+    https://www.apache.org/licenses/LICENSE-2.0
+  Portraits of the cast are loaded from Wikimedia Commons when needed, each
+  under the licence stated there. None is part of this package.
+  The program that runs the models is our own and is part of Maka Player (MIT).
+
+Film and cast lists, built into MakaPlayer.exe
+  Titles, years, genres, review scores and cast from Wikidata,
   https://www.wikidata.org                       CC0 1.0 (public domain)
   Which films resemble each other was computed from these, from Wikipedia
   articles and from the Wikipedia clickstream (CC0). No Wikipedia text is

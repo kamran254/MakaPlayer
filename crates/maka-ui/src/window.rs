@@ -53,6 +53,7 @@ use crate::tuning::{Tuning, curve, mood_name};
 use crate::tv::{self, OnTv};
 use crate::video::{Video, View};
 use crate::web::{self, Web, is_web, playback_error};
+use crate::who::Who;
 
 mod ui {
     slint::include_modules!();
@@ -116,6 +117,7 @@ pub struct PlayerWindow {
     #[cfg(windows)]
     pub taskbar: crate::taskbar::Taskbar,
     pub seeing: Seeing,
+    pub who: Who,
     pub playlist: RefCell<Playlist>,
     /// فیلمی که پیش از آماده شدن OpenGL خواسته شده است.
     pending: RefCell<Option<PathBuf>>,
@@ -155,7 +157,7 @@ pub struct PlayerWindow {
     mentioned: Cell<bool>,
     /// دکمهٔ «نگه دارید» فشرده است و فیلم اصلی دیده و شنیده می‌شود.
     holding: Cell<bool>,
-    magnified: Cell<bool>,
+    pub magnified: Cell<bool>,
     split: Cell<f32>,
     replay: RefCell<Option<Replay>>,
     speed: Cell<f64>,
@@ -208,6 +210,7 @@ impl PlayerWindow {
             #[cfg(windows)]
             taskbar: crate::taskbar::Taskbar::default(),
             seeing: Seeing::default(),
+            who: Who::default(),
             playlist: RefCell::default(),
             pending: RefCell::new(None),
             address: RefCell::default(),
@@ -633,6 +636,13 @@ impl PlayerWindow {
         on!(on_describe_scene, |this, words| this.describe_scene(&words));
         on!(on_choose_scene, |this, index| this.choose_scene(index));
         on!(on_press_scene_button, |this| this.scene_button());
+        on!(on_choose_face, |this, face| this.choose_face(face));
+        on!(on_choose_actor, |this, row| this.choose_actor(row));
+        on!(on_name_film, |this, words| this.name_film(&words));
+        on!(on_name_copied, |this, name| this.name_copied(&name));
+        on!(on_search_actor, |this, name| this.search_actor(&name));
+        on!(on_leave_faces, |this| this.leave_faces(true));
+        on!(on_ask_film, |this| this.show_panel(Panel::Who));
         on!(on_open_web, |this, text| this.open_web(&text));
         on!(on_open_film, |this, index| {
             let film = usize::try_from(index)
@@ -649,6 +659,7 @@ impl PlayerWindow {
             let _ = std::fs::remove_dir_all(frames_folder());
             let _ = std::fs::remove_dir_all(sights_folder());
             let _ = std::fs::remove_dir_all(crate::study::folder());
+            let _ = std::fs::remove_dir_all(crate::who::folder());
             this.show_films();
         });
         on!(on_choose_caption_model, |this, index| this
@@ -740,6 +751,7 @@ impl PlayerWindow {
         });
         model.set_has_log(crate::log::is_on());
         on!(on_suggest_for, |this, words| this.suggest_for(&words));
+        on!(on_choose_similar, |this, name| this.choose_similar(&name));
         on!(on_similar_copied, |this| this.similar_copied());
         on!(on_choose_tv, |this, i| tv::choose(&this, i));
         model.on_leave_tv(|| tv::leave(true));
@@ -891,6 +903,7 @@ impl PlayerWindow {
                 self.search_scenes(true);
                 self.show_panel(Panel::Find);
             }
+            Action::WhoIsThis if has_file => self.who_is_this(),
             Action::Playlist => self.show_panel(Panel::Playlist),
             Action::Web => self.show_panel(Panel::Open),
             Action::Settings => self.show_panel(Panel::Settings),
@@ -922,6 +935,7 @@ impl PlayerWindow {
             | Action::PreviousChapter
             | Action::NextChapter
             | Action::Recap
+            | Action::WhoIsThis
             | Action::NextAudio => {}
         }
     }
@@ -2040,6 +2054,9 @@ impl PlayerWindow {
         if !poll.picture_errors.is_empty() {
             self.picture_failed(&poll.picture_errors);
         }
+        if let Some(picture) = poll.picture {
+            self.picture_came(picture);
+        }
         if poll.ready {
             // یک رندر فرصت دارد شیدرها را آماده کند؛ بعد زمان پخش جلو می‌رود.
             self.ui.window().request_redraw();
@@ -2167,6 +2184,7 @@ impl PlayerWindow {
         }
         self.watch_titles(status.position, status.state == PlaybackState::Playing);
         self.tell_captions(self.recap.home().unwrap_or(status.position));
+        self.watch_faces(status.position);
         self.place_subtitles();
         let stage = self.stage();
         let frame = self.film_frame(stage);
@@ -2188,7 +2206,7 @@ impl PlayerWindow {
         }
         if std::env::var_os("MAKA_STATS").is_some() {
             println!(
-                "window={} state={:?} t={:.2} dropped={} top={} speed={:.2} lines={} vol={} muted={} panel={:?} ring={} typing={} osd={:?} full={} ai={} tuning={:?} titles={} recap={} skip={:?} captions={} translate={} smooth={} scenes={}",
+                "window={} state={:?} t={:.2} dropped={} top={} speed={:.2} lines={} vol={} muted={} panel={:?} ring={} typing={} osd={:?} full={} ai={} tuning={:?} titles={} recap={} skip={:?} captions={} translate={} smooth={} scenes={} who={}",
                 self.id,
                 status.state,
                 status.position,
@@ -2216,6 +2234,7 @@ impl PlayerWindow {
                 self.describe_translation(),
                 self.describe_smoothing(),
                 self.describe_seeing(),
+                self.describe_faces(),
             );
         }
     }

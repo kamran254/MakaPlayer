@@ -1,10 +1,10 @@
 import { Palette } from "std-widgets.slint";
 import { Theme, Fmt, Icons } from "theme.slint";
-import { Panel, Player, PlaylistEntry, TrackEntry, Hit, FilmEntry, KeyEntry, SoundValues, PictureValues, AiState, BarEntry, BarSwitch, ModelOffer, SceneEntry, TvEntry, SimilarEntry, StatusLine, OptionEntry } from "model.slint";
+import { Panel, Player, PlaylistEntry, TrackEntry, Hit, FilmEntry, KeyEntry, SoundValues, PictureValues, AiState, BarEntry, BarSwitch, ModelOffer, SceneEntry, TvEntry, SimilarEntry, StatusLine, OptionEntry, FaceEntry, CastEntry } from "model.slint";
 import { Icon, Button, Slider, Row, Scroll, Note, FieldMenu } from "widgets.slint";
 import { SidePanel } from "panels.slint";
 
-export { Theme, Fmt, Panel, Player, PlaylistEntry, TrackEntry, Hit, FilmEntry, KeyEntry, SoundValues, PictureValues, AiState, BarEntry, BarSwitch, ModelOffer, SceneEntry, TvEntry, SimilarEntry, StatusLine, OptionEntry, FieldMenu }
+export { Theme, Fmt, Panel, Player, PlaylistEntry, TrackEntry, Hit, FilmEntry, KeyEntry, SoundValues, PictureValues, AiState, BarEntry, BarSwitch, ModelOffer, SceneEntry, TvEntry, SimilarEntry, StatusLine, OptionEntry, FaceEntry, CastEntry, FieldMenu }
 
 component Slot inherits VerticalLayout { alignment: center; }
 
@@ -127,7 +127,8 @@ export component Main inherits Window {
     out property <length> stage-width: root.docked ? root.width - Theme.panel : root.width;
     out property <length> map-width: map.width;
     out property <length> panel-width: root.panel == Panel.none ? 0px : Theme.panel;
-    out property <bool> controls-shown: root.message != "" || !Player.has-file || !Player.playing || Player.replaying
+    // کنترل‌ها روی چهره‌ها و نام‌ها را نپوشانند.
+    out property <bool> controls-shown: root.message != "" || !Player.has-file || (!Player.playing && !Player.who) || Player.replaying
         || root.pointer-active || root.panel != Panel.none || root.more || map.has-hover;
 
     property <[{icon: string, text: string, action: string}]> ring-items: [
@@ -135,7 +136,7 @@ export component Main inherits Window {
         { icon: "next-line", text: "جملهٔ بعد", action: "next-line" },
         { icon: "enhance", text: "بهبود تصویر", action: "enhance" },
         { icon: "full", text: "تمام‌صفحه", action: "fullscreen" },
-        { icon: "mood", text: "حالت صدا", action: "next-mood" },
+        { icon: "face", text: "این کی بود؟", action: "who-is-this" },
         { icon: "language", text: "زبان و زیرنویس", action: "tracks" },
         { icon: "previous-line", text: "جملهٔ قبل", action: "previous-line" },
         { icon: "find", text: "پیدا کردن", action: "find" },
@@ -416,6 +417,84 @@ export component Main inherits Window {
                                 clicked => { Player.open-film(i); }
                             }
                         }
+                    }
+                }
+            }
+        }
+
+        if Player.who: TouchArea {
+            clicked => { keys.focus(); Player.leave-faces(); }
+            Rectangle { background: #00000038; }
+            for face[i] in Player.faces: Rectangle {
+                property <length> film-width: (root.film-right - root.film-left) * stage.width;
+                property <length> film-height: (root.film-bottom - root.film-top) * stage.height;
+                property <length> edge: 10px * Theme.k;
+                x: root.film-left * stage.width + face.x * self.film-width - self.edge;
+                y: root.film-top * stage.height + face.y * self.film-height - self.edge;
+                width: face.width * self.film-width + 2 * self.edge;
+                height: face.height * self.film-height + 2 * self.edge;
+                accessible-role: button;
+                accessible-label: face.name;
+                accessible-action-default => { Player.choose-face(i); }
+                Rectangle {
+                    border-radius: 18px * Theme.k;
+                    border-width: (face.chosen ? 4px : 2.5px) * Theme.k;
+                    border-color: face.known || face.chosen ? white : #ffffff90;
+                    background: point.has-hover ? #ffffff1c : transparent;
+                }
+                Rectangle {
+                    property <length> inside: clamp(parent.x + (parent.width - self.width) / 2, 8px, max(8px, stage.width - self.width - 8px));
+                    x: self.inside - parent.x;
+                    y: parent.y + parent.height + self.height + 14px * Theme.k > stage.height
+                        ? parent.height - self.height - 10px * Theme.k : parent.height + 6px * Theme.k;
+                    width: name-row.preferred-width;
+                    height: 42px * Theme.k;
+                    border-radius: 12px * Theme.k;
+                    background: face.known ? white : #000000c0;
+                    name-row := HorizontalLayout {
+                        padding-left: 14px * Theme.k;
+                        padding-right: 14px * Theme.k;
+                        spacing: 7px * Theme.k;
+                        Text {
+                            text: face.name;
+                            color: face.known ? Theme.dark : white;
+                            font-size: 21px * Theme.k;
+                            font-weight: 700;
+                            vertical-alignment: center;
+                        }
+                        if face.note != "": Text {
+                            text: face.note;
+                            color: #ffffffb0;
+                            font-size: Theme.text;
+                            vertical-alignment: center;
+                        }
+                    }
+                }
+                point := TouchArea {
+                    mouse-cursor: pointer;
+                    clicked => { Player.choose-face(i); }
+                }
+            }
+            if Player.who-note != "" && !(root.osd-shown || root.notice != ""): Rectangle {
+                y: 18px * Theme.k;
+                width: min(who-row.preferred-width, parent.width - 32px);
+                height: (Player.who-ask ? 60px : 44px) * Theme.k;
+                border-radius: Theme.radius;
+                background: #1b1c1ef2;
+                who-row := HorizontalLayout {
+                    padding-left: (Player.who-ask ? 8px : 18px) * Theme.k;
+                    padding-right: 18px * Theme.k;
+                    spacing: 14px * Theme.k;
+                    if Player.who-ask: Slot {
+                        Button { text: "نوشتن نام فیلم"; primary: true; clicked => { Player.ask-film(); } }
+                    }
+                    Text {
+                        text: Player.who-note;
+                        color: Theme.ink;
+                        font-size: Theme.text;
+                        font-weight: 500;
+                        vertical-alignment: center;
+                        overflow: elide;
                     }
                 }
             }
@@ -752,14 +831,15 @@ export component Main inherits Window {
                 padding: 24px * Theme.k;
                 spacing: 12px * Theme.k;
                 Text {
-                    text: Player.offer-kind == 2 ? "پیدا کردن صحنه با توصیف" : Player.offer-kind == 1 ? "ترجمهٔ زیرنویس" : "ساختن زیرنویس از صدا";
+                    text: Player.offer-kind == 3 ? "این کی بود؟" : Player.offer-kind == 2 ? "پیدا کردن صحنه با توصیف" : Player.offer-kind == 1 ? "ترجمهٔ زیرنویس" : "ساختن زیرنویس از صدا";
                     color: Theme.ink;
                     font-size: Theme.large;
                     font-weight: 700;
                     horizontal-alignment: right;
                 }
                 Note {
-                    text: Player.offer-kind == 2 ? "برای دیدن و شناختن صحنه‌ها، یک بار باید مدلی دانلود شود. بعد از آن اینترنت لازم نیست و تصویر فیلم از کامپیوتر شما بیرون نمی‌رود."
+                    text: Player.offer-kind == 3 ? "برای شناختن چهره‌ها، یک بار باید مدلی دانلود شود. بعد، بار اولی که در هر فیلم می‌پرسید، تصویر بازیگران همان فیلم هم از ویکی‌انبار گرفته می‌شود (حدود یک مگابایت). سنجیدن چهره‌ها روی همین کامپیوتر است و تصویر فیلم جایی فرستاده نمی‌شود."
+                        : Player.offer-kind == 2 ? "برای دیدن و شناختن صحنه‌ها، یک بار باید مدلی دانلود شود. بعد از آن اینترنت لازم نیست و تصویر فیلم از کامپیوتر شما بیرون نمی‌رود."
                         : Player.offer-kind == 1 ? "برای ترجمه، یک بار باید مدل این زبان دانلود شود. بعد از آن اینترنت لازم نیست و متن فیلم از کامپیوتر شما بیرون نمی‌رود."
                         : "برای شنیدن حرف‌های فیلم، یک بار باید مدلی دانلود شود. بعد از آن اینترنت لازم نیست و صدای فیلم از کامپیوتر شما بیرون نمی‌رود.";
                 }

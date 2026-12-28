@@ -63,6 +63,8 @@ Every shortcut can be changed in the shortcuts menu (K), to a key, a mouse butto
 | H | کنترل با گوشی / Phone remote |
 | U | پخش روی تلویزیون / Play on the TV |
 | Q | پیشنهاد فیلم / Similar films |
+| Ctrl + کلیک، Shift + W | این کی بود؟ / Who was that? |
+| Ctrl + PageUp، PageDown | فصل قبل و بعد / Previous, next chapter |
 | O، Ctrl+O | پخش از وب، باز کردن فایل / Play from the web, open a file |
 | Esc | یک قدم به عقب / One step back |
 
@@ -74,13 +76,29 @@ G or the gear opens every setting in one searchable list; the arrow at the top o
 
 ### پیشنهاد فیلم / Similar films
 
-کلید Q نام چند فیلم خوب را نشان می‌دهد که هم‌ژانر و هم‌سبک فیلم در حال پخش‌اند. فیلم از نام فایل شناخته می‌شود؛ اگر نشد، نامش را فارسی یا انگلیسی بنویسید. فهرست (حدود ۲۶ هزار فیلم و سریال از ویکی‌داده، CC0) همراه برنامه است و چیزی به اینترنت فرستاده نمی‌شود، پس فیلم‌های خیلی تازه در آن نیستند.
+کلید Q نام چند فیلم خوب را نشان می‌دهد که هم‌ژانر و هم‌سبک فیلم در حال پخش‌اند. فیلم از نام فایل شناخته می‌شود؛ اگر نشد، نامش را فارسی یا انگلیسی بنویسید. فهرست (حدود ۹۰ هزار فیلم و سریال از ویکی‌داده، با فیلم‌های ایرانی، CC0) همراه برنامه است و چیزی به اینترنت فرستاده نمی‌شود، پس فیلم‌های خیلی تازه در آن نیستند.
 
-Q lists good films of the same genre and style as the one playing. The film is recognised from its file name against a bundled list of about 26,000 titles from Wikidata (CC0); nothing is sent online.
+Q lists good films of the same genre and style as the one playing. The film is recognised from its file name against a bundled list of about 90,000 titles from Wikidata (CC0), Iranian films included; nothing is sent online.
 
 پیشنهادها پیشاپیش حساب شده‌اند: از شباهت داستان‌ها، حال‌وهوا، ژانر، سازنده و رفت‌وآمد خواننده‌های ویکی‌پدیا بین فیلم‌ها. هیچ متنی از ویکی‌پدیا در برنامه نیست.
 
 The suggestions are computed in advance from similar stories, mood, genre, makers and how Wikipedia readers move between films. No Wikipedia text is included.
+
+نام‌های شلوغ (نام سایت، شماره، سال خورشیدی، فینگلیش) و غلط‌های کوچک هم شناخته می‌شوند. اگر فیلم باز پیدا نشد، نام‌های نزدیک را نشان می‌دهد و انتخاب شما برای همان فایل می‌ماند.
+
+Cluttered names, solar years, Persian titles in Latin letters and small typos are understood. If the film still isn't found, close names are listed and your pick is remembered for that file.
+
+### این کی بود؟ / Who was that?
+
+روی یک چهره Ctrl+کلیک کنید یا Shift+W را بزنید. فیلم می‌ایستد و نام بازیگر کنار هر چهره نوشته می‌شود. با کلیک روی چهره، فهرست بازیگران باز می‌شود: نام را کپی کنید، در وب جست‌وجو کنید، یا اگر اشتباه بود نام درست را بزنید تا برنامه یاد بگیرد. بار اول مدلی حدود ۱۱ مگابایت با تأیید شما دانلود می‌شود و عکس بازیگران همان فیلم از ویکی‌انبار می‌آید؛ تصویر فیلم جایی فرستاده نمی‌شود. وقتی برنامه مطمئن نیست، کنار نام علامت سؤال می‌گذارد یا می‌گوید نشناخته است.
+
+Ctrl+click a face, or press Shift+W. The film pauses and the actor's name appears by each face. Click a face for the cast list: copy the name, search the web for it, or pick the right name so the player learns. The first time an 11 MB model is downloaded after you agree, and portraits of that film's cast come from Wikimedia Commons; the film's picture is never sent anywhere. When unsure, the player says so.
+
+### نقشهٔ فیلم / The film map
+
+فصل‌ها، جاهای گفتار و تیتراژ روی نقشه پیداست. نتیجهٔ تحلیل هر فیلم ذخیره می‌شود و بار بعد نقشه همان لحظه آماده است.
+
+The map marks chapters, speech and titles. Each film's analysis is kept, so next time the map is ready at once.
 
 ### پیدا کردن صحنه با توصیف / Find a scene by describing it
 
@@ -187,6 +205,12 @@ Press U and pick a TV. It must be on, on the same home network and support DLNA,
 در منوی «بهبود تصویر» (I) روشن می‌شود و لبه‌ها و جزئیات فیلم را هنگام پخش با شبکهٔ عصبی دوباره می‌سازد. چهار سطح دارد، از «سبک» تا «حداکثر»، و یک لغزندهٔ شدت. در حالت «خودکار»، پلیر زمان کار کارت گرافیک را می‌سنجد و سنگین‌ترین سطحی را برمی‌دارد که فیلم را کند نکند؛ سطح دستی هم اگر سنگین باشد موقتاً سبک‌تر می‌شود. کارت گرافیک باید OpenGL 4.3 داشته باشد. مدل‌ها و مجوزشان در [crates/maka-ai/models](crates/maka-ai/models/README.md) است.
 
 Turn it on in the enhancement menu (I). Neural networks rebuild edges and detail during playback, at four levels plus a strength slider. In automatic mode the player times the graphics card and uses the heaviest level that keeps the film smooth; a level you pick yourself is lowered for a while if it is too heavy. It needs OpenGL 4.3.
+
+## گزارش خطا / Log
+
+برنامهٔ نصب‌شده خطاهایش را در `%APPDATA%\MakaPlayer\log.txt` می‌نویسد. این فایل فقط روی همین کامپیوتر است و نام فیلم‌ها ممکن است در آن باشد.
+
+The installed player writes problems to `%APPDATA%\MakaPlayer\log.txt`. The file stays on this computer and may contain film names.
 
 ## مستندات / Documentation
 

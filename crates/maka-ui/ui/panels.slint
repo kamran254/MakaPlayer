@@ -407,7 +407,7 @@ component Sample {
 
 export component SidePanel {
     in property <Panel> panel;
-    out property <bool> typing: (root.panel == Panel.find && root.finding) || (root.panel == Panel.open && root.linking) || (root.panel == Panel.suggest && root.naming)
+    out property <bool> typing: (root.panel == Panel.find && root.finding) || (root.panel == Panel.open && root.linking) || ((root.panel == Panel.suggest || root.panel == Panel.who) && root.naming)
         || (root.panel == Panel.settings && root.seeking);
     property <bool> finding;
     property <bool> linking;
@@ -487,6 +487,7 @@ export component SidePanel {
                     text: root.panel == Panel.playlist ? "فهرست پخش"
                         : root.panel == Panel.tv ? "پخش روی تلویزیون"
                         : root.panel == Panel.suggest ? "پیشنهاد فیلم"
+                        : root.panel == Panel.who ? "این کی بود؟"
                         : root.panel == Panel.settings ? "همهٔ تنظیمات"
                         : root.panel == Panel.general ? "پنجره و پخش"
                         : root.panel == Panel.automatic ? "کارهای خودکار و حافظه"
@@ -1452,15 +1453,168 @@ export component SidePanel {
                             pick := TouchArea {
                                 mouse-cursor: pointer;
                                 clicked => {
-                                    copied.select-all();
-                                    copied.copy();
-                                    Player.similar-copied();
+                                    if Player.similar-choosing {
+                                        Player.choose-similar(film.exact);
+                                    } else {
+                                        copied.select-all();
+                                        copied.copy();
+                                        Player.similar-copied();
+                                    }
                                 }
                             }
                         }
-                        if Player.similar.length > 0: HorizontalLayout {
+                        if Player.similar.length > 0 && !Player.similar-choosing: HorizontalLayout {
                             padding: 10px * Theme.k;
                             Note { text: "با کلیک، نام فیلم کپی می‌شود. فهرست همراه خود برنامه است و نام فیلم شما جایی فرستاده نمی‌شود."; }
+                        }
+                    }
+                }
+            }
+
+            if root.panel == Panel.who: VerticalLayout {
+                padding-top: 14px * Theme.k;
+                HorizontalLayout {
+                    padding-left: root.side;
+                    padding-right: root.side;
+                    Field {
+                        placeholder: Player.cast-title == "" ? "نام این فیلم، بعد Enter" : "فیلم دیگری است؟ نامش را بنویسید";
+                        accepted => { Player.name-film(self.text); }
+                        changed has-focus => { root.naming = self.has-focus; }
+                        init => { root.naming = false; }
+                    }
+                }
+                Body {
+                    vertical-stretch: 1;
+                    inner: actors.preferred-height;
+                    actors := VerticalLayout {
+                        x: root.side - 7px * Theme.k;
+                        y: 0;
+                        width: root.width - 2 * self.x;
+                        height: self.preferred-height;
+                        padding-bottom: 18px * Theme.k;
+                        spacing: 2px * Theme.k;
+                        HorizontalLayout {
+                            padding: 7px * Theme.k;
+                            padding-top: 16px * Theme.k;
+                            VerticalLayout {
+                                spacing: 8px * Theme.k;
+                                if Player.cast-title != "": Heading {
+                                    text: "بازیگران " + Player.cast-title;
+                                    wrap: word-wrap;
+                                }
+                                Note {
+                                    text: Player.cast-title == "" ? "این فیلم را از نام فایلش نشناختم. نامش را به انگلیسی یا فارسی بنویسید تا بازیگرانش را بیاورم."
+                                        : Player.cast.length == 0 ? "بازیگران این فیلم در فهرست نوشته نشده‌اند."
+                                        : Player.choosing-face ? "شبیه‌ترین‌ها بالاترند. نام درست را بزنید تا این چهره را از این به بعد بشناسم."
+                                        : "روی یک چهره در تصویر بزنید تا نامش را درست کنید.";
+                                }
+                            }
+                        }
+                        for actor[i] in Player.cast: Rectangle {
+                            height: (actor.selected ? 124px : 72px) * Theme.k;
+                            border-radius: Theme.radius;
+                            background: actor.selected || pick-actor.has-hover ? Theme.hover : transparent;
+                            accessible-role: list-item;
+                            accessible-label: actor.name;
+                            accessible-item-selected: actor.selected;
+                            accessible-action-default => { Player.choose-actor(i); }
+                            pick-actor := TouchArea {
+                                enabled: Player.choosing-face;
+                                mouse-cursor: pointer;
+                                clicked => { Player.choose-actor(i); }
+                            }
+                            // کپی کردن از راه یک کادر متن ناپیدا انجام می‌شود.
+                            latin := TextInput {
+                                visible: false;
+                                width: 0px;
+                                height: 0px;
+                                text: actor.latin;
+                                read-only: true;
+                            }
+                            if actor.selected: HorizontalLayout {
+                                x: 8px * Theme.k;
+                                y: 72px * Theme.k;
+                                width: parent.width - 16px * Theme.k;
+                                height: 44px * Theme.k;
+                                spacing: 8px * Theme.k;
+                                Button {
+                                    horizontal-stretch: 1;
+                                    icon: "copy";
+                                    text: "کپی نام";
+                                    filled: true;
+                                    clicked => { latin.select-all(); latin.copy(); Player.name-copied(actor.latin); }
+                                }
+                                Button {
+                                    horizontal-stretch: 1;
+                                    icon: "web";
+                                    text: "جست‌وجو در وب";
+                                    filled: true;
+                                    clicked => { Player.search-actor(actor.latin); }
+                                }
+                            }
+                            HorizontalLayout {
+                                y: 0;
+                                height: 72px * Theme.k;
+                                padding: 8px * Theme.k;
+                                spacing: 10px * Theme.k;
+                                if !actor.selected: HorizontalLayout {
+                                    VerticalLayout {
+                                        alignment: center;
+                                        Button {
+                                            icon: "copy";
+                                            icon-size: 18px * Theme.k;
+                                            label: "کپی نام";
+                                            clicked => { latin.select-all(); latin.copy(); Player.name-copied(actor.latin); }
+                                        }
+                                    }
+                                    VerticalLayout {
+                                        alignment: center;
+                                        Button {
+                                            icon: "web";
+                                            icon-size: 18px * Theme.k;
+                                            label: "جست‌وجو در وب";
+                                            clicked => { Player.search-actor(actor.latin); }
+                                        }
+                                    }
+                                }
+                                if actor.selected: VerticalLayout {
+                                    alignment: center;
+                                    width: 28px * Theme.k;
+                                    Icon { name: "check"; size: 20px * Theme.k; }
+                                }
+                                VerticalLayout {
+                                    horizontal-stretch: 1;
+                                    alignment: center;
+                                    spacing: 2px * Theme.k;
+                                    Text {
+                                        text: actor.name;
+                                        color: Theme.ink;
+                                        font-size: Theme.text;
+                                        font-weight: 600;
+                                        horizontal-alignment: right;
+                                        overflow: elide;
+                                    }
+                                    if actor.note != "": Text {
+                                        text: actor.note;
+                                        color: Theme.muted;
+                                        font-size: Theme.small;
+                                        horizontal-alignment: right;
+                                        overflow: elide;
+                                    }
+                                }
+                                Rectangle {
+                                    width: 56px * Theme.k;
+                                    border-radius: Theme.radius;
+                                    background: Theme.fill;
+                                    clip: true;
+                                    if actor.picture.width == 0: Icon { name: "face"; size: 24px * Theme.k; colorize: Theme.muted; }
+                                    Image { width: 100%; height: 100%; source: actor.picture; image-fit: cover; }
+                                }
+                            }
+                        }
+                        if Player.cast.length > 0: HorizontalLayout {
+                            padding: 10px * Theme.k;
+                            Note { text: "نام‌ها از ویکی‌داده و تصویرها از ویکی‌انبار است."; }
                         }
                     }
                 }

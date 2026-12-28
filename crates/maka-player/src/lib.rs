@@ -471,6 +471,8 @@ pub struct Poll {
     pub track_rejected: bool,
     /// خطاهای کشیدن تصویر؛ تا وقتی سایه‌زن خراب کنار نرود، mpv به‌جای فیلم صفحهٔ آبی می‌کشد.
     pub picture_errors: Vec<String>,
+    /// جواب [`Player::ask_picture`]؛ `Some(None)` یعنی تصویری نبود.
+    pub picture: Option<Option<Thumbnail>>,
 }
 
 /// مقصد آخرین پرش، تا وقتی معلوم شود فیلم واقعاً همان‌جا رسیده است.
@@ -514,6 +516,7 @@ const SOUND: &str = "maka";
 
 /// نشانهٔ پاسخ [`Player::add_track`] در رویدادهای mpv.
 const ADD_TRACK: u64 = 1;
+const PICTURE: u64 = 2;
 
 /// یک پخش‌کنندهٔ مستقل؛ هر پنجره یکی دارد.
 pub struct Player {
@@ -944,6 +947,11 @@ impl Player {
         self.command(&["sub-add", file, how, title, language])
     }
 
+    /// فریم همین لحظه، بدون زیرنویس و تنظیم‌های تصویر؛ جواب با [`Player::poll`] می‌رسد.
+    pub fn ask_picture(&self) -> Result<(), PlayerError> {
+        self.request(PICTURE, &["screenshot-raw", "video"])
+    }
+
     pub fn remove_subtitle(&self, id: i64) -> Result<(), PlayerError> {
         self.command(&["sub-remove", &id.to_string()])
     }
@@ -999,6 +1007,14 @@ impl Player {
                     // مثلاً seek در فایلی که قابل جابه‌جایی نیست؛ پخش ادامه دارد.
                     eprintln!("mpv: {}", self.handle.error_text(event.error));
                     poll.track_rejected |= event.reply_userdata == ADD_TRACK;
+                    if event.reply_userdata == PICTURE {
+                        poll.picture = Some(None);
+                    }
+                }
+                sys::EVENT_COMMAND_REPLY if event.reply_userdata == PICTURE => {
+                    let node = unsafe { event.data.cast::<sys::MpvNode>().as_ref() };
+                    let picture = node.and_then(|n| unsafe { tracks::read_picture(n) });
+                    poll.picture = Some(picture);
                 }
                 sys::EVENT_LOG_MESSAGE => {
                     let message = unsafe { &*event.data.cast::<sys::MpvEventLogMessage>() };

@@ -67,24 +67,33 @@ pub struct Seeing {
 /// بخشی که توصیف را می‌فهمد
 struct Mind {
     describer: Describer,
-    translator: Translator,
+    /// تا مدل ترجمه نرسیده، فقط توصیف انگلیسی فهمیده می‌شود.
+    translator: Option<Translator>,
 }
 
 impl Mind {
     fn load() -> io::Result<Self> {
         Ok(Self {
             describer: Describer::load(&models())?,
-            translator: Translator::load(&to_english(), &models())?,
+            translator: (words_missing() == 0)
+                .then(|| Translator::load(&to_english(), &models()))
+                .transpose()?,
         })
+    }
+
+    fn is_enough_for(&self, words: &str) -> bool {
+        self.translator.is_some() || is_written_in(words, "en")
     }
 
     fn understand(&self, words: &str) -> io::Result<Vec<f32>> {
         // مدل تصویر با جمله‌های انگلیسی یاد گرفته است.
-        if is_written_in(words, "en") {
-            return self.describer.understand(words);
+        match &self.translator {
+            Some(translator) if !is_written_in(words, "en") => {
+                let english = translator.translate(&plain(words));
+                self.describer.understand(english.trim())
+            }
+            _ => self.describer.understand(words),
         }
-        let english = self.translator.translate(&plain(words));
-        self.describer.understand(english.trim())
     }
 }
 
@@ -105,13 +114,23 @@ thread_local! {
 /// دانلود ادامه پیدا کند.
 static WANTED: AtomicBool = AtomicBool::new(false);
 
-fn missing() -> u64 {
-    let words = maka_translate::pieces(&to_english(), &models());
-    let words = words.iter().map(maka_translate::Piece::missing);
+fn eyes_missing() -> u64 {
     let eyes = maka_scene::pieces(&models());
-    words
-        .chain(eyes.iter().map(maka_scene::Piece::missing))
-        .sum()
+    eyes.iter().map(maka_scene::Piece::missing).sum()
+}
+
+fn words_missing() -> u64 {
+    let words = maka_translate::pieces(&to_english(), &models());
+    words.iter().map(maka_translate::Piece::missing).sum()
+}
+
+fn missing() -> u64 {
+    eyes_missing() + words_missing()
+}
+
+/// مدلی که برای فهمیدن همین توصیف لازم است هنوز نرسیده.
+fn lacks_model_for(words: &str) -> bool {
+    eyes_missing() > 0 || (!is_written_in(words, "en") && words_missing() > 0)
 }
 
 /// جایی که دیده‌های این فیلم می‌ماند
@@ -173,7 +192,7 @@ impl PlayerWindow {
             return self.show_seeing();
         }
         let duration = self.player.as_ref().map_or(0.0, |p| p.status().duration);
-        if missing() > 0 || duration <= 0.0 {
+        if eyes_missing() > 0 || duration <= 0.0 {
             return self.show_seeing();
         }
         let count = ((duration / EVERY) as usize).clamp(1, MOST_LOOKS);
@@ -237,10 +256,11 @@ impl PlayerWindow {
         let s = &self.seeing;
         let words = s.query.borrow().clone();
         let known = s.wanted.borrow().as_ref().is_some_and(|w| w.0 == words);
-        if words.is_empty() || known || missing() > 0 || s.thinking.replace(true) {
+        if words.is_empty() || known || lacks_model_for(&words) || s.thinking.replace(true) {
             return;
         }
         let mind = s.mind.borrow().clone();
+        let mind = mind.filter(|m| m.is_enough_for(&words));
         let window = self.id;
         std::thread::spawn(move || {
             let mind = mind.map_or_else(|| Mind::load().map(Arc::new), Ok);
@@ -391,7 +411,7 @@ impl PlayerWindow {
         let current = s.wanted.borrow().as_ref().is_some_and(|w| w.0 == *query);
         let on_disk = !self.is_empty() && !is_web(&self.address.borrow());
 
-        let title = if query.is_empty() || left > 0 {
+        let title = if query.is_empty() || lacks_model_for(&query) {
             ""
         } else if !current {
             "در حال گشتن…"
@@ -420,6 +440,7 @@ impl PlayerWindow {
             button = format!("دانلود مدل ({})", megabytes(left));
             match *s.problem.borrow() {
                 Some(problem) => problem.to_owned(),
+                None if eyes_missing() == 0 => "به انگلیسی بنویسید چه دیده‌اید. برای نوشتن به فارسی، مدل ترجمه هم باید دانلود شود.".to_owned(),
                 None => "بنویسید چه دیده‌اید تا همان صحنه پیدا شود، حتی اگر کسی حرفی نزده باشد. برای این کار یک بار باید مدلی دانلود شود.".to_owned(),
             }
         } else if self.is_empty() {
@@ -441,7 +462,7 @@ impl PlayerWindow {
         ui.set_scene_title(title.into());
         ui.set_scene_note(note.into());
         ui.set_scene_button(button.into());
-        ui.set_scene_progress(progress.filter(|p| left == 0 && *p < 1.0).unwrap_or(1.0) as f32);
+        ui.set_scene_progress(progress.filter(|p| *p < 1.0).unwrap_or(1.0) as f32);
     }
 
     /// خلاصه برای `MAKA_STATS`
@@ -681,6 +702,8 @@ fn downloaded(result: &io::Result<()>) {
             "دانلود نگه داشته شد و از همین‌جا ادامه پیدا می‌کند."
         } else if e.kind() == io::ErrorKind::StorageFull {
             "جای خالی دیسک برای این مدل کافی نیست."
+        } else if maka_stream::is_refused(e) {
+            "سرور مدل به این شبکه اجازهٔ دانلود نمی‌دهد. با شبکهٔ دیگری امتحان کنید."
         } else {
             "مدل دانلود نشد. اینترنت را بررسی کنید و دوباره بزنید."
         }

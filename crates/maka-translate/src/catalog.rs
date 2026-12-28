@@ -11,6 +11,11 @@ use crate::engine::Engine;
 
 const SERVER: &str =
     "https://storage.googleapis.com/moz-fx-translations-data--303e-prod-translations-data/models";
+/// همان فایل‌ها در جایی دیگر؛ سرور گوگل در بعضی کشورها باز نمی‌شود. درستی هر فایل با
+/// `sha256` سنجیده می‌شود، پس مهم نیست از کجا آمده باشد.
+const MIRROR: &str = "https://huggingface.co/mukowaty/firefox-translations/resolve/e43e74a227e023469fb1d1c0e560dd69c0408410";
+/// نام، `sha256` و جاهایی که هر فایل هست
+static FILES: &str = include_str!("../data/files.txt");
 /// هیچ فایلی باز که شود به این اندازه نمی‌رسد.
 const LARGEST: u64 = 200_000_000;
 
@@ -27,7 +32,9 @@ pub struct Pair {
 /// فایلی که باید دانلود شود.
 #[derive(Debug, Clone, PartialEq)]
 pub struct Piece {
-    pub address: String,
+    /// جاهایی که فایل از آن‌ها گرفته می‌شود، به ترتیب
+    pub addresses: Vec<String>,
+    pub sha256: &'static str,
     pub file: PathBuf,
     pub size: u64,
 }
@@ -47,13 +54,21 @@ impl Piece {
 impl Pair {
     pub fn pieces(&self, folder: &Path) -> [Piece; 2] {
         let code = format!("{}{}", self.from, self.to);
-        let piece = |name: String, size| Piece {
-            address: format!(
-                "{SERVER}/{}-{}/{}/exported/{name}",
-                self.from, self.to, self.version
-            ),
-            file: folder.join(name),
-            size,
+        let pair = format!("{}-{}", self.from, self.to);
+        let piece = |name: String, size| {
+            let known = FILES.lines().find_map(|line| {
+                let (sha256, places) = line.strip_prefix(&name)?.trim_start().split_once(' ')?;
+                Some((sha256, places == "both"))
+            });
+            let (sha256, mirrored) = known.unwrap_or_default();
+            let mirror = mirrored.then(|| format!("{MIRROR}/{pair}/{name}"));
+            let origin = format!("{SERVER}/{pair}/{}/exported/{name}", self.version);
+            Piece {
+                addresses: mirror.into_iter().chain([origin]).collect(),
+                sha256,
+                file: folder.join(name),
+                size,
+            }
         };
         [
             piece(format!("model.{code}.intgemm.alphas.bin.gz"), self.model),
@@ -336,6 +351,21 @@ mod tests {
             assert_eq!(guess(text), Some(language), "{text}");
         }
         assert_eq!(guess("OK."), None);
+    }
+
+    #[test]
+    fn every_file_can_be_checked_and_persian_has_two_places() {
+        for pair in PAIRS {
+            for piece in pair.pieces(Path::new("models")) {
+                assert_eq!(piece.sha256.len(), 64, "{piece:?}");
+                assert!(!piece.addresses.is_empty());
+            }
+        }
+        for (from, to) in [("en", "fa"), ("fa", "en")] {
+            let route = route(from, to).unwrap();
+            let pieces = route[0].pieces(Path::new("models"));
+            assert!(pieces.iter().all(|p| p.addresses.len() == 2));
+        }
     }
 
     #[test]

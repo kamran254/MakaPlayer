@@ -318,14 +318,23 @@ mod tests {
         let reels = Reels::default();
         let id = reels.start("a", scene(&made_up(400)), 0.0);
         drain(&reels, id, 0.0, 1);
-        thread::sleep(Duration::from_secs(3));
         let size = || lock(&lock(&reels.reels)[0].progress).written;
+        // کامپیوتر شلوغ دیرتر به آن‌جا می‌رسد.
+        let within = |seconds: u64, done: &dyn Fn(u64) -> bool| {
+            let began = Instant::now();
+            while began.elapsed() < Duration::from_secs(seconds) {
+                let last = size();
+                thread::sleep(Duration::from_millis(1000));
+                if done(last) {
+                    return true;
+                }
+            }
+            false
+        };
+        assert!(within(30, &|last| size() == last), "it never waits");
         let before = size();
-        thread::sleep(Duration::from_millis(500));
-        assert_eq!(size(), before);
         reels.read(id, 0, 100.0);
-        thread::sleep(Duration::from_millis(1500));
-        assert!(size() > before);
+        assert!(within(30, &|_| size() > before), "it never goes on");
     }
 
     #[test]

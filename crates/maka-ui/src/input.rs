@@ -195,6 +195,8 @@ impl PlayerWindow {
             self.ui.set_more(false);
         } else if panel != Panel::None {
             self.ui.invoke_show_panel(panel);
+        } else if self.is_naming_faces() {
+            self.leave_faces(true);
         } else if self.ui.get_fullscreen() {
             self.set_fullscreen(false);
         }
@@ -389,6 +391,11 @@ impl PlayerWindow {
 
     /// کلیک چپ روی فیلم یا روی خودِ خانهٔ در حال ثبت.
     fn record_left_click(self: &Rc<Self>) {
+        let modifiers = self.modifiers();
+        if !modifiers.is_empty() {
+            self.record(Some(&(modifiers + "Click")));
+            return;
+        }
         if self.input.click.running() {
             self.input.click.stop();
             self.record(Some("DoubleClick"));
@@ -415,6 +422,12 @@ impl PlayerWindow {
             .get()
             .is_some_and(|t| t.elapsed() < DOUBLE_CLICK)
         {
+            return;
+        }
+        // کلیک همراه با کلید دیگر دوبار کلیک ندارد و معطل نمی‌ماند.
+        let modifiers = self.modifiers();
+        if !modifiers.is_empty() {
+            self.act_on(&(modifiers + "Click"));
             return;
         }
         let weak = Rc::downgrade(self);

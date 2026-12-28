@@ -2,6 +2,7 @@
 
 use std::ffi::CStr;
 
+use crate::analysis::Thumbnail;
 use crate::sys::{self, MpvNode};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -96,6 +97,48 @@ pub(crate) unsafe fn read_chapters(node: &MpvNode) -> Vec<Chapter> {
         .collect();
     chapters.sort_by(|a, b| a.start.total_cmp(&b.start));
     chapters
+}
+
+/// خواندن جواب `screenshot-raw`.
+///
+/// # Safety
+/// مثل [`read_tracks`].
+pub(crate) unsafe fn read_picture(node: &MpvNode) -> Option<Thumbnail> {
+    let (mut width, mut height, mut stride, mut bytes) = (0, 0, 0, None);
+    for (key, value) in unsafe { items(node) } {
+        let number = || {
+            let whole = value.format == sys::FORMAT_INT64;
+            whole.then(|| usize::try_from(unsafe { value.value.int64 }).ok())?
+        };
+        match key? {
+            "w" => width = number()?,
+            "h" => height = number()?,
+            "stride" => stride = number()?,
+            "format" if unsafe { text(value) }? != "bgr0" => return None,
+            "data" if value.format == sys::FORMAT_BYTE_ARRAY => {
+                let array = unsafe { value.value.bytes.as_ref() }?;
+                bytes = Some(unsafe {
+                    std::slice::from_raw_parts(array.data.cast::<u8>(), array.size)
+                });
+            }
+            _ => {}
+        }
+    }
+    let bytes = bytes?;
+    let row = width.checked_mul(4)?;
+    if row == 0 || stride < row || bytes.len() < stride.checked_mul(height)? {
+        return None;
+    }
+    let mut rgba = Vec::with_capacity(row * height);
+    for line in bytes.chunks(stride).take(height) {
+        let pixels = line[..row].as_chunks::<4>().0.iter();
+        rgba.extend(pixels.flat_map(|[b, g, r, _]| [*r, *g, *b, 255]));
+    }
+    Some(Thumbnail {
+        width: width as u32,
+        height: height as u32,
+        rgba,
+    })
 }
 
 unsafe fn read_track(node: &MpvNode) -> Option<Track> {
