@@ -28,6 +28,7 @@ maka-settings = { path = "../maka-settings" }
 maka-stream = { path = "../maka-stream" }
 maka-subtitle = { path = "../maka-subtitle" }
 maka-translate = { path = "../maka-translate" }
+maka-films = { path = "../maka-films" }
 maka-tv = { path = "../maka-tv" }
 maka-video = { path = "../maka-video" }
 png = "0.18"

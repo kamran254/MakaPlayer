@@ -50,6 +50,10 @@ Subtitle translation
     https://github.com/mozilla/translations
   The program that runs them is our own and is part of Maka Player (MIT).
 
+Film list, built into MakaPlayer.exe
+  Titles, years, genres and review scores from Wikidata,
+  https://www.wikidata.org                       CC0 1.0 (public domain)
+
 Fonts, built into MakaPlayer.exe
   Vazirmatn            https://github.com/rastikerdar/vazirmatn
                                                  OFL 1.1 (Vazirmatn-OFL.txt)

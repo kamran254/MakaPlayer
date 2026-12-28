@@ -560,10 +560,9 @@ impl Cast {
             Words::Text(text) => Some(text),
             _ => None,
         };
-        let name = window.model().get_playlist();
-        let title = slint::Model::iter(&name).find(|e| e.current);
+        let title = window.shown_name();
         self.round = self.screen.show(Reel {
-            title: title.map_or("Maka Player".into(), |e| plain(&e.name)),
+            title: title.map_or("Maka Player".into(), |name| plain(&name)),
             source,
             subtitle,
             duration: status.duration,

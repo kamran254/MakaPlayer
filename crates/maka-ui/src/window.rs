@@ -77,6 +77,10 @@ const REPLAY_VOICE: f32 = 0.9;
 const LEAD_IN: f64 = 0.15;
 /// بدون زیرنویس، «چی گفت؟» همین‌قدر برمی‌گردد.
 const REPLAY_BLIND: f64 = 5.0;
+/// جمله‌ای که بیش از این از پایانش گذشته باشد، جمله‌ای نیست که بیننده الان نشنیده است.
+const REPLAY_REACH: f64 = 15.0;
+/// «جملهٔ قبل» از یک صحنهٔ بی‌حرف رد می‌شود، ولی با زیرنویس ناقص به اول فیلم نمی‌رود.
+const PREVIOUS_REACH: f64 = 180.0;
 
 /// ترتیب حالت‌ها در منو؛ با گزینه‌های `Segment` در panels.slint یکی است.
 const MOODS: [Mood; 4] = Mood::ALL;
@@ -258,6 +262,13 @@ impl PlayerWindow {
     }
 
     /// داده‌های مشترک منوها و کنترل‌ها در رابط.
+    /// نامی که در فهرست پخش برای این فیلم دیده می‌شود
+    pub fn shown_name(&self) -> Option<String> {
+        let list = self.model().get_playlist();
+        let entry = slint::Model::iter(&list).find(|e| e.current)?;
+        Some(entry.name.into())
+    }
+
     pub fn model(&self) -> PlayerUi<'_> {
         PlayerUi::get(&self.ui)
     }
@@ -653,6 +664,15 @@ impl PlayerWindow {
         model.on_toggle_phone(phone::toggle);
         model.on_next_phone_address(phone::next_address);
         model.on_new_phone_code(phone::new_code);
+        on!(on_step_speed, |this, by| match by {
+            0 => this.set_speed(1.0),
+            by if by < 0 => this.act(Action::Slower),
+            _ => this.act(Action::Faster),
+        });
+        on!(on_find_option, |this, words| this.show_options(&words));
+        on!(on_open_option, |this, panel| this.open_option(panel));
+        on!(on_suggest_for, |this, words| this.suggest_for(&words));
+        on!(on_similar_copied, |this| this.similar_copied());
         on!(on_choose_tv, |this, i| tv::choose(&this, i));
         model.on_leave_tv(|| tv::leave(true));
         model.on_look_for_tvs(tv::search);
@@ -796,6 +816,10 @@ impl PlayerWindow {
             Action::Settings => self.show_panel(Panel::Settings),
             Action::Keys => self.show_panel(Panel::Keys),
             Action::Phone => self.show_panel(Panel::Phone),
+            Action::Suggest => {
+                self.show_panel(Panel::Suggest);
+                self.suggest();
+            }
             Action::Tv => {
                 self.show_panel(Panel::Tv);
                 if self.ui.get_panel() == Panel::Tv && !self.tv.is_on() {
@@ -819,7 +843,7 @@ impl PlayerWindow {
         }
     }
 
-    fn show_panel(&self, panel: Panel) {
+    pub fn show_panel(&self, panel: Panel) {
         self.ui.invoke_show_panel(panel);
     }
 
@@ -1197,7 +1221,7 @@ impl PlayerWindow {
         let line = if forward {
             film.dialogue.after(now + 0.35)
         } else {
-            film.dialogue.before(now - 0.9)
+            film.dialogue.just_before(now - 0.9, PREVIOUS_REACH)
         };
         let (line, empty) = (line.cloned(), film.dialogue.is_empty());
         drop(film);
@@ -1207,6 +1231,7 @@ impl PlayerWindow {
                 self.osd("line", &clock(line.start), None);
             }
             None if empty => self.osd("line", "این فیلم زیرنویس متنی ندارد", None),
+            None if !forward => self.osd("line", "جمله‌ای در این نزدیکی نیست", None),
             None => self.osd("line", "جملهٔ دیگری نیست", None),
         }
     }
@@ -1235,20 +1260,18 @@ impl PlayerWindow {
         let now = self.position() - delay;
         let film = self.film.borrow();
         let line = match &*self.replay.borrow() {
-            Some(replay) if now < replay.start + 1.6 => film.dialogue.before(replay.start - 0.05),
-            _ => film.dialogue.before(now - 0.25),
+            Some(replay) if now < replay.start + 1.6 => {
+                film.dialogue.just_before(replay.start - 0.05, REPLAY_REACH)
+            }
+            _ => film.dialogue.just_before(now - 0.25, REPLAY_REACH),
         };
-        let blind = film.dialogue.is_empty();
+        // این لحظه زیرنویس ندارد؛ به‌جای جملهٔ آخر، چند ثانیهٔ آخر تکرار می‌شود.
+        let blind = line.is_none();
         let (start, end) = match line {
             Some(line) => (line.start, line.end),
-            None if blind => {
+            None => {
                 let from = self.replay.borrow().as_ref().map_or(now, |r| r.start);
                 ((from - REPLAY_BLIND).max(0.0), now)
-            }
-            None => {
-                drop(film);
-                self.osd("say", "هنوز کسی حرفی نزده است", None);
-                return;
             }
         };
         let (main, other) = self.dialogue_tracks.get();
@@ -1622,6 +1645,7 @@ impl PlayerWindow {
             return;
         };
         address.clone_into(&mut self.address.borrow_mut());
+        self.suggest();
         self.was_ended.set(false);
 
         let memory = app::film(address);
@@ -1718,6 +1742,7 @@ impl PlayerWindow {
         let main = subtitles
             .iter()
             .find(|t| t.selected)
+            .or(subtitles.iter().find(|t| !t.forced))
             .or(subtitles.first())
             .copied();
         let other = main.and_then(|main| {

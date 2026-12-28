@@ -59,8 +59,21 @@ Every shortcut can be changed in the shortcuts menu (K), to a key, a mouse butto
 | W | ساختن زیرنویس از صدای فیلم، یا توقف آن / Write a subtitle from the sound, or stop |
 | H | کنترل با گوشی / Phone remote |
 | U | پخش روی تلویزیون / Play on the TV |
+| Q | پیشنهاد فیلم / Similar films |
 | O، Ctrl+O | پخش از وب، باز کردن فایل / Play from the web, open a file |
 | Esc | یک قدم به عقب / One step back |
+
+### تنظیمات / Settings
+
+کلید G یا چرخ‌دندهٔ نوار پایین «همهٔ تنظیمات» را باز می‌کند: صدا، تصویر، زیرنویس، میان‌برها، گوشی، تلویزیون و خود برنامه، همه در یک صفحه و با جست‌وجو. فلش بالای هر منو به همین صفحه برمی‌گردد.
+
+G or the gear opens every setting in one searchable list; the arrow at the top of each menu returns to it.
+
+### پیشنهاد فیلم / Similar films
+
+کلید Q نام چند فیلم خوب را نشان می‌دهد که هم‌ژانر و هم‌سبک فیلم در حال پخش‌اند. فیلم از نام فایل شناخته می‌شود؛ اگر نشد، نامش را فارسی یا انگلیسی بنویسید. فهرست (حدود ۲۶ هزار فیلم و سریال از ویکی‌داده، CC0) همراه برنامه است و چیزی به اینترنت فرستاده نمی‌شود، پس فیلم‌های خیلی تازه در آن نیستند.
+
+Q lists good films of the same genre and style as the one playing. The film is recognised from its file name against a bundled list of about 26,000 titles from Wikidata (CC0); nothing is sent online.
 
 ### نوار پایین / The bottom bar
 

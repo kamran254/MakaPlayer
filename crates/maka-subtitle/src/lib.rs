@@ -95,6 +95,14 @@ impl Dialogue {
         self.lines.iter().rev().find(|l| l.start < time)
     }
 
+    /// مثل [`Self::before`]، اگر آن جمله حداکثر `reach` ثانیه پیش از `time` تمام شده باشد.
+    ///
+    /// زیرنویس همیشه کامل نیست: گاهی فقط نوشتهٔ اول فایل یا جمله‌های خارجی را دارد، یا هنوز
+    /// در حال ساخته شدن است. آن‌جا آخرین جمله می‌تواند یک ساعت عقب‌تر باشد.
+    pub fn just_before(&self, time: f64, reach: f64) -> Option<&Line> {
+        self.before(time).filter(|l| time - l.end <= reach)
+    }
+
     pub fn after(&self, time: f64) -> Option<&Line> {
         self.lines.iter().find(|l| l.start > time)
     }
@@ -134,7 +142,7 @@ pub fn to_srt(lines: &[Line]) -> String {
 }
 
 /// یکسان کردن نوشتار: ی و ک عربی، نیم‌فاصله، اعراب، نشانه‌ها و حروف بزرگ.
-fn normalize(text: &str) -> String {
+pub fn normalize(text: &str) -> String {
     let mut out = String::with_capacity(text.len());
     for c in text.chars() {
         match c {
@@ -181,6 +189,15 @@ mod tests {
         assert_eq!(d.before(1.0), None);
         assert_eq!(d.after(5.0).unwrap().start, 10.0);
         assert_eq!(d.after(10.0), None);
+    }
+
+    #[test]
+    fn a_line_from_long_ago_is_not_what_was_just_said() {
+        // زیرنویسی که فقط اول فیلم را دارد
+        let d = sample();
+        assert_eq!(d.just_before(20.0, 15.0).unwrap().start, 10.0);
+        assert_eq!(d.just_before(4000.0, 15.0), None);
+        assert_eq!(d.just_before(0.5, 15.0), None);
     }
 
     #[test]

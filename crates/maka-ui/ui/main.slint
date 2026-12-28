@@ -1,10 +1,10 @@
 import { Palette } from "std-widgets.slint";
 import { Theme, Fmt, Icons } from "theme.slint";
-import { Panel, Player, PlaylistEntry, TrackEntry, Hit, FilmEntry, KeyEntry, SoundValues, PictureValues, AiState, BarEntry, BarSwitch, ModelOffer, TvEntry } from "model.slint";
+import { Panel, Player, PlaylistEntry, TrackEntry, Hit, FilmEntry, KeyEntry, SoundValues, PictureValues, AiState, BarEntry, BarSwitch, ModelOffer, TvEntry, SimilarEntry, OptionEntry } from "model.slint";
 import { Icon, Button, Slider, Row, Scroll, Note, FieldMenu } from "widgets.slint";
 import { SidePanel } from "panels.slint";
 
-export { Theme, Fmt, Panel, Player, PlaylistEntry, TrackEntry, Hit, FilmEntry, KeyEntry, SoundValues, PictureValues, AiState, BarEntry, BarSwitch, ModelOffer, TvEntry, FieldMenu }
+export { Theme, Fmt, Panel, Player, PlaylistEntry, TrackEntry, Hit, FilmEntry, KeyEntry, SoundValues, PictureValues, AiState, BarEntry, BarSwitch, ModelOffer, TvEntry, SimilarEntry, OptionEntry, FieldMenu }
 
 component Slot inherits VerticalLayout { alignment: center; }
 
@@ -170,7 +170,9 @@ export component Main inherits Window {
             : id == "enhance" ? root.panel == Panel.enhance
             : id == "playlist" ? root.panel == Panel.playlist
             : id == "settings" ? root.panel == Panel.settings || root.panel == Panel.keys || root.panel == Panel.bar
+                || root.panel == Panel.general || root.panel == Panel.automatic
             : id == "phone" ? root.panel == Panel.phone
+            : id == "suggest" ? root.panel == Panel.suggest
             : id == "tv" ? root.panel == Panel.tv || Player.tv-name != ""
             : id == "web" ? root.panel == Panel.open
             : id == "what-was-said" ? Player.replaying
@@ -728,6 +730,7 @@ export component Main inherits Window {
         height: 100%;
         visible: self.x < root.width;
         panel: root.panel;
+        far-view: root.is-far;
         animate x { duration: 200ms; easing: ease-out; }
         show(which) => { root.show-panel(which); }
         close => { root.show-panel(root.panel); }
