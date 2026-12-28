@@ -13,7 +13,7 @@ use slint::winit_030::winit::keyboard::{KeyCode, ModifiersState, PhysicalKey};
 use slint::{ComponentHandle, Timer, TimerMode};
 
 use crate::app::{change_settings, settings};
-use crate::window::{Panel, PlayerUi, PlayerWindow};
+use crate::window::{FieldMenu, Panel, PlayerUi, PlayerWindow};
 
 /// شمارهٔ دکمهٔ وسط حلقه
 const MIDDLE: i32 = 8;
@@ -118,6 +118,9 @@ impl PlayerWindow {
                 self.record(input.as_deref());
             }
             return true;
+        }
+        if self.ui.global::<FieldMenu>().get_open() {
+            return code != KeyCode::Escape;
         }
         if code == KeyCode::Escape {
             if !event.repeat {
