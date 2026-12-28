@@ -46,6 +46,10 @@ pub trait Sound: Send + Sync {
     fn clock(&self) -> String;
     /// یک تکه صدا از روی آنچه بعد از `?` آمده است؛ `None` یعنی این صدا نیست.
     fn piece(&self, query: &HashMap<&str, &str>) -> Option<Vec<u8>>;
+    /// شروع ساختن تصویر برای این گوشی، به شکل JSON؛ `None` یعنی این فیلم دیگر باز نیست.
+    fn watch(&self, query: &HashMap<&str, &str>) -> Option<String>;
+    /// ادامهٔ همان تصویر؛ `None` یعنی تمام شده است و خالی یعنی هنوز چیزی آماده نیست.
+    fn reel(&self, query: &HashMap<&str, &str>) -> Option<Vec<u8>>;
 }
 
 struct Shared {
@@ -278,11 +282,7 @@ fn serve(stream: &TcpStream, shared: &Shared) -> io::Result<()> {
             respond(stream, 200, json, map.as_bytes())
         }
         ("GET", "/clock" | "/sound") => {
-            let query: HashMap<_, _> = request
-                .query
-                .split('&')
-                .filter_map(|part| part.split_once('='))
-                .collect();
+            let query = request.answers();
             if let Some(who) = query.get("who").filter(|w| w.len() <= LONGEST_NAME) {
                 let mut listeners = lock(&shared.listeners);
                 if listeners.len() < MOST_CONNECTIONS || listeners.contains_key(*who) {
@@ -294,6 +294,21 @@ fn serve(stream: &TcpStream, shared: &Shared) -> io::Result<()> {
             }
             match shared.sound.piece(&query) {
                 Some(piece) => respond(stream, 200, "application/octet-stream", &piece),
+                None => respond(stream, 404, "text/plain", b""),
+            }
+        }
+        ("GET", "/watch" | "/reel") => {
+            // تصویر، برخلاف صدا، کامپیوتر را ساکت نمی‌کند؛ پس شنونده حساب نمی‌شود.
+            let query = request.answers();
+            let found = if request.path == "/watch" {
+                let watch = shared.sound.watch(&query);
+                watch.map(|text| (json, text.into_bytes()))
+            } else {
+                let reel = shared.sound.reel(&query);
+                reel.map(|bytes| ("application/octet-stream", bytes))
+            };
+            match found {
+                Some((kind, body)) => respond(stream, 200, kind, &body),
                 None => respond(stream, 404, "text/plain", b""),
             }
         }
@@ -339,6 +354,14 @@ mod tests {
 
         fn piece(&self, query: &HashMap<&str, &str>) -> Option<Vec<u8>> {
             query.get("at").map(|at| format!("sound {at}").into())
+        }
+
+        fn watch(&self, query: &HashMap<&str, &str>) -> Option<String> {
+            query.get("who").map(|who| format!("{{\"id\":\"{who}\"}}"))
+        }
+
+        fn reel(&self, query: &HashMap<&str, &str>) -> Option<Vec<u8>> {
+            query.get("from").map(|from| format!("film {from}").into())
         }
     }
 
@@ -393,6 +416,11 @@ mod tests {
         assert!(get("/sound?who=a&at=3").ends_with("sound 3"));
         assert!(get("/sound?who=b").starts_with("HTTP/1.1 404"));
         assert!(get("/clock?who=b").contains("200"));
+        assert_eq!(server.listeners().len(), 2);
+        // بیننده‌ای که فقط تصویر می‌خواهد، شنونده نیست.
+        assert!(get("/watch?who=c&at=3").ends_with("{\"id\":\"c\"}"));
+        assert!(get("/reel?id=1&from=9").ends_with("film 9"));
+        assert!(get("/reel?id=1").starts_with("HTTP/1.1 404"));
         assert_eq!(server.listeners().len(), 2);
         server.forget_listener("a");
         assert_eq!(server.listeners().len(), 1);

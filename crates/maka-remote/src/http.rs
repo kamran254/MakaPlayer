@@ -1,5 +1,6 @@
 //! همان مقدار HTTP که یک صفحه و چند درخواست کوتاه لازم دارد.
 
+use std::collections::HashMap;
 use std::io::{self, BufRead, BufReader, Read, Write};
 use std::net::TcpStream;
 use std::time::Duration;
@@ -18,6 +19,12 @@ pub struct Request {
 }
 
 impl Request {
+    /// آنچه بعد از `?` آمده، نام به نام
+    pub fn answers(&self) -> HashMap<&str, &str> {
+        let parts = self.query.split('&');
+        parts.filter_map(|part| part.split_once('=')).collect()
+    }
+
     pub fn read(stream: &TcpStream) -> io::Result<Self> {
         stream.set_read_timeout(Some(PATIENCE))?;
         stream.set_write_timeout(Some(PATIENCE))?;

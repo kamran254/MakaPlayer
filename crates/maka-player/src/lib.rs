@@ -7,6 +7,7 @@
 
 mod analysis;
 mod earphones;
+mod reels;
 mod sys;
 mod tracks;
 
@@ -21,6 +22,7 @@ use std::time::{Duration, Instant};
 pub use analysis::{Analysis, Finding, Thumbnail, hear, hear_voice};
 pub use earphones::{Earphones, SOUND_RATE, Voice};
 use maka_core::PlaybackState;
+pub use reels::{Reels, Scene};
 use sys::Api;
 pub use tracks::{Track, TrackKind};
 

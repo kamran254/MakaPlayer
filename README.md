@@ -109,9 +109,15 @@ When you return to a half-watched film after a few hours, the player offers to p
 
 در منوی «گوشی» (H) روشن می‌شود. دوربین گوشی را روی کد بگیرید تا صفحهٔ کنترل در مرورگر باز شود: پخش، صدا، نقشهٔ فیلم، زبان صدا و زیرنویس (فایل جدا یا داخل خود ویدئو)، فهرست پخش، تمام‌صفحه و برگشتن از آن، بستن برنامه با تأیید، «چی گفت؟» و پیدا کردن صحنه با نوشتن یک جمله. کوچک کردن پنجره عمداً در گوشی نیست. نصب برنامه و اینترنت لازم نیست؛ فقط گوشی و کامپیوتر باید به یک شبکه وصل باشند. تا روشنش نکنید هیچ درگاهی باز نمی‌شود، فقط نشانی‌های شبکهٔ داخلی پذیرفته می‌شوند، و هر فرمان باید کلیدِ داخل کد را داشته باشد. ارتباط HTTP ساده و بدون رمزنگاری است، پس روی وای‌فای عمومی روشنش نکنید. در ویندوز، کنترل با گوشی فقط در همان شبکه‌ای باز است که روشنش کرده‌اید و در وای‌فای دیگر بسته می‌ماند. «کد تازه» گوشی‌های قبلی را قطع می‌کند.
 
+#### تماشا در گوشی / Watch on the phone
+
+«تصویر اینجا» را در صفحهٔ گوشی بزنید تا فیلم همان‌جا، هماهنگ با کامپیوتر، دیده شود. گوشی را بچرخانید تا تصویر همهٔ صفحه را بگیرد؛ با یک ضربه کنترل‌ها می‌آیند. زیرنویس را خود گوشی می‌نویسد، پس همیشه تیز است. کامپیوتر نسخهٔ کوچک‌شده‌ای از فیلم را همان لحظه می‌سازد و با شبکهٔ خانه می‌فرستد؛ برای تصویر 720 حدود یک هستهٔ پردازنده کار می‌برد. با زدن دوبارهٔ دکمه، کیفیت ۴۸۰، ۷۲۰ یا ۱۰۸۰ را انتخاب کنید. دو گوشی می‌توانند هم‌زمان تماشا کنند. فقط برای فیلم‌های روی کامپیوتر است و آیفون به iOS 17.1 یا تازه‌تر نیاز دارد.
+
+Tap "تصویر اینجا" (picture here) on the phone page to watch the film there, in step with the computer. Turn the phone sideways to fill the screen; one tap brings the controls. The phone draws text subtitles itself, so they stay sharp. The computer makes a smaller H.264 copy as you watch and sends it over the home network, using about one CPU core at 720p. Tap the button again to choose 480, 720 or 1080. Up to two phones at once, local files only, iPhone needs iOS 17.1 or later.
+
 #### گوشی به‌جای هدفون / Phone as headphones
 
-«صدا در گوشی» را در صفحهٔ گوشی بزنید تا صدای فیلم از هدفون همان گوشی شنیده شود و کامپیوتر ساکت بماند. چند نفر می‌توانند هم‌زمان گوش بدهند و هر کدام زبان خودشان را انتخاب کنند. گوشی ساعت فیلم را دنبال می‌کند تا صدا با تصویر یکی بماند؛ اگر هدفون بلوتوث تأخیر دارد، با «زودتر» و «دیرتر» درستش کنید. اگر گوشی وسط پخش قطع شود، فیلم می‌ایستد تا بلندگو ناگهان روشن نشود. فقط برای فیلم‌های روی دیسک است، نه فیلم وب.
+«صدا اینجا» را در صفحهٔ گوشی بزنید تا صدای فیلم از هدفون همان گوشی شنیده شود و کامپیوتر ساکت بماند. چند نفر می‌توانند هم‌زمان گوش بدهند و هر کدام زبان خودشان را انتخاب کنند. گوشی ساعت فیلم را دنبال می‌کند تا صدا با تصویر یکی بماند؛ اگر هدفون بلوتوث تأخیر دارد، با «زودتر» و «دیرتر» درستش کنید. اگر گوشی وسط پخش قطع شود، فیلم می‌ایستد تا بلندگو ناگهان روشن نشود. فقط برای فیلم‌های روی دیسک است، نه فیلم وب.
 
 Turn it on in the phone menu (H) and point the phone's camera at the code. The remote opens in the browser, with no app and no internet; both devices only need to be on the same network. No port is open until you turn it on, only private network addresses are accepted, and every command needs the key in the code. Traffic is plain, unencrypted HTTP, so don't use it on public Wi-Fi. On Windows the remote only opens in the network where you turned it on. A new code disconnects earlier phones.
 
