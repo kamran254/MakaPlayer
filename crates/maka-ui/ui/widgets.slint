@@ -338,6 +338,7 @@ export component Row {
     in property <bool> selected;
     in property <bool> enabled: true;
     in property <string> icon: root.selected ? "check" : "";
+    in property <string> family: "Vazirmatn";
     callback clicked();
 
     height: Theme.button;
@@ -369,6 +370,7 @@ export component Row {
         width: mark.x - self.x - 10px * Theme.k;
         height: 100%;
         text: root.text;
+        font-family: root.family;
         color: Theme.ink;
         opacity: root.enabled ? 1 : 0.4;
         font-size: Theme.text;

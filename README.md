@@ -69,9 +69,21 @@ The open button always sits next to play. Arrange the rest yourself from the thr
 
 ### زیرنویس از صدای فیلم / Subtitles from the sound
 
-اگر فیلم زیرنویس ندارد، W را بزنید یا از منوی زیرنویس شروع کنید. برنامه حرف‌های فیلم را به همان زبان فیلم می‌نویسد (ترجمه نمی‌کند)، از همان‌جایی که تماشا می‌کنید، و جمله‌ها همان‌طور که نوشته می‌شوند روی تصویر می‌آیند. کار روی همین کامپیوتر انجام می‌شود و صدای فیلم جایی فرستاده نمی‌شود. این امکان خاموش است تا خودتان آن را بخواهید؛ بار اول باید یک مدل دانلود شود و برنامه پیش از آن حجم و زمان تقریبی را می‌گوید و می‌پرسد: «سریع» ۱۹۱ مگابایت یا «دقیق» ۵۷۵ مگابایت. نوشته برای دفعهٔ بعد می‌ماند و می‌شود آن را کنار فیلم ذخیره کرد. نوشتهٔ ماشین گاهی اشتباه دارد، به‌خصوص در زبان‌هایی مثل فارسی و با مدل سریع. پردازنده باید AVX2 داشته باشد (اینتل از ۲۰۱۳، AMD از ۲۰۱۵).
+اگر فیلم زیرنویس ندارد، W را بزنید یا از منوی زیرنویس شروع کنید. برنامه حرف‌های فیلم را به همان زبان فیلم می‌نویسد، از همان‌جایی که تماشا می‌کنید، و جمله‌ها همان‌طور که نوشته می‌شوند روی تصویر می‌آیند. کار روی همین کامپیوتر انجام می‌شود و صدای فیلم جایی فرستاده نمی‌شود. این امکان خاموش است تا خودتان آن را بخواهید؛ بار اول باید یک مدل دانلود شود و برنامه پیش از آن حجم و زمان تقریبی را می‌گوید و می‌پرسد: «سریع» ۱۹۱ مگابایت یا «دقیق» ۵۷۵ مگابایت. نوشته برای دفعهٔ بعد می‌ماند و می‌شود آن را کنار فیلم ذخیره کرد. نوشتهٔ ماشین گاهی اشتباه دارد، به‌خصوص در زبان‌هایی مثل فارسی و با مدل سریع. پردازنده باید AVX2 داشته باشد (اینتل از ۲۰۱۳، AMD از ۲۰۱۵).
 
-If a film has no subtitle, press W. The player writes down what is said, in the film's own language (it does not translate), starting where you are watching, and lines appear as they are written. It runs on this computer and never sends the sound anywhere. Nothing happens until you ask. The first time it needs a [Whisper](https://github.com/openai/whisper) model, 191 MB (quick) or 575 MB (careful), and tells you the size and the expected time before downloading. The result is kept for next time and can be saved next to the film. Expect mistakes, more so in less common languages. It needs a processor with AVX2. Local files only.
+If a film has no subtitle, press W. The player writes down what is said, in the film's own language, starting where you are watching, and lines appear as they are written. It runs on this computer and never sends the sound anywhere. Nothing happens until you ask. The first time it needs a [Whisper](https://github.com/openai/whisper) model, 191 MB (quick) or 575 MB (careful), and tells you the size and the expected time before downloading. The result is kept for next time and can be saved next to the film. Expect mistakes, more so in less common languages. It needs a processor with AVX2. Local files only.
+
+### ترجمهٔ زیرنویس / Subtitle translation
+
+در منوی زیرنویس، زیر «ترجمه»، فارسی یا انگلیسی را انتخاب کنید. برنامه هر زیرنویس متنی را ترجمه می‌کند: فایل کنار فیلم، زیرنویس داخل ویدئو، یا زیرنویسی که از صدا نوشته می‌شود، که همان‌طور جمله به جمله ترجمه می‌شود. از حدود ۴۰ زبان ترجمه می‌کند. کار روی همین کامپیوتر انجام می‌شود. بار اول برای هر زبان یک مدل حدود ۱۴ مگابایتی لازم است (بین دو زبانی که هیچ‌کدام انگلیسی نیست، دو مدل) و برنامه پیش از دانلود حجم و زمان را می‌گوید و می‌پرسد. ترجمه برای دفعهٔ بعد می‌ماند و می‌شود آن را کنار فیلم ذخیره کرد. ترجمهٔ ماشین است و گاهی اشتباه دارد، بیشتر در شوخی و اصطلاح.
+
+Pick Persian or English under "Translation" in the subtitle menu. Any text subtitle can be translated: a file, one inside the video, or one being written from the sound, line by line as it appears. It reads about 40 languages and runs on this computer, with the [Firefox Translations](https://github.com/mozilla/translations) models: about 14 MB per direction, two of them when neither language is English. The size and expected time are shown before downloading. The result is kept and can be saved next to the film. It is machine translation, so expect mistakes, mostly in jokes and idioms.
+
+### ظاهر زیرنویس / How subtitles look
+
+زبانهٔ «ظاهر» در همان منو قلم، رنگ، اندازه و دورخط، سایه یا کادر زیرنویس را عوض می‌کند. پنج قلم فارسی همراه برنامه است و قلم‌های فارسی خود کامپیوتر هم در فهرست هستند. زیرنویس‌هایی که ظاهر خودشان را دارند دست نمی‌خورند، مگر گزینهٔ «برای همهٔ زیرنویس‌ها» روشن باشد.
+
+The "Look" tab of the same menu sets the font, colour, size, and an outline, shadow or box. Five Persian fonts are included and the Persian fonts on your computer are listed too. Subtitles with their own styling keep it unless you choose to restyle all of them.
 
 ### زیرنویس هماهنگ با صدا / Subtitles that sync themselves
 

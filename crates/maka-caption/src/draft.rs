@@ -1,5 +1,6 @@
 //! زیرنویسی که کم‌کم کامل می‌شود، و تصمیم این‌که بعد کجای فیلم شنیده شود.
 
+use std::collections::BTreeMap;
 use std::fs;
 use std::io;
 use std::ops::Range;
@@ -10,7 +11,7 @@ use maka_speech::{Lift, Listener, STEP};
 use maka_subtitle::Line;
 use serde::{Deserialize, Serialize};
 
-use crate::helper::Helper;
+use crate::helper::{Helper, SURE};
 use crate::tidy::tidy;
 use crate::{Model, RATE};
 
@@ -24,6 +25,9 @@ const BEHIND: f64 = 3.0;
 /// اگر نوشتن یک تکه بیشتر از این طول بکشد، تا آماده شود بیننده از آن گذشته است.
 const SLOW: f64 = 18.0;
 
+/// با بهتر شدن روش نوشتن زیاد می‌شود، تا زیرنویس‌های قدیمی دوباره ساختنی باشند.
+const EDITION: u32 = 1;
+
 /// کار نیمه‌تمام هم ذخیره می‌شود و بار بعد ادامه پیدا می‌کند.
 #[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
 #[serde(default)]
@@ -31,7 +35,11 @@ pub struct Draft {
     pub model: String,
     /// شمارهٔ صدایی از فیلم که نوشته شده است
     pub voice: i64,
+    /// زبانی که بیشتر حرف‌ها به آن است
     pub language: String,
+    /// ثانیه‌های گفتار به هر زبان؛ هر تکه به خط زبان خودش نوشته می‌شود.
+    languages: BTreeMap<String, f64>,
+    edition: u32,
     pub duration: f64,
     /// بازه‌های شنیده‌شده، مرتب و جدا از هم
     covered: Vec<Range<f64>>,
@@ -54,6 +62,7 @@ impl Draft {
             model: model.key().to_owned(),
             voice,
             duration,
+            edition: EDITION,
             ..Self::default()
         }
     }
@@ -78,6 +87,19 @@ impl Draft {
             fs::rename(&part, to)?;
         }
         Ok(subtitle)
+    }
+
+    /// با روش فعلی نوشته شده است.
+    pub fn is_current(&self) -> bool {
+        self.edition == EDITION
+    }
+
+    fn hear_language(&mut self, language: &str, seconds: f64) {
+        *self.languages.entry(language.to_owned()).or_default() += seconds;
+        let most = self.languages.iter().max_by(|a, b| a.1.total_cmp(b.1));
+        if let Some((language, _)) = most.filter(|(_, seconds)| **seconds >= 5.0) {
+            self.language.clone_from(language);
+        }
     }
 
     pub fn is_empty(&self) -> bool {
@@ -139,17 +161,12 @@ impl Draft {
     }
 
     pub fn to_srt(&self) -> String {
-        let clock = |t: f64| {
-            let ms = (t.max(0.0) * 1000.0).round() as u64;
-            let (s, ms) = (ms / 1000, ms % 1000);
-            format!("{:02}:{:02}:{:02},{ms:03}", s / 3600, s / 60 % 60, s % 60)
-        };
-        let lines = self.lines.iter().enumerate();
-        let lines = lines.map(|(i, (start, end, text))| {
-            let (number, start, end) = (i + 1, clock(*start), clock(*end));
-            format!("{number}\n{start} --> {end}\n{text}\n\n")
+        let lines = self.lines.iter().map(|(start, end, text)| Line {
+            start: *start,
+            end: *end,
+            text: text.clone(),
         });
-        lines.collect()
+        maka_subtitle::to_srt(&lines.collect::<Vec<_>>())
     }
 }
 
@@ -233,16 +250,13 @@ pub fn write(
                 Cut::Quiet(until) => until,
                 Cut::Until(until) => {
                     let sound = &sound[..((until * RATE as f64) as usize).min(sound.len())];
-                    let known = (!draft.language.is_empty()).then_some(draft.language.as_str());
-                    let mut found = helper.hear(sound, known).map_err(|e| e.to_string())?;
-                    let unsure = known.is_none() && found.sure < 0.5;
-                    if let Some(hint) = hint.filter(|h| unsure && *h != found.language) {
-                        found = helper.hear(sound, Some(hint)).map_err(|e| e.to_string())?;
-                    }
+                    let known = Some(draft.language.as_str()).filter(|l| !l.is_empty());
+                    let found = helper.hear(sound, known.or(hint));
+                    let found = found.map_err(|e| e.to_string())?;
                     let lines = tidy(&found.lines, &chances, STEP);
                     let spoken = chances.iter().filter(|c| **c >= SPOKEN).count() as f64 * STEP;
-                    if known.is_none() && found.sure >= 0.6 && spoken >= 5.0 {
-                        draft.language = found.language;
+                    if found.sure >= SURE {
+                        draft.hear_language(&found.language, spoken);
                     }
                     fresh = !lines.is_empty();
                     cost = started.elapsed().as_secs_f64();
@@ -284,6 +298,19 @@ mod tests {
         assert!(d.is_finished() && d.next(50.0, 0.0).is_none());
         assert!(d.progress() > 0.99);
         assert_eq!(d.covered.len(), 2);
+    }
+
+    #[test]
+    fn the_film_is_named_after_its_main_language() {
+        let mut d = draft();
+        d.hear_language("fa", 3.0);
+        assert_eq!(d.language, "");
+        d.hear_language("fa", 6.0);
+        d.hear_language("en", 8.0);
+        assert_eq!(d.language, "fa");
+        d.hear_language("en", 20.0);
+        assert_eq!(d.language, "en");
+        assert!(d.is_current() && !Draft::default().is_current());
     }
 
     #[test]

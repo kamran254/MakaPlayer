@@ -163,7 +163,7 @@ export component Main inherits Window {
     }
 
     pure function is-active(id: string) -> bool {
-        return id == "tracks" ? root.panel == Panel.tracks
+        return id == "tracks" ? root.panel == Panel.tracks || root.panel == Panel.look
             : id == "audio" ? root.panel == Panel.audio
             : id == "find" ? root.panel == Panel.find
             : id == "tune" ? root.panel == Panel.sound || root.panel == Panel.picture
@@ -716,17 +716,18 @@ export component Main inherits Window {
                 padding: 24px * Theme.k;
                 spacing: 12px * Theme.k;
                 Text {
-                    text: "ساختن زیرنویس از صدا";
+                    text: Player.offer-kind == 1 ? "ترجمهٔ زیرنویس" : "ساختن زیرنویس از صدا";
                     color: Theme.ink;
                     font-size: Theme.large;
                     font-weight: 700;
                     horizontal-alignment: right;
                 }
                 Note {
-                    text: "برای شنیدن حرف‌های فیلم، یک بار باید مدلی دانلود شود. بعد از آن اینترنت لازم نیست و صدای فیلم از کامپیوتر شما بیرون نمی‌رود.";
+                    text: Player.offer-kind == 1 ? "برای ترجمه، یک بار باید مدل این زبان دانلود شود. بعد از آن اینترنت لازم نیست و متن فیلم از کامپیوتر شما بیرون نمی‌رود."
+                        : "برای شنیدن حرف‌های فیلم، یک بار باید مدلی دانلود شود. بعد از آن اینترنت لازم نیست و صدای فیلم از کامپیوتر شما بیرون نمی‌رود.";
                 }
                 for entry[i] in Player.offers: Rectangle {
-                    property <bool> current: i == Player.caption-model;
+                    property <bool> current: Player.offer-kind == 0 && i == Player.caption-model;
                     height: 74px * Theme.k;
                     border-radius: Theme.radius;
                     background: pick.has-hover || self.current ? Theme.hover : Theme.fill;
@@ -736,7 +737,7 @@ export component Main inherits Window {
                     accessible-label: entry.name + "، " + entry.size + "، " + entry.time;
                     accessible-checkable: true;
                     accessible-checked: self.current;
-                    accessible-action-default => { Player.choose-caption-model(i); }
+                    accessible-action-default => { if (Player.offer-kind == 0) { Player.choose-caption-model(i); } }
                     HorizontalLayout {
                         padding-left: 16px * Theme.k;
                         padding-right: 16px * Theme.k;
@@ -756,6 +757,7 @@ export component Main inherits Window {
                         }
                     }
                     pick := TouchArea {
+                        enabled: Player.offer-kind == 0;
                         mouse-cursor: pointer;
                         clicked => { Player.choose-caption-model(i); }
                     }

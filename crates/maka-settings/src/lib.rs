@@ -92,6 +92,13 @@ pub struct Settings {
     pub auto_add_folder_videos: bool,
     /// اندازهٔ متن زیرنویس، بر حسب درصد اندازهٔ عادی.
     pub subtitle_size: u32,
+    /// نام خانوادهٔ قلم زیرنویس
+    pub subtitle_font: String,
+    /// رنگ متن زیرنویس، به شکل `#rrggbb`
+    pub subtitle_color: String,
+    pub subtitle_edge: SubtitleEdge,
+    /// ظاهر انتخابی روی زیرنویس‌هایی که خودشان طراحی شده‌اند هم بنشیند.
+    pub restyle_subtitles: bool,
     /// هماهنگ کردن خودکار زیرنویس با گفتار فیلم
     pub sync_subtitles: bool,
     /// رد شدن خودکار از تیتراژ سریال
@@ -100,6 +107,8 @@ pub struct Settings {
     pub clear_speech: bool,
     /// مدل ساختن زیرنویس از روی صدا: `quick` یا `careful`
     pub caption_model: String,
+    /// زبانی که بیننده آخرین بار برای ترجمهٔ زیرنویس خواسته است؛ خالی یعنی بدون ترجمه.
+    pub translate_to: String,
     /// بلندی صدا، ۰ تا ۱۰۰؛ برای بار بعد به یاد می‌ماند.
     pub volume: u32,
     /// بزرگ‌نمایی باکیفیت تصویر
@@ -126,6 +135,32 @@ pub struct Settings {
     pub keys: BTreeMap<String, Vec<String>>,
 }
 
+/// آنچه متن زیرنویس را از تصویر جدا می‌کند.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "kebab-case")]
+pub enum SubtitleEdge {
+    #[default]
+    Outline,
+    Shadow,
+    Box,
+}
+
+impl SubtitleEdge {
+    pub const ALL: [SubtitleEdge; 3] = [
+        SubtitleEdge::Outline,
+        SubtitleEdge::Shadow,
+        SubtitleEdge::Box,
+    ];
+}
+
+/// قلم اولیهٔ زیرنویس، که همراه برنامه است.
+pub const DEFAULT_SUBTITLE_FONT: &str = "Vazirmatn Medium";
+
+fn is_color(text: &str) -> bool {
+    let digits = text.strip_prefix('#').unwrap_or_default();
+    digits.len() == 6 && digits.bytes().all(|b| b.is_ascii_hexdigit())
+}
+
 /// بازهٔ مجاز [`Settings::subtitle_size`].
 pub const SUBTITLE_SIZES: std::ops::RangeInclusive<u32> = 50..=200;
 
@@ -150,10 +185,15 @@ impl Default for Settings {
             open_mode: OpenMode::Replace,
             auto_add_folder_videos: true,
             subtitle_size: 100,
+            subtitle_font: DEFAULT_SUBTITLE_FONT.to_owned(),
+            subtitle_color: "#ffffff".to_owned(),
+            subtitle_edge: SubtitleEdge::Outline,
+            restyle_subtitles: false,
             sync_subtitles: true,
             skip_titles: false,
             clear_speech: false,
             caption_model: "quick".into(),
+            translate_to: String::new(),
             volume: 90,
             fine_scaling: false,
             debanding: false,
@@ -202,10 +242,31 @@ impl Settings {
         {
             settings.subtitle_size = value;
         }
+        if let Some(value) = table.get("subtitle_font").and_then(|v| v.as_str())
+            && !value.trim().is_empty()
+        {
+            settings.subtitle_font = value.to_owned();
+        }
+        if let Some(value) = table.get("subtitle_color").and_then(|v| v.as_str())
+            && is_color(value)
+        {
+            settings.subtitle_color = value.to_owned();
+        }
+        if let Some(value) = table.get("subtitle_edge")
+            && let Ok(edge) = value.clone().try_into()
+        {
+            settings.subtitle_edge = edge;
+        }
+        if let Some(value) = table.get("restyle_subtitles").and_then(|v| v.as_bool()) {
+            settings.restyle_subtitles = value;
+        }
         if let Some(value) = table.get("volume").and_then(|v| v.as_integer())
             && (0..=100).contains(&value)
         {
             settings.volume = value as u32;
+        }
+        if let Some(value) = table.get("translate_to").and_then(|v| v.as_str()) {
+            settings.translate_to = value.to_owned();
         }
         if let Some(value) = table.get("ai_level").and_then(|v| v.as_str()) {
             settings.ai_level = value.to_owned();
@@ -413,6 +474,21 @@ mod tests {
         assert_eq!(s.always_on_top, AlwaysOnTop::Always);
         assert_eq!(s.open_mode, OpenMode::Replace);
         assert!(s.auto_add_folder_videos);
+    }
+
+    #[test]
+    fn subtitle_look_survives_and_bad_values_are_ignored() {
+        let look = Settings {
+            subtitle_font: "Lalezar".into(),
+            subtitle_color: "#ffe14d".into(),
+            subtitle_edge: SubtitleEdge::Box,
+            restyle_subtitles: true,
+            translate_to: "fa".into(),
+            ..Settings::default()
+        };
+        assert_eq!(Settings::from_toml(&look.to_toml()), look);
+        let bad = "subtitle_font = ' '\nsubtitle_color = '#ff'\nsubtitle_edge = 'x'";
+        assert_eq!(Settings::from_toml(bad), Settings::default());
     }
 
     #[test]

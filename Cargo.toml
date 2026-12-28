@@ -3,7 +3,7 @@ resolver = "3"
 members = ["crates/*"]
 
 [workspace.package]
-version = "0.9.1"
+version = "0.10.0"
 edition = "2024"
 license = "MIT"
 authors = ["Kamran"]
@@ -19,4 +19,7 @@ tempfile = "3"
 opt-level = 3
 
 [profile.dev.package.maka-audio]
+opt-level = 3
+
+[profile.dev.package.maka-translate]
 opt-level = 3

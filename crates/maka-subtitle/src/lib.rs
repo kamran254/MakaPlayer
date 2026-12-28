@@ -118,6 +118,21 @@ impl Dialogue {
     }
 }
 
+/// جمله‌ها به قالب SRT
+pub fn to_srt(lines: &[Line]) -> String {
+    let clock = |t: f64| {
+        let ms = (t.max(0.0) * 1000.0).round() as u64;
+        let (s, ms) = (ms / 1000, ms % 1000);
+        format!("{:02}:{:02}:{:02},{ms:03}", s / 3600, s / 60 % 60, s % 60)
+    };
+    let lines = lines.iter().enumerate();
+    let lines = lines.map(|(i, line)| {
+        let (number, start, end) = (i + 1, clock(line.start), clock(line.end));
+        format!("{number}\n{start} --> {end}\n{}\n\n", line.text)
+    });
+    lines.collect()
+}
+
 /// یکسان کردن نوشتار: ی و ک عربی، نیم‌فاصله، اعراب، نشانه‌ها و حروف بزرگ.
 fn normalize(text: &str) -> String {
     let mut out = String::with_capacity(text.len());

@@ -37,11 +37,13 @@ use crate::labels::{
     clock, counted_label, delay_label, persian, short_label, signed, speed_label, track_label,
     track_note,
 };
+use crate::look;
 use crate::phone;
 use crate::recap::{Recap, today};
 use crate::sync::Sync;
 use crate::talk::Talk;
 use crate::titles::Titles;
+use crate::translate::Translation;
 use crate::tuning::{Tuning, curve, mood_name};
 use crate::video::{Video, View};
 use crate::web::{self, Web, is_web, playback_error};
@@ -113,6 +115,7 @@ pub struct PlayerWindow {
     pub titles: Titles,
     pub talk: Talk,
     pub captions: Captions,
+    pub translation: Translation,
     pub bar: Bar,
     pub recap: Recap,
     analysis: RefCell<Option<Analysis>>,
@@ -121,6 +124,7 @@ pub struct PlayerWindow {
     reading: RefCell<Arc<AtomicBool>>,
     /// ترک‌هایی که جمله‌هایشان خوانده شده یا در حال خواندن است.
     dialogue_tracks: Cell<(Option<i64>, Option<i64>)>,
+    dialogue_grown: Cell<bool>,
     map_key: RefCell<Option<MapKey>>,
     hover: Cell<Option<f32>>,
     query: RefCell<String>,
@@ -189,12 +193,14 @@ impl PlayerWindow {
             titles: Titles::default(),
             talk: Talk::default(),
             captions: Captions::default(),
+            translation: Translation::default(),
             bar: Bar::default(),
             recap: Recap::default(),
             analysis: RefCell::new(None),
             generation: Cell::new(0),
             reading: RefCell::default(),
             dialogue_tracks: Cell::new((None, None)),
+            dialogue_grown: Cell::new(false),
             map_key: RefCell::new(None),
             hover: Cell::new(None),
             query: RefCell::default(),
@@ -230,10 +236,7 @@ impl PlayerWindow {
         this.connect_window_events();
         this.run(|p| p.set_volume(settings().volume.into()));
         this.run(|p| p.set_shader_cache(&default_settings_path().with_file_name("shaders")));
-        match subtitle_font() {
-            Ok(folder) => this.run(|p| p.set_subtitle_font("Vazirmatn Medium", &folder)),
-            Err(e) => eprintln!("font: {e}"),
-        }
+        this.prepare_look();
         this.show_settings();
         this.show_tuning();
         this.show_films();
@@ -537,6 +540,7 @@ impl PlayerWindow {
                 (t.look.warm, t.look.saturation) = (0.0, 0.0);
             }),
             Panel::Enhance => this.tune(|t| (t.look.noise, t.look.sharp) = (0.0, 0.0)),
+            Panel::Look => look::reset(),
             Panel::Bar => change_settings(|s| s.bar = Settings::default().bar),
             Panel::Keys => {
                 this.stop_recording();
@@ -583,12 +587,22 @@ impl PlayerWindow {
             .move_bar_button(from, to));
         on!(on_answer_offer, |this, yes| this.answer_offer(yes));
         on!(on_save_captions, |this| this.save_captions());
+        on!(on_choose_translation, |this, index| this
+            .choose_translation(index));
+        on!(on_save_translation, |this| this.save_translation());
         on!(on_record, |this, action, slot| this
             .start_recording(action, slot));
 
         let model = self.model();
         model.on_step_subtitle_size(|step| {
             change_settings(|s| s.subtitle_size = next_size(s.subtitle_size, step));
+        });
+        model.on_choose_font(|family| look::choose_font(&family));
+        model.on_choose_subtitle_color(look::choose_color);
+        model.on_choose_subtitle_hue(look::choose_hue);
+        model.on_choose_subtitle_edge(look::choose_edge);
+        model.on_toggle_restyle_subtitles(|| {
+            change_settings(|s| s.restyle_subtitles = !s.restyle_subtitles);
         });
         model.on_choose_top_mode(|mode| {
             change_settings(|s| {
@@ -1256,6 +1270,7 @@ impl PlayerWindow {
             Ok(())
         });
         self.apply_sound();
+        self.catch_up_translation();
     }
 
     /// شمارهٔ جمله‌های پیدا شده و عنوان فهرست آن‌ها؛ متن خالی، جمله‌های همین لحظه است.
@@ -1635,7 +1650,6 @@ impl PlayerWindow {
         if self.replay.borrow().is_some() {
             return;
         }
-        let address = PathBuf::from(&*self.address.borrow());
         let tracks = self.tracks.borrow();
         let subtitles: Vec<_> = tracks
             .iter()
@@ -1654,26 +1668,18 @@ impl PlayerWindow {
         });
         let ids = (main.map(|t| t.id), other.map(|t| t.id));
         let old = self.dialogue_tracks.replace(ids);
-        if old == ids {
+        let grown = self.dialogue_grown.take();
+        if old == ids && !grown {
             // شاید همان زیرنویس تازه روشن شده باشد.
             self.sync_soon();
             return;
         }
-        if old.0 != ids.0 {
+        if old.0 == ids.0 || self.same_words(old.0, ids.0) {
+            self.subtitle_renewed(ids.0);
+        } else if old.0 != ids.0 {
             self.subtitle_changed();
         }
-        // شمارهٔ زیرنویس داخل ویدئو بین زیرنویس‌های داخلی است.
-        let source = |track: &Track| match &track.external_file {
-            Some(file) => Source::File(PathBuf::from(file)),
-            None => Source::Inside(
-                address.clone(),
-                subtitles
-                    .iter()
-                    .filter(|t| t.external_file.is_none() && t.id <= track.id)
-                    .count(),
-            ),
-        };
-        let sources = [main.map(source), other.map(source)];
+        let sources = [main, other].map(|t| t.map(|t| self.source_of(t)));
         self.reading.borrow().store(true, Ordering::Relaxed);
         let cancel = Arc::new(AtomicBool::new(false));
         self.reading.replace(cancel.clone());
@@ -1708,6 +1714,25 @@ impl PlayerWindow {
                 });
             }
         });
+    }
+
+    /// فایل زیرنویس کامل‌تر شده است. mpv شاید همان شماره را به نسخهٔ تازه بدهد.
+    pub fn reread_dialogue(&self) {
+        self.dialogue_grown.set(true);
+        self.read_dialogue();
+    }
+
+    /// جایی که متن این زیرنویس از آن خوانده می‌شود.
+    pub fn source_of(&self, track: &Track) -> Source {
+        if let Some(file) = &track.external_file {
+            return Source::File(PathBuf::from(file));
+        }
+        // شماره بین زیرنویس‌های داخل خود ویدئوست.
+        let tracks = self.tracks.borrow();
+        let inside = tracks.iter().filter(|t| {
+            t.kind == TrackKind::Subtitle && t.external_file.is_none() && t.id <= track.id
+        });
+        Source::Inside(PathBuf::from(&*self.address.borrow()), inside.count())
     }
 
     pub fn redraw_map(&self) {
@@ -1946,6 +1971,7 @@ impl PlayerWindow {
         self.show_bar();
         self.read_dialogue();
         self.refresh_captions(false);
+        self.subtitles_grew();
         self.show_captions();
     }
 
@@ -1954,6 +1980,7 @@ impl PlayerWindow {
         let status = player.status();
         let model = self.model();
         model.set_position(status.position as f32);
+        self.look_for_fonts();
         if model.get_duration() != status.duration as f32 {
             model.set_duration(status.duration as f32);
             self.show_bar();
@@ -1988,7 +2015,7 @@ impl PlayerWindow {
         }
         if std::env::var_os("MAKA_STATS").is_some() {
             println!(
-                "window={} state={:?} t={:.2} dropped={} top={} speed={:.2} lines={} vol={} muted={} panel={:?} ring={} typing={} osd={:?} full={} ai={} tuning={:?} titles={} recap={} skip={:?} captions={}",
+                "window={} state={:?} t={:.2} dropped={} top={} speed={:.2} lines={} vol={} muted={} panel={:?} ring={} typing={} osd={:?} full={} ai={} tuning={:?} titles={} recap={} skip={:?} captions={} translate={}",
                 self.id,
                 status.state,
                 status.position,
@@ -2013,6 +2040,7 @@ impl PlayerWindow {
                 self.recap.describe(),
                 self.model().get_skip(),
                 self.describe_captions(),
+                self.describe_translation(),
             );
         }
     }
@@ -2098,6 +2126,7 @@ impl PlayerWindow {
         model.set_skip_titles(skip_titles);
         model.set_clear_speech(clear_speech);
         self.refresh_talk();
+        self.show_look();
         self.show_bar_setup();
         self.show_keys();
         self.show_sites(sites);
@@ -2174,14 +2203,14 @@ impl PlayerWindow {
 }
 
 /// جایی که جمله‌های یک زیرنویس از آن خوانده می‌شود.
-enum Source {
+pub enum Source {
     File(PathBuf),
     /// شماره بین زیرنویس‌های داخل ویدئو
     Inside(PathBuf, usize),
 }
 
 impl Source {
-    fn read(self, cancel: &AtomicBool) -> Dialogue {
+    pub fn read(self, cancel: &AtomicBool) -> Dialogue {
         let read = match &self {
             Self::File(file) => Dialogue::from_file(file),
             Self::Inside(video, _) if is_web(&video.to_string_lossy()) => {
@@ -2211,18 +2240,6 @@ fn recent_films() -> Vec<Memory> {
         .filter(|f| is_web(&f.address) || Path::new(&f.address).is_file())
         .take(RECENT)
         .collect()
-}
-
-/// قلم برنامه روی دیسک، تا زیرنویس‌ها هم با همان نوشته شوند.
-fn subtitle_font() -> std::io::Result<PathBuf> {
-    const FONT: &[u8] = include_bytes!("../ui/fonts/Vazirmatn-Medium.ttf");
-    let folder = default_settings_path().with_file_name("fonts");
-    let file = folder.join("Vazirmatn-Medium.ttf");
-    if std::fs::metadata(&file).map_or(0, |m| m.len()) != FONT.len() as u64 {
-        std::fs::create_dir_all(&folder)?;
-        std::fs::write(&file, FONT)?;
-    }
-    Ok(folder)
 }
 
 fn frames_folder() -> PathBuf {

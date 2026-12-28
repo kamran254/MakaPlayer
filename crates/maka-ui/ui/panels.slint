@@ -278,6 +278,109 @@ component Cap {
     }
 }
 
+component Swatch {
+    in property <color> tone;
+    in property <string> text;
+    in property <bool> selected;
+    callback clicked();
+    accessible-role: radio-button;
+    accessible-label: root.text;
+    accessible-checkable: true;
+    accessible-checked: root.selected;
+    accessible-action-default => { root.clicked(); }
+    Rectangle {
+        width: 34px * Theme.k;
+        height: self.width;
+        border-radius: self.width / 2;
+        border-width: 2px * Theme.k;
+        border-color: root.selected ? Theme.ink : touch.has-hover ? Theme.muted : transparent;
+        Rectangle {
+            width: 24px * Theme.k;
+            height: self.width;
+            border-radius: self.width / 2;
+            background: root.tone;
+        }
+    }
+    touch := TouchArea {
+        mouse-cursor: pointer;
+        clicked => { root.clicked(); }
+    }
+}
+
+component Rainbow {
+    in property <float> value;
+    callback moved(float);
+    height: 30px * Theme.k;
+    accessible-role: slider;
+    accessible-label: "رنگ دلخواه";
+    accessible-value: root.value;
+    accessible-value-minimum: 0;
+    accessible-value-maximum: 1;
+    function grab() { root.moved(clamp(touch.mouse-x / max(root.width, 1px), 0, 1)); }
+    Rectangle {
+        height: 10px * Theme.k;
+        border-radius: self.height / 2;
+        background: @linear-gradient(90deg, hsv(0, 0.55, 1) 0%, hsv(60, 0.55, 1) 16.7%, hsv(120, 0.55, 1) 33.3%,
+            hsv(180, 0.55, 1) 50%, hsv(240, 0.55, 1) 66.7%, hsv(300, 0.55, 1) 83.3%, hsv(360, 0.55, 1) 100%);
+    }
+    if root.value >= 0: Rectangle {
+        x: (parent.width - self.width) * root.value;
+        width: 18px * Theme.k;
+        height: self.width;
+        border-radius: self.width / 2;
+        border-width: 3px * Theme.k;
+        border-color: white;
+        background: Player.subtitle-color;
+    }
+    touch := TouchArea {
+        mouse-cursor: pointer;
+        moved => { if (self.pressed) { root.grab(); } }
+        pointer-event(event) => {
+            if (event.button == PointerEventButton.left && event.kind == PointerEventKind.down) { root.grab(); }
+        }
+    }
+}
+
+// همان ظاهری که روی فیلم می‌نشیند؛ وقتی الان کسی حرف نمی‌زند هم دیده می‌شود.
+component Sample {
+    height: 104px * Theme.k;
+    Rectangle {
+        border-radius: Theme.radius;
+        background: @linear-gradient(160deg, #6f7f8c 0%, #a3937c 55%, #3d4650 100%);
+    }
+    Rectangle {
+        width: min(words.preferred-width + 24px * Theme.k, root.width);
+        height: words.preferred-height + 6px * Theme.k;
+        background: Player.subtitle-edge == 2 ? #000000b8 : transparent;
+        if Player.subtitle-edge == 1: Text {
+            x: 1.5px * Theme.k;
+            y: 1.5px * Theme.k;
+            width: 100%;
+            height: 100%;
+            text: words.text;
+            color: #000000d9;
+            font-family: words.font-family;
+            font-size: words.font-size;
+            horizontal-alignment: center;
+            vertical-alignment: center;
+        }
+        words := Text {
+            width: 100%;
+            height: 100%;
+            text: "این فقط یک نمونه است";
+            color: Player.subtitle-color;
+            stroke: black;
+            stroke-width: Player.subtitle-edge == 0 ? 2px * Theme.k : 0px;
+            stroke-style: outside;
+            font-family: Player.subtitle-font;
+            font-weight: 500;
+            font-size: 24px * Theme.k * clamp(Player.subtitle-size / 100, 0.5, 1.5);
+            horizontal-alignment: center;
+            vertical-alignment: center;
+        }
+    }
+}
+
 export component SidePanel {
     in property <Panel> panel;
     out property <bool> typing: (root.panel == Panel.find && root.finding) || (root.panel == Panel.open && root.linking);
@@ -288,7 +391,7 @@ export component SidePanel {
     property <length> side: 20px * Theme.k;
     property <bool> tuning: root.panel == Panel.sound || root.panel == Panel.picture || root.panel == Panel.enhance;
     property <bool> configuring: root.panel == Panel.settings || root.panel == Panel.keys || root.panel == Panel.phone || root.panel == Panel.bar;
-    property <bool> choosing: root.panel == Panel.tracks || root.panel == Panel.audio;
+    property <bool> choosing: root.panel == Panel.tracks || root.panel == Panel.look || root.panel == Panel.audio;
     property <bool> has-footer: root.tuning || root.choosing || root.panel == Panel.playlist || root.panel == Panel.keys
         || root.panel == Panel.bar;
 
@@ -348,6 +451,11 @@ export component SidePanel {
                     text: "صدای فیلم";
                     current: root.panel == Panel.audio;
                     clicked => { root.show(Panel.audio); }
+                }
+                if root.choosing: Tab {
+                    text: "ظاهر";
+                    current: root.panel == Panel.look;
+                    clicked => { root.show(Panel.look); }
                 }
                 if root.choosing: Tab {
                     text: "زیرنویس";
@@ -677,10 +785,16 @@ export component SidePanel {
                         enabled: Player.subtitle-shown;
                         clicked => { Player.run("sync-subtitle"); }
                     }
-                    Stepper {
-                        text: "اندازه";
-                        value: Fmt.number(Player.subtitle-size) + "٪";
-                        step(by) => { Player.step-subtitle-size(by); }
+                    if Player.has-file: Heading { text: "ترجمه"; }
+                    if Player.has-file: Segment {
+                        options: ["بدون ترجمه", "فارسی", "انگلیسی"];
+                        current: Player.translate-to;
+                        chosen(i) => { Player.choose-translation(i); }
+                    }
+                    if Player.has-file: Note { text: Player.translate-note; }
+                    if Player.has-file && Player.translation-savable: Button {
+                        text: "ذخیرهٔ ترجمه کنار فیلم";
+                        clicked => { Player.save-translation(); }
                     }
                     if Player.has-file: Heading { text: "ساختن زیرنویس از صدا"; }
                     if Player.has-file && Player.caption-possible: Segment {
@@ -703,6 +817,71 @@ export component SidePanel {
                         text: entry.label;
                         selected: entry.selected;
                         clicked => { Player.choose-quality(entry.id); }
+                    }
+                }
+            }
+
+            if root.panel == Panel.look: Body {
+                width: 100%;
+                height: 100%;
+                inner: looks.preferred-height;
+                looks := VerticalLayout {
+                    y: 0;
+                    x: root.side;
+                    width: root.width - 2 * self.x;
+                    height: self.preferred-height;
+                    padding-top: 14px * Theme.k;
+                    padding-bottom: 18px * Theme.k;
+                    spacing: 6px * Theme.k;
+                    Sample { }
+                    Stepper {
+                        text: "اندازه";
+                        value: Fmt.number(Player.subtitle-size) + "٪";
+                        step(by) => { Player.step-subtitle-size(by); }
+                    }
+                    Heading { text: "رنگ"; }
+                    HorizontalLayout {
+                        height: 40px * Theme.k;
+                        for tone in [
+                            { tone: #b9bec6, text: "خاکستری" },
+                            { tone: #ffb3d1, text: "صورتی" },
+                            { tone: #8fd8ff, text: "آبی" },
+                            { tone: #9bf2b0, text: "سبز" },
+                            { tone: #ffb84d, text: "نارنجی" },
+                            { tone: #ffe14d, text: "زرد" },
+                            { tone: #fff1c9, text: "کرم" },
+                            { tone: #ffffff, text: "سفید" },
+                        ]: Swatch {
+                            tone: tone.tone;
+                            text: tone.text;
+                            selected: Player.subtitle-hue < 0 && Player.subtitle-color == tone.tone;
+                            clicked => { Player.choose-subtitle-color(tone.tone); }
+                        }
+                    }
+                    Rainbow {
+                        value: Player.subtitle-hue;
+                        moved(v) => { Player.choose-subtitle-hue(v); }
+                    }
+                    Heading { text: "جدا شدن از تصویر"; }
+                    Segment {
+                        options: ["دورخط", "سایه", "کادر"];
+                        current: Player.subtitle-edge;
+                        chosen(i) => { Player.choose-subtitle-edge(i); }
+                    }
+                    Switch {
+                        text: "برای همهٔ زیرنویس‌ها";
+                        note: "بعضی زیرنویس‌ها قلم و رنگ خودشان را دارند. با این گزینه آن‌ها هم عوض می‌شوند.";
+                        checked: Player.restyle-subtitles;
+                        toggled => { Player.toggle-restyle-subtitles(); }
+                    }
+                    for entry in Player.fonts: VerticalLayout {
+                        if entry.family == "": Heading { text: entry.name; }
+                        if entry.family != "": Row {
+                            text: entry.name;
+                            family: entry.shown;
+                            selected: entry.selected;
+                            clicked => { Player.choose-font(entry.family); }
+                        }
                     }
                 }
             }
@@ -1091,12 +1270,13 @@ export component SidePanel {
                 padding-left: root.side;
                 padding-right: root.side;
                 spacing: 8px * Theme.k;
-                if root.tuning || root.panel == Panel.keys || root.panel == Panel.bar: Button {
+                if root.tuning || root.panel == Panel.keys || root.panel == Panel.bar || root.panel == Panel.look: Button {
                     horizontal-stretch: 1;
                     filled: true;
                     enabled: root.panel != Panel.bar || Player.bar-changed;
                     text: root.panel == Panel.keys ? "برگرداندن کلیدهای اولیه"
-                        : root.panel == Panel.bar ? "برگرداندن چیدمان اولیه" : "از نو";
+                        : root.panel == Panel.bar ? "برگرداندن چیدمان اولیه"
+                        : root.panel == Panel.look ? "برگرداندن ظاهر اولیه" : "از نو";
                     clicked => { Player.reset(root.panel); }
                 }
                 if root.tuning: Button {

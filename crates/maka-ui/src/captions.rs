@@ -65,7 +65,7 @@ thread_local! {
 
 /// سرعت اینترنت برای گفتن زمان دانلود
 #[derive(Clone, Copy, PartialEq)]
-enum Speed {
+pub enum Speed {
     Unknown,
     Measuring,
     /// بایت در ثانیه
@@ -73,7 +73,7 @@ enum Speed {
 }
 
 thread_local! {
-    static SPEED: Cell<Speed> = const { Cell::new(Speed::Unknown) };
+    pub static SPEED: Cell<Speed> = const { Cell::new(Speed::Unknown) };
 }
 
 /// دانلود ادامه پیدا کند.
@@ -93,7 +93,7 @@ fn is_ready(model: Model) -> bool {
 }
 
 /// کار هر فیلم با مسیر و اندازهٔ فایل شناخته می‌شود.
-fn draft_file(film: &str) -> Option<PathBuf> {
+pub fn draft_file(film: &str) -> Option<PathBuf> {
     let size = fs::metadata(film).ok()?.len();
     let bytes = film.bytes().chain(size.to_le_bytes());
     let name = bytes.fold(0xcbf2_9ce4_8422_2325_u64, |hash, byte| {
@@ -103,7 +103,7 @@ fn draft_file(film: &str) -> Option<PathBuf> {
     Some(folder.join(format!("{name:016x}.json")))
 }
 
-fn megabytes(bytes: u64) -> String {
+pub fn megabytes(bytes: u64) -> String {
     persian(&format!("{} مگابایت", bytes.div_ceil(1_000_000)))
 }
 
@@ -117,7 +117,7 @@ fn missing(model: Model) -> u64 {
 }
 
 /// زمان تقریبی، رو به بالا تا بیننده کمتر از آنچه گفته‌ایم صبر کند.
-fn waiting_time(bytes: u64, speed: f64) -> String {
+pub fn waiting_time(bytes: u64, speed: f64) -> String {
     let minutes = (bytes as f64 / speed.max(1.0) / 60.0).ceil() as u64;
     persian(&match (minutes / 60, minutes % 60) {
         (0, 0 | 1) => "کمتر از یک دقیقه".to_owned(),
@@ -127,7 +127,7 @@ fn waiting_time(bytes: u64, speed: f64) -> String {
     })
 }
 
-fn percent(part: f64) -> String {
+pub fn percent(part: f64) -> String {
     persian(&format!("{:.0}٪", (part * 100.0).abs()))
 }
 
@@ -139,12 +139,26 @@ impl PlayerWindow {
         self.captions.waiting.set(false);
         self.captions.asking.set(false);
         self.show_captions();
+        self.forget_translation();
     }
 
     fn stop_captions(&self) {
         if let Some(job) = self.captions.job.take() {
             job.store(true, Ordering::Relaxed);
         }
+    }
+
+    /// جای تماشا (بیت‌های f64)، برای نخ‌هایی که از همان‌جا کار می‌کنند
+    pub fn viewer(&self) -> Arc<AtomicU64> {
+        self.captions.viewer.clone()
+    }
+
+    pub fn is_writing_captions(&self) -> bool {
+        self.captions.job.borrow().is_some()
+    }
+
+    pub fn captions_language(&self) -> String {
+        self.captions.state.borrow().language.clone()
     }
 
     pub fn tell_captions(&self, position: f64) {
@@ -169,6 +183,7 @@ impl PlayerWindow {
             let alone = self.tracks_of(TrackKind::Subtitle).is_empty();
             self.run(|p| p.add_own_subtitle(&subtitle, OWN_SUBTITLE, &draft.language, alone));
         }
+        self.recall_translation();
         self.show_captions();
     }
 
@@ -208,7 +223,7 @@ impl PlayerWindow {
     fn wants_rewrite(&self) -> bool {
         let draft = draft_file(&self.address.borrow()).and_then(|f| Draft::open(&f));
         let voice = self.voice().map(|(id, _)| id);
-        draft.is_none_or(|d| d.model != model().key() || Some(d.voice) != voice)
+        draft.is_none_or(|d| d.model != model().key() || Some(d.voice) != voice || !d.is_current())
     }
 
     fn start_captions(&self) {
@@ -222,7 +237,8 @@ impl PlayerWindow {
             return;
         }
         let model = model();
-        let old = Draft::open(&file).filter(|d| d.model == model.key() && d.voice == voice);
+        let old = Draft::open(&file)
+            .filter(|d| d.model == model.key() && d.voice == voice && d.is_current());
         let mut draft = old.unwrap_or_else(|| Draft::new(model, voice, duration));
         let cancel = Arc::new(AtomicBool::new(false));
         self.captions.job.replace(Some(cancel.clone()));
@@ -289,6 +305,9 @@ impl PlayerWindow {
                     self.stop_captions();
                     self.notify("زیرنویس این فیلم کامل شد.");
                 }
+                if fresh || done {
+                    self.captions_grew();
+                }
             }
             Err(_) => {
                 self.stop_captions();
@@ -301,7 +320,7 @@ impl PlayerWindow {
     }
 
     /// زیرنویسی که خود برنامه ساخته است، و روشن بودن آن
-    fn own_track(&self) -> Option<(i64, bool)> {
+    pub fn own_track(&self) -> Option<(i64, bool)> {
         let state = self.captions.state.borrow();
         let name = state.subtitle.as_ref()?.file_name()?.to_str()?;
         let tracks = self.tracks_of(TrackKind::Subtitle);
@@ -335,16 +354,20 @@ impl PlayerWindow {
             p.add_own_subtitle(&file, OWN_SUBTITLE, &state.language, true)?;
             old.map_or(Ok(()), |(id, _)| p.remove_subtitle(id))
         });
+        self.reread_dialogue();
     }
 
     /// پیش از دانلود، حجم و زمان گفته و پرسیده می‌شود.
     fn offer_models(&self) {
         self.captions.asking.set(true);
-        measure();
+        measure(&Model::Quick.address(), 6_000_000);
         self.show_captions();
     }
 
     pub fn answer_offer(&self, yes: bool) {
+        if !self.captions.asking.get() {
+            return self.answer_translation_offer(yes);
+        }
         self.captions.asking.set(false);
         if yes && is_ready(model()) {
             self.start_captions();
@@ -359,10 +382,14 @@ impl PlayerWindow {
     fn show_offers(&self) {
         let ui = self.model();
         let asking = self.captions.asking.get();
-        ui.set_offering(asking);
         if !asking {
+            if !self.is_offering_translation() {
+                ui.set_offering(false);
+            }
             return;
         }
+        ui.set_offer_kind(0);
+        ui.set_offering(true);
         let speed = SPEED.with(Cell::get);
         let offer = |kind: Model, name: &str, about: &str| {
             let left = missing(kind);
@@ -432,12 +459,16 @@ impl PlayerWindow {
     pub fn save_captions(&self) {
         let state = self.captions.state.borrow().clone();
         let Some(from) = state.subtitle else { return };
-        let film = PathBuf::from(&*self.address.borrow());
         let language = if state.language.is_empty() {
             "und"
         } else {
             &state.language
         };
+        self.save_beside(&from, language);
+    }
+
+    pub fn save_beside(&self, from: &Path, language: &str) {
+        let film = PathBuf::from(&*self.address.borrow());
         let place = |i: u32| {
             let number = if i == 0 {
                 String::new()
@@ -449,7 +480,7 @@ impl PlayerWindow {
         let to = (0..100).map(place).find(|p| !p.exists());
         let copied = to
             .ok_or_else(|| io::Error::other("too many copies"))
-            .and_then(|to| fs::copy(&from, &to).map(|_| to));
+            .and_then(|to| fs::copy(from, &to).map(|_| to));
         match copied {
             Ok(to) => {
                 let name = to.file_name().unwrap_or_default().to_string_lossy();
@@ -567,13 +598,15 @@ fn short_code(language: &str) -> Option<&'static str> {
     known.map(|(code, _)| *code)
 }
 
-fn measure() {
+/// سنجیدن سرعت اینترنت با شروع همان فایلی که قرار است دانلود شود.
+pub fn measure(address: &str, most: usize) {
     if SPEED.with(Cell::get) == Speed::Measuring {
         return;
     }
     SPEED.set(Speed::Measuring);
-    std::thread::spawn(|| {
-        let speed = maka_stream::measure_speed(&Model::Quick.address());
+    let address = address.to_owned();
+    std::thread::spawn(move || {
+        let speed = maka_stream::measure_speed(&address, most);
         let _ = slint::invoke_from_event_loop(move || {
             if let Err(e) = &speed {
                 eprintln!("captions: {e}");
@@ -584,6 +617,7 @@ fn measure() {
             }
             for window in app::windows() {
                 window.show_captions();
+                window.show_translation();
             }
         });
     });
