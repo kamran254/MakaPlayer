@@ -10,7 +10,7 @@ An open source, customizable video player for Windows 10 and 11, written in Rust
 
 ## ساخت و اجرا / Build and run
 
-[Rust](https://rustup.rs) لازم است. نسخهٔ درست خودکار از `rust-toolchain.toml` خوانده می‌شود.
+[Rust](https://rustup.rs)، CMake و یک کامپایلر ++C لازم است (برای تشخیص گفتار). نسخهٔ درست خودکار از `rust-toolchain.toml` خوانده می‌شود. / Needs Rust, CMake and a C++ compiler.
 
 ```sh
 cargo test --workspace
@@ -56,9 +56,22 @@ Every shortcut can be changed in the shortcuts menu (K), to a key, a mouse butto
 | J | رد کردن تیتراژ، و دوباره همان کلید برای برگشت / Skip the titles, press again to go back |
 | C | گفت‌وگوی همیشه واضح / Always-clear dialogue |
 | X | تا این‌جا چه شد؟ / The story so far |
+| W | ساختن زیرنویس از صدای فیلم، یا توقف آن / Write a subtitle from the sound, or stop |
 | H | کنترل با گوشی / Phone remote |
 | O، Ctrl+O | پخش از وب، باز کردن فایل / Play from the web, open a file |
 | Esc | یک قدم به عقب / One step back |
+
+### نوار پایین / The bottom bar
+
+دکمهٔ «باز کردن» همیشه کنار پخش است. بقیهٔ دکمه‌ها را خودتان بچینید: در منوی سه‌نقطه «چیدن نوار پایین» را بزنید، ردیف‌ها را بکشید و هر کدام را خواستید خاموش کنید. دکمه‌ای که خاموش است یا در پنجرهٔ کوچک جا نمی‌شود، در همان منو می‌ماند.
+
+The open button always sits next to play. Arrange the rest yourself from the three-dot menu: drag rows to reorder, switch off what you don't use. Buttons that are off or don't fit a small window stay in that menu.
+
+### زیرنویس از صدای فیلم / Subtitles from the sound
+
+اگر فیلم زیرنویس ندارد، W را بزنید یا از منوی زیرنویس شروع کنید. برنامه حرف‌های فیلم را به همان زبان فیلم می‌نویسد (ترجمه نمی‌کند)، از همان‌جایی که تماشا می‌کنید، و جمله‌ها همان‌طور که نوشته می‌شوند روی تصویر می‌آیند. کار روی همین کامپیوتر انجام می‌شود و صدای فیلم جایی فرستاده نمی‌شود. این امکان خاموش است تا خودتان آن را بخواهید؛ بار اول باید یک مدل دانلود شود و برنامه پیش از آن حجم و زمان تقریبی را می‌گوید و می‌پرسد: «سریع» ۱۹۱ مگابایت یا «دقیق» ۵۷۵ مگابایت. نوشته برای دفعهٔ بعد می‌ماند و می‌شود آن را کنار فیلم ذخیره کرد. نوشتهٔ ماشین گاهی اشتباه دارد، به‌خصوص در زبان‌هایی مثل فارسی و با مدل سریع. پردازنده باید AVX2 داشته باشد (اینتل از ۲۰۱۳، AMD از ۲۰۱۵).
+
+If a film has no subtitle, press W. The player writes down what is said, in the film's own language (it does not translate), starting where you are watching, and lines appear as they are written. It runs on this computer and never sends the sound anywhere. Nothing happens until you ask. The first time it needs a [Whisper](https://github.com/openai/whisper) model, 191 MB (quick) or 575 MB (careful), and tells you the size and the expected time before downloading. The result is kept for next time and can be saved next to the film. Expect mistakes, more so in less common languages. It needs a processor with AVX2. Local files only.
 
 ### زیرنویس هماهنگ با صدا / Subtitles that sync themselves
 

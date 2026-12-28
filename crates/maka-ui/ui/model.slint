@@ -1,6 +1,6 @@
 // داده‌ها و فرمان‌هایی که بین برنامه و رابط رد و بدل می‌شود.
 
-export enum Panel { none, sound, picture, enhance, find, tracks, audio, playlist, open, settings, keys, phone }
+export enum Panel { none, sound, picture, enhance, find, tracks, audio, playlist, open, settings, keys, phone, bar }
 
 export struct PlaylistEntry { name: string, current: bool }
 export struct TrackEntry { id: int, label: string, note: string, selected: bool }
@@ -8,6 +8,11 @@ export struct TrackEntry { id: int, label: string, note: string, selected: bool 
 export struct Hit { text: string, time: float, picture: image }
 export struct FilmEntry { name: string, picture: image, progress: float, left: string, web: bool }
 export struct KeyEntry { title: string, first: string, second: string }
+
+// یک دکمهٔ نوار پایین؛ `text` فقط وقتی جا باشد پر است.
+export struct BarEntry { id: string, icon: string, title: string, text: string }
+export struct ModelOffer { name: string, about: string, size: string, time: string }
+export struct BarSwitch { icon: string, title: string, on: bool }
 
 export struct SoundValues { voice: float, level: float, bass: float }
 export struct PictureValues {
@@ -73,6 +78,17 @@ export global Player {
     in property <bool> sync-subtitles;
     in property <bool> skip-titles;
     in property <bool> clear-speech;
+    // ساختن زیرنویس از صدا
+    in property <bool> caption-possible;
+    in property <string> caption-note;
+    in property <string> caption-button;
+    in property <int> caption-model;
+    in property <bool> caption-savable;
+    // پرسش پیش از دانلود مدل: حجم، زمان و تأیید
+    in property <bool> offering;
+    in property <[ModelOffer]> offers;
+    in property <string> offer-note;
+    in property <bool> offer-ready;
     // نوشتهٔ دکمهٔ رد کردن تیتراژ؛ خالی یعنی الان تیتراژی نیست.
     in-out property <string> skip;
     in property <string> skip-icon: "next";
@@ -84,6 +100,15 @@ export global Player {
     in property <bool> debanding;
     in property <AiState> ai;
     in property <bool> magnified;
+
+    // نوار پایین، از چپ به راست
+    in property <[BarEntry]> bar;
+    in property <[BarEntry]> bar-more;
+    in property <[BarSwitch]> bar-setup;
+    in property <bool> bar-changed;
+    in property <bool> bar-slider;
+    in property <bool> bar-duration;
+    in property <bool> bar-open-named;
 
     // تنظیمات
     in property <int> top-mode;
@@ -135,6 +160,12 @@ export global Player {
     callback toggle-sync-subtitles();
     callback toggle-skip-titles();
     callback toggle-clear-speech();
+    callback choose-caption-model(int);
+    callback save-captions();
+    callback answer-offer(bool);
+    callback resize-bar(float);
+    callback toggle-bar-button(int);
+    callback move-bar-button(int, int);
     callback toggle-fine-scaling();
     callback toggle-debanding();
     callback toggle-ai();

@@ -287,9 +287,10 @@ export component SidePanel {
     callback close();
     property <length> side: 20px * Theme.k;
     property <bool> tuning: root.panel == Panel.sound || root.panel == Panel.picture || root.panel == Panel.enhance;
-    property <bool> configuring: root.panel == Panel.settings || root.panel == Panel.keys || root.panel == Panel.phone;
+    property <bool> configuring: root.panel == Panel.settings || root.panel == Panel.keys || root.panel == Panel.phone || root.panel == Panel.bar;
     property <bool> choosing: root.panel == Panel.tracks || root.panel == Panel.audio;
-    property <bool> has-footer: root.tuning || root.choosing || root.panel == Panel.playlist || root.panel == Panel.keys;
+    property <bool> has-footer: root.tuning || root.choosing || root.panel == Panel.playlist || root.panel == Panel.keys
+        || root.panel == Panel.bar;
 
     Rectangle { background: Theme.sheet; }
     TouchArea { }
@@ -327,6 +328,11 @@ export component SidePanel {
                     text: "گوشی";
                     current: root.panel == Panel.phone;
                     clicked => { root.show(Panel.phone); }
+                }
+                if root.configuring: Tab {
+                    text: "نوار پایین";
+                    current: root.panel == Panel.bar;
+                    clicked => { root.show(Panel.bar); }
                 }
                 if root.configuring: Tab {
                     text: "میان‌برها";
@@ -675,6 +681,22 @@ export component SidePanel {
                         value: Fmt.number(Player.subtitle-size) + "٪";
                         step(by) => { Player.step-subtitle-size(by); }
                     }
+                    if Player.has-file: Heading { text: "ساختن زیرنویس از صدا"; }
+                    if Player.has-file && Player.caption-possible: Segment {
+                        options: ["سریع", "دقیق"];
+                        current: Player.caption-model;
+                        chosen(i) => { Player.choose-caption-model(i); }
+                    }
+                    if Player.has-file: Note { text: Player.caption-note; }
+                    if Player.has-file && Player.caption-possible && Player.caption-button != "": Button {
+                        text: Player.caption-button;
+                        filled: true;
+                        clicked => { Player.run("write-subtitle"); }
+                    }
+                    if Player.has-file && Player.caption-savable: Button {
+                        text: "ذخیره کنار فیلم";
+                        clicked => { Player.save-captions(); }
+                    }
                     if Player.qualities.length > 1: Heading { text: "کیفیت پخش از وب"; }
                     for entry in Player.qualities: Row {
                         text: entry.label;
@@ -915,6 +937,74 @@ export component SidePanel {
                 }
             }
 
+            if root.panel == Panel.bar: Body {
+                width: 100%;
+                height: 100%;
+                inner: bar.preferred-height;
+                bar := VerticalLayout {
+                    y: 0;
+                    x: root.side;
+                    width: root.width - 2 * root.side;
+                    height: self.preferred-height;
+                    padding-top: 14px * Theme.k;
+                    padding-bottom: 18px * Theme.k;
+                    spacing: 10px * Theme.k;
+                    Note {
+                        text: "دکمه‌ها را بکشید تا جابه‌جا شوند؛ بالایی به دکمهٔ پخش نزدیک‌تر است. هر کدام خاموش باشد یا جا نشود، در منوی سه‌نقطه می‌ماند. باز کردن، پخش، صدا و تمام‌صفحه همیشه هستند.";
+                    }
+                    rows := Rectangle {
+                        property <length> pitch: 50px * Theme.k;
+                        property <int> held: -1;
+                        height: Player.bar-setup.length * self.pitch;
+                        for entry[i] in Player.bar-setup: Rectangle {
+                            y: i * rows.pitch;
+                            height: rows.pitch;
+                            border-radius: Theme.radius;
+                            background: rows.held == i ? Theme.hover : transparent;
+                            Switch {
+                                x: 0;
+                                width: parent.width - 82px * Theme.k;
+                                height: 100%;
+                                text: entry.title;
+                                checked: entry.on;
+                                toggled => { Player.toggle-bar-button(i); }
+                            }
+                            Icon {
+                                x: parent.width - 76px * Theme.k;
+                                name: entry.icon;
+                                opacity: entry.on ? 1 : 0.5;
+                            }
+                            Icon {
+                                x: parent.width - self.width - 8px * Theme.k;
+                                name: "grip";
+                                visible: entry.on;
+                                opacity: 0.6;
+                            }
+                        }
+                        // یک ناحیه برای همهٔ دسته‌ها، تا با جابه‌جا شدن ردیف کشیدن قطع نشود.
+                        grip := TouchArea {
+                            x: parent.width - self.width;
+                            width: 80px * Theme.k;
+                            mouse-cursor: self.pressed ? grabbing : grab;
+                            property <int> at: clamp(floor(self.mouse-y / rows.pitch), 0, Player.bar-setup.length - 1);
+                            pointer-event(event) => {
+                                if (event.button == PointerEventButton.left && event.kind == PointerEventKind.down && Player.bar-setup[self.at].on) {
+                                    rows.held = self.at;
+                                } else if (event.kind == PointerEventKind.up || event.kind == PointerEventKind.cancel) {
+                                    rows.held = -1;
+                                }
+                            }
+                            moved => {
+                                if (rows.held >= 0 && self.at != rows.held && Player.bar-setup[self.at].on) {
+                                    Player.move-bar-button(rows.held, self.at);
+                                    rows.held = self.at;
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+
             if root.panel == Panel.keys: Body {
                 width: 100%;
                 height: 100%;
@@ -1000,10 +1090,12 @@ export component SidePanel {
                 padding-left: root.side;
                 padding-right: root.side;
                 spacing: 8px * Theme.k;
-                if root.tuning || root.panel == Panel.keys: Button {
+                if root.tuning || root.panel == Panel.keys || root.panel == Panel.bar: Button {
                     horizontal-stretch: 1;
                     filled: true;
-                    text: root.panel == Panel.keys ? "برگرداندن کلیدهای اولیه" : "از نو";
+                    enabled: root.panel != Panel.bar || Player.bar-changed;
+                    text: root.panel == Panel.keys ? "برگرداندن کلیدهای اولیه"
+                        : root.panel == Panel.bar ? "برگرداندن چیدمان اولیه" : "از نو";
                     clicked => { Player.reset(root.panel); }
                 }
                 if root.tuning: Button {

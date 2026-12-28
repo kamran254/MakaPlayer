@@ -1,0 +1,11 @@
+# ساخت whisper.cpp (در maka-caption). بدون این‌ها، ساخت ویندوز روی لینوکس دستورهای
+# برداری پردازنده را خاموش می‌گذارد و چند برابر کندتر می‌شود.
+[env]
+CMAKE_PROJECT_INCLUDE = { value = "installer/whisper.cmake", relative = true }
+GGML_NATIVE = "OFF"
+GGML_SSE42 = "ON"
+GGML_AVX = "ON"
+GGML_AVX2 = "ON"
+GGML_FMA = "ON"
+GGML_F16C = "ON"
+GGML_BMI2 = "ON"

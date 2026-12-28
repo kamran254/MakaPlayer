@@ -203,10 +203,15 @@ Section "Uninstall"
   Delete "$INSTDIR\licenses\Phosphor-Icons-MIT.txt"
   Delete "$INSTDIR\licenses\Silero-VAD-MIT.txt"
   Delete "$INSTDIR\licenses\Vazirmatn-OFL.txt"
+  Delete "$INSTDIR\licenses\whisper.cpp-MIT.txt"
   RMDir "$INSTDIR\licenses"
   Delete "$INSTDIR\uninstall.exe"
   RMDir "$INSTDIR"
   Delete "$SMPROGRAMS\Maka Player.lnk"
+  ; مدل‌های گفتار تنظیم نیستند، بزرگ‌اند و دوباره دانلود می‌شوند.
+  Delete "$APPDATA\MakaPlayer\models\ggml-*.bin"
+  Delete "$APPDATA\MakaPlayer\models\ggml-*.part"
+  RMDir "$APPDATA\MakaPlayer\models"
 
   !insertmacro ForEachExtension UnregisterExtension
   DeleteRegKey HKCU "${CLASSES}\${PROGID}"

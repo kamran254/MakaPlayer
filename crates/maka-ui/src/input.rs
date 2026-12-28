@@ -186,6 +186,10 @@ impl PlayerWindow {
         let panel = self.ui.get_panel();
         if self.ui.get_ring() {
             self.close_ring();
+        } else if self.model().get_offering() {
+            self.answer_offer(false);
+        } else if self.ui.get_more() {
+            self.ui.set_more(false);
         } else if panel != Panel::None {
             self.ui.invoke_show_panel(panel);
         } else if self.ui.get_fullscreen() {
@@ -195,7 +199,7 @@ impl PlayerWindow {
 
     fn over_panel(&self) -> bool {
         let width = self.ui.window().size().width as f32 / self.scale();
-        self.input.pointer.get().0 > width - self.ui.get_panel_width()
+        self.input.pointer.get().0 > width - self.ui.get_panel_width() || self.ui.get_more()
     }
 
     fn wheel_turned(self: &Rc<Self>, delta: MouseScrollDelta) -> EventResult {

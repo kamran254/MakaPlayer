@@ -3,6 +3,8 @@
 
 mod ai;
 mod app;
+mod bar;
+mod captions;
 mod ears;
 mod film;
 mod input;
@@ -44,6 +46,9 @@ use maka_settings::{History, SettingsStore, default_settings_path};
 use single::Instance;
 
 fn main() -> Result<(), Box<dyn Error>> {
+    if captions::serve_if_asked() {
+        return Ok(());
+    }
     let files = extract_file_args(
         std::env::args_os(),
         std::env::current_exe().ok().as_deref(),

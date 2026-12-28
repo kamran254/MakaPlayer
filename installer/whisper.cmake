@@ -1,0 +1,11 @@
+# ggml در ویندوز پیشوند lib را از نام کتابخانه‌ها برمی‌دارد و rustc آن‌ها را پیدا نمی‌کند.
+function(maka_library_names)
+  foreach(name ggml ggml-base ggml-cpu whisper)
+    if(TARGET ${name})
+      set_target_properties(${name} PROPERTIES PREFIX "lib" SUFFIX ".a")
+    endif()
+  endforeach()
+endfunction()
+if(MINGW OR (WIN32 AND NOT MSVC))
+  cmake_language(DEFER CALL maka_library_names)
+endif()

@@ -18,7 +18,7 @@ use std::ptr;
 use std::sync::{Arc, Weak};
 use std::time::{Duration, Instant};
 
-pub use analysis::{Analysis, Finding, Thumbnail, hear};
+pub use analysis::{Analysis, Finding, Thumbnail, hear, hear_voice};
 pub use earphones::{Earphones, SOUND_RATE, Voice};
 use maka_core::PlaybackState;
 use sys::Api;
@@ -722,6 +722,23 @@ impl Player {
             self.model.borrow_mut().subtitles_off = false;
         }
         self.request(ADD_TRACK, &[kind.add_command(), file, "select"])
+    }
+
+    /// زیرنویسی که خود برنامه ساخته است؛ `show` یعنی همان لحظه روشن شود.
+    pub fn add_own_subtitle(
+        &self,
+        file: &Path,
+        title: &str,
+        language: &str,
+        show: bool,
+    ) -> Result<(), PlayerError> {
+        let file = file.to_str().ok_or(PlayerError::InvalidPath)?;
+        let how = if show { "select" } else { "auto" };
+        self.command(&["sub-add", file, how, title, language])
+    }
+
+    pub fn remove_subtitle(&self, id: i64) -> Result<(), PlayerError> {
+        self.command(&["sub-remove", &id.to_string()])
     }
 
     pub fn status(&self) -> Status {

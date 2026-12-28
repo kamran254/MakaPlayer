@@ -17,6 +17,7 @@ glow = "0.17"
 interprocess = "2.4"
 maka-ai = { path = "../maka-ai" }
 maka-audio = { path = "../maka-audio" }
+maka-caption = { path = "../maka-caption" }
 maka-core = { path = "../maka-core" }
 maka-input = { path = "../maka-input" }
 maka-library = { path = "../maka-library" }
