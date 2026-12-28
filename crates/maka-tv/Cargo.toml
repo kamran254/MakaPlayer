@@ -1,0 +1,14 @@
+[package]
+name = "maka-tv"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+authors.workspace = true
+repository.workspace = true
+description = "فرستادن فیلم به تلویزیون خانه با DLNA"
+
+[dependencies]
+getrandom = "0.4"
+roxmltree = "0.21"
+socket2 = "0.6"
+ureq = { version = "3.3", default-features = false }

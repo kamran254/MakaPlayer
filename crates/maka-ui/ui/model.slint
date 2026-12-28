@@ -1,6 +1,6 @@
 // داده‌ها و فرمان‌هایی که بین برنامه و رابط رد و بدل می‌شود.
 
-export enum Panel { none, sound, picture, enhance, find, tracks, audio, playlist, open, settings, keys, phone, bar, look }
+export enum Panel { none, sound, picture, enhance, find, tracks, audio, playlist, open, settings, keys, phone, bar, look, tv }
 
 export struct PlaylistEntry { name: string, current: bool }
 // `family` خالی یعنی عنوان گروه.
@@ -21,6 +21,8 @@ export struct PictureValues {
     dark: float, vivid: float, noise: float, sharp: float,
     bright: float, contrast: float, warm: float, saturation: float,
 }
+
+export struct TvEntry { name: string, maker: string, selected: bool }
 
 export struct AiState {
     able: bool,
@@ -142,6 +144,14 @@ export global Player {
     in property <string> phone-address;
     in property <bool> phone-more;
     in property <string> phone-note;
+    in property <[TvEntry]> tvs;
+    in property <bool> tv-searching;
+    in property <string> tv-note;
+    // تلویزیونی که فیلم این پنجره روی آن است؛ خالی یعنی هیچ
+    in property <string> tv-name;
+    in property <string> tv-state;
+    in property <bool> tv-burn;
+    in property <bool> tv-convert;
 
     // نام کار در maka-input
     callback run(string);
@@ -197,6 +207,11 @@ export global Player {
     callback toggle-phone();
     callback next-phone-address();
     callback new-phone-code();
+    callback choose-tv(int);
+    callback leave-tv();
+    callback look-for-tvs();
+    callback toggle-tv-burn();
+    callback toggle-tv-convert();
     callback choose-quality(int);
     callback record(int, int);
 }

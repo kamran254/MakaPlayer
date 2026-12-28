@@ -5,7 +5,7 @@ use std::collections::BTreeSet;
 use std::io;
 use std::path::PathBuf;
 
-use maka_player::Edge;
+use maka_player::{Edge, Look};
 use maka_settings::{Settings, SubtitleEdge, default_settings_path};
 use slint::{Color, ModelRc, VecModel};
 
@@ -127,6 +127,31 @@ fn hue_of(color: Color) -> f32 {
     }
 }
 
+fn player_edge(edge: SubtitleEdge) -> Edge {
+    match edge {
+        SubtitleEdge::Outline => Edge::Outline,
+        SubtitleEdge::Shadow => Edge::Shadow,
+        SubtitleEdge::Box => Edge::Box,
+    }
+}
+
+/// ظاهر و زمان زیرنویس، وقتی کامپیوتر آن را روی تصویر تلویزیون می‌نویسد
+pub fn for_conversion(delay: f64, speed: f64) -> Vec<(String, String)> {
+    let settings = settings();
+    let look = Look {
+        fonts: &fonts_folder().unwrap_or_default(),
+        font: &settings.subtitle_font,
+        color: &settings.subtitle_color,
+        edge: player_edge(settings.subtitle_edge),
+        percent: settings.subtitle_size.into(),
+        restyle: settings.restyle_subtitles,
+    };
+    let mut options = look.options();
+    options.push(("sub-delay".into(), delay.to_string()));
+    options.push(("sub-speed".into(), speed.to_string()));
+    options
+}
+
 impl PlayerWindow {
     pub fn prepare_look(&self) {
         match fonts_folder() {
@@ -143,11 +168,7 @@ impl PlayerWindow {
             restyle_subtitles,
             ..
         } = settings();
-        let edge = match subtitle_edge {
-            SubtitleEdge::Outline => Edge::Outline,
-            SubtitleEdge::Shadow => Edge::Shadow,
-            SubtitleEdge::Box => Edge::Box,
-        };
+        let edge = player_edge(subtitle_edge);
         self.run(|p| {
             p.set_subtitle_font(&subtitle_font)?;
             p.set_subtitle_look(&subtitle_color, edge)?;

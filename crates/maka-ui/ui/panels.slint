@@ -465,7 +465,8 @@ export component SidePanel {
                 if !root.tuning && !root.configuring && !root.choosing: Text {
                     horizontal-stretch: 1;
                     text: root.panel == Panel.find ? "پیدا کردن با جمله"
-                        : root.panel == Panel.playlist ? "فهرست پخش" : "باز کردن";
+                        : root.panel == Panel.playlist ? "فهرست پخش"
+                        : root.panel == Panel.tv ? "پخش روی تلویزیون" : "باز کردن";
                     color: Theme.ink;
                     font-size: Theme.large;
                     font-weight: 700;
@@ -1113,6 +1114,55 @@ export component SidePanel {
                         text: "کد تازه، قطع گوشی‌های قبلی";
                         filled: true;
                         clicked => { Player.new-phone-code(); }
+                    }
+                }
+            }
+
+            if root.panel == Panel.tv: Body {
+                width: 100%;
+                height: 100%;
+                inner: tv.preferred-height;
+                tv := VerticalLayout {
+                    y: 0;
+                    x: root.side;
+                    width: root.width - 2 * root.side;
+                    height: self.preferred-height;
+                    padding-top: 14px * Theme.k;
+                    padding-bottom: 18px * Theme.k;
+                    spacing: 12px * Theme.k;
+                    if Player.tv-name != "": Button {
+                        text: "برگرداندن فیلم به کامپیوتر";
+                        primary: true;
+                        clicked => { Player.leave-tv(); }
+                    }
+                    if Player.tvs.length > 0: VerticalLayout {
+                        spacing: 2px * Theme.k;
+                        for entry[i] in Player.tvs: Row {
+                            text: entry.name;
+                            note: entry.maker;
+                            selected: entry.selected;
+                            clicked => { Player.choose-tv(i); }
+                        }
+                    }
+                    if Player.tv-note != "": Note { text: Player.tv-note; }
+                    Button {
+                        text: Player.tv-searching ? "در حال گشتن" : "گشتن دوباره";
+                        filled: true;
+                        enabled: !Player.tv-searching;
+                        clicked => { Player.look-for-tvs(); }
+                    }
+                    Rectangle { height: 1px; background: Theme.line; }
+                    Switch {
+                        text: "نوشتن زیرنویس روی خود تصویر";
+                        note: "اگر تلویزیون زیرنویس را نشان نداد یا فارسی را به‌هم‌ریخته نشان داد. قلم و رنگ خودتان را هم دارد.";
+                        checked: Player.tv-burn;
+                        toggled => { Player.toggle-tv-burn(); }
+                    }
+                    Switch {
+                        text: "همیشه تبدیل کن";
+                        note: "اگر فیلمی روی تلویزیون بی‌صدا بود یا گیر می‌کرد. کیفیت تا ۱۰۸۰ و کار کامپیوتر بیشتر می‌شود.";
+                        checked: Player.tv-convert;
+                        toggled => { Player.toggle-tv-convert(); }
                     }
                 }
             }

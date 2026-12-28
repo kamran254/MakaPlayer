@@ -58,6 +58,7 @@ Every shortcut can be changed in the shortcuts menu (K), to a key, a mouse butto
 | X | تا این‌جا چه شد؟ / The story so far |
 | W | ساختن زیرنویس از صدای فیلم، یا توقف آن / Write a subtitle from the sound, or stop |
 | H | کنترل با گوشی / Phone remote |
+| U | پخش روی تلویزیون / Play on the TV |
 | O، Ctrl+O | پخش از وب، باز کردن فایل / Play from the web, open a file |
 | Esc | یک قدم به عقب / One step back |
 
@@ -120,6 +121,16 @@ Tap "تصویر اینجا" (picture here) on the phone page to watch the film t
 «صدا اینجا» را در صفحهٔ گوشی بزنید تا صدای فیلم از هدفون همان گوشی شنیده شود و کامپیوتر ساکت بماند. چند نفر می‌توانند هم‌زمان گوش بدهند و هر کدام زبان خودشان را انتخاب کنند. گوشی ساعت فیلم را دنبال می‌کند تا صدا با تصویر یکی بماند؛ اگر هدفون بلوتوث تأخیر دارد، با «زودتر» و «دیرتر» درستش کنید. اگر گوشی وسط پخش قطع شود، فیلم می‌ایستد تا بلندگو ناگهان روشن نشود. فقط برای فیلم‌های روی دیسک است، نه فیلم وب.
 
 Turn it on in the phone menu (H) and point the phone's camera at the code. The remote opens in the browser, with no app and no internet; both devices only need to be on the same network. No port is open until you turn it on, only private network addresses are accepted, and every command needs the key in the code. Traffic is plain, unencrypted HTTP, so don't use it on public Wi-Fi. On Windows the remote only opens in the network where you turned it on. A new code disconnects earlier phones.
+
+### پخش روی تلویزیون / Play on the TV
+
+کلید U را بزنید (یا از منوی سه‌نقطه «پخش روی تلویزیون») و تلویزیون را انتخاب کنید. تلویزیون باید روشن و به همان شبکهٔ خانه وصل باشد و DLNA داشته باشد، مثل بیشتر تلویزیون‌های سامسونگ، ال‌جی و سونی. روی تلویزیون چیزی نصب نمی‌شود؛ بار اول شاید خودش اجازه بخواهد. همهٔ کنترل‌ها همان قبلی‌اند: کیبورد، موس، نقشهٔ فیلم و گوشی، و توقف با کنترل خود تلویزیون هم این‌جا دیده می‌شود.
+
+اگر تلویزیون فرمت فیلم را بشناسد، خود فایل با کیفیت اصلی فرستاده می‌شود. اگر نشناسد (مثلاً صدای DTS)، یا زبان دیگری انتخاب کنید، کامپیوتر فیلم را هم‌زمان به H.264 و AC-3 تبدیل می‌کند، حداکثر با کیفیت ۱۰۸۰. زیرنویس متنی جدا فرستاده می‌شود؛ اگر تلویزیون نشانش نداد یا فارسی را خراب نشان داد، «نوشتن زیرنویس روی خود تصویر» را روشن کنید.
+
+محدودیت‌ها: فقط فیلم‌های روی کامپیوتر، نه فیلم وب. سرعت پخش و «داستان تا این‌جا» روی تلویزیون کار نمی‌کند. فیلم HDR اگر تبدیل شود کم‌رنگ دیده می‌شود. زیرنویسی که هنوز در حال ساخته شدن است، کامل روی تلویزیون به‌روز نمی‌شود. فایل فقط به نشانی همان تلویزیون و با یک نشانی تصادفی داده می‌شود. تا امروز فقط با تلویزیون شبیه‌سازی‌شده آزمایش شده است.
+
+Press U and pick a TV. It must be on, on the same home network and support DLNA, as most Samsung, LG and Sony sets do. Nothing is installed on it. Every control keeps working: keyboard, mouse, film map and phone. The original file is sent when the TV knows the format; otherwise the computer converts it on the fly to H.264 and AC-3, up to 1080p. Text subtitles are sent separately, or drawn on the picture with your own font. Local files only. So far tested only with an emulated TV.
 
 ### بازسازی با هوش مصنوعی / AI enhancement
 

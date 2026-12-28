@@ -51,6 +51,7 @@ pub fn init(settings: SettingsStore, history: History) {
 /// منتظر پایان نخ‌های خودش می‌ماند و برنامه گاهی بسته نمی‌شود.
 pub fn shut_down() {
     crate::phone::stop();
+    crate::tv::stop();
     let app = APP.take();
     if std::env::var_os("MAKA_STATS").is_some() {
         let open = app.as_ref().map_or(0, |app| app.windows.len());
@@ -130,6 +131,7 @@ pub fn register(id: WindowId, window: Rc<PlayerWindow>) {
         app.context.last_active = Some(id);
     });
     crate::phone::show();
+    crate::tv::show();
 }
 
 pub fn focus_changed(id: WindowId, focused: bool) {
@@ -181,6 +183,7 @@ pub fn change_settings(change: impl FnOnce(&mut Settings)) {
         }
     }
     crate::phone::refresh();
+    crate::tv::show();
 }
 
 /// بیرون آوردن پنجرهٔ بسته‌شده از فهرست. با آزاد شدن نتیجه، موتور پخش آن بسته می‌شود؛

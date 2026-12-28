@@ -129,6 +129,10 @@ pub struct Settings {
     pub phone_key: String,
     /// شبکه‌هایی که بیننده کنترل با گوشی را در آن‌ها روشن کرده است
     pub phone_networks: Vec<String>,
+    /// زیرنویس را کامپیوتر روی تصویری که به تلویزیون می‌رود بنویسد
+    pub tv_burn: bool,
+    /// فیلم همیشه برای تلویزیون تبدیل شود، حتی اگر خودش بشناسد
+    pub tv_convert: bool,
     /// دکمه‌های نوار پایین، از کنار دکمهٔ پخش
     pub bar: Vec<String>,
     /// ورودی هر کار، فقط آن‌ها که با حالت اولیه فرق دارند.
@@ -204,6 +208,8 @@ impl Default for Settings {
             phone: false,
             phone_key: String::new(),
             phone_networks: Vec::new(),
+            tv_burn: false,
+            tv_convert: false,
             bar: DEFAULT_BAR.map(str::to_owned).to_vec(),
             keys: BTreeMap::new(),
         }
@@ -292,6 +298,8 @@ impl Settings {
             ("ai", &mut settings.ai),
             ("sites", &mut settings.sites),
             ("phone", &mut settings.phone),
+            ("tv_burn", &mut settings.tv_burn),
+            ("tv_convert", &mut settings.tv_convert),
         ] {
             if let Some(value) = table.get(name).and_then(|v| v.as_bool()) {
                 *field = value;

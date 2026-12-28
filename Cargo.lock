@@ -2735,15 +2735,15 @@ dependencies = [
 
 [[package]]
 name = "maka-ai"
-version = "0.11.0"
+version = "0.12.0"
 
 [[package]]
 name = "maka-audio"
-version = "0.11.0"
+version = "0.12.0"
 
 [[package]]
 name = "maka-caption"
-version = "0.11.0"
+version = "0.12.0"
 dependencies = [
  "maka-speech",
  "maka-subtitle",
@@ -2755,7 +2755,7 @@ dependencies = [
 
 [[package]]
 name = "maka-cli"
-version = "0.11.0"
+version = "0.12.0"
 dependencies = [
  "maka-core",
  "maka-library",
@@ -2765,7 +2765,7 @@ dependencies = [
 
 [[package]]
 name = "maka-core"
-version = "0.11.0"
+version = "0.12.0"
 dependencies = [
  "maka-settings",
  "tempfile",
@@ -2773,18 +2773,18 @@ dependencies = [
 
 [[package]]
 name = "maka-input"
-version = "0.11.0"
+version = "0.12.0"
 
 [[package]]
 name = "maka-library"
-version = "0.11.0"
+version = "0.12.0"
 dependencies = [
  "tempfile",
 ]
 
 [[package]]
 name = "maka-player"
-version = "0.11.0"
+version = "0.12.0"
 dependencies = [
  "libloading 0.9.1",
  "maka-core",
@@ -2794,11 +2794,11 @@ dependencies = [
 
 [[package]]
 name = "maka-plugins"
-version = "0.11.0"
+version = "0.12.0"
 
 [[package]]
 name = "maka-remote"
-version = "0.11.0"
+version = "0.12.0"
 dependencies = [
  "getrandom 0.4.4",
  "if-addrs",
@@ -2808,7 +2808,7 @@ dependencies = [
 
 [[package]]
 name = "maka-settings"
-version = "0.11.0"
+version = "0.12.0"
 dependencies = [
  "serde",
  "tempfile",
@@ -2817,11 +2817,11 @@ dependencies = [
 
 [[package]]
 name = "maka-speech"
-version = "0.11.0"
+version = "0.12.0"
 
 [[package]]
 name = "maka-stream"
-version = "0.11.0"
+version = "0.12.0"
 dependencies = [
  "ureq",
  "url",
@@ -2829,7 +2829,7 @@ dependencies = [
 
 [[package]]
 name = "maka-subtitle"
-version = "0.11.0"
+version = "0.12.0"
 dependencies = [
  "encoding_rs",
  "flate2",
@@ -2838,7 +2838,7 @@ dependencies = [
 
 [[package]]
 name = "maka-translate"
-version = "0.11.0"
+version = "0.12.0"
 dependencies = [
  "flate2",
  "maka-subtitle",
@@ -2846,8 +2846,18 @@ dependencies = [
 ]
 
 [[package]]
+name = "maka-tv"
+version = "0.12.0"
+dependencies = [
+ "getrandom 0.4.4",
+ "roxmltree",
+ "socket2",
+ "ureq",
+]
+
+[[package]]
 name = "maka-ui"
-version = "0.11.0"
+version = "0.12.0"
 dependencies = [
  "fontdb",
  "glow 0.17.0",
@@ -2864,6 +2874,7 @@ dependencies = [
  "maka-stream",
  "maka-subtitle",
  "maka-translate",
+ "maka-tv",
  "maka-video",
  "png",
  "rfd",
@@ -2876,7 +2887,7 @@ dependencies = [
 
 [[package]]
 name = "maka-video"
-version = "0.11.0"
+version = "0.12.0"
 
 [[package]]
 name = "memchr"
@@ -4648,6 +4659,16 @@ dependencies = [
  "proc-macro2",
  "quote",
  "syn 2.0.119",
+]
+
+[[package]]
+name = "socket2"
+version = "0.6.7"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "6c82ecb6d3ec0fdcb95f7888314ae961077031c05fb6977ed0f27dab5433f17b"
+dependencies = [
+ "libc",
+ "windows-sys 0.61.2",
 ]
 
 [[package]]

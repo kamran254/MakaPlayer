@@ -73,6 +73,7 @@ actions! {
     Web, "web", "باز کردن از وب", ["KeyO"];
     Settings, "settings", "تنظیمات", ["KeyG"];
     Phone, "phone", "کنترل با گوشی", ["KeyH"];
+    Tv, "tv", "پخش روی تلویزیون", ["KeyU"];
     Keys, "keys", "میان‌برها", ["KeyK", "F1"];
 }
 

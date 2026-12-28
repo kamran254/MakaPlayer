@@ -6,6 +6,7 @@
 //! همهٔ فرمان‌ها ناهمگام‌اند تا نخ رابط کاربری هیچ‌وقت منتظر mpv نماند.
 
 mod analysis;
+mod convert;
 mod earphones;
 mod reels;
 mod sys;
@@ -20,6 +21,7 @@ use std::sync::{Arc, Weak};
 use std::time::{Duration, Instant};
 
 pub use analysis::{Analysis, Finding, Thumbnail, hear, hear_voice};
+pub use convert::{Conversion, Order, Side};
 pub use earphones::{Earphones, SOUND_RATE, Voice};
 use maka_core::PlaybackState;
 pub use reels::{Reels, Scene};
@@ -105,6 +107,61 @@ pub enum Edge {
     Box,
 }
 
+impl Edge {
+    /// ضخامت خط، فاصلهٔ سایه، رنگ سایه یا کادر، و نام شیوه در mpv
+    fn values(self) -> (f64, f64, &'static str, &'static str) {
+        match self {
+            Edge::Outline => (2.2, 1.0, "#80000000", "outline-and-shadow"),
+            Edge::Shadow => (0.6, 3.0, "#D9000000", "outline-and-shadow"),
+            Edge::Box => (0.0, 6.0, "#B8000000", "background-box"),
+        }
+    }
+}
+
+/// ظاهر زیرنویس برای جایی بیرون از پخش اصلی
+#[derive(Debug, Clone)]
+pub struct Look<'a> {
+    pub fonts: &'a Path,
+    pub font: &'a str,
+    /// `#rrggbb`
+    pub color: &'a str,
+    pub edge: Edge,
+    pub percent: f64,
+    pub restyle: bool,
+}
+
+impl Look<'_> {
+    /// همان گزینه‌هایی که پخش اصلی با فرمان‌های جدا می‌گیرد
+    pub fn options(&self) -> Vec<(String, String)> {
+        let (border, shadow, back, style) = self.edge.values();
+        let own = |name| OPTIONS.iter().find(|(n, _)| *n == name).map(|(_, v)| *v);
+        [
+            (
+                "sub-fonts-dir",
+                self.fonts.to_str().unwrap_or("").to_owned(),
+            ),
+            ("sub-font", self.font.to_owned()),
+            ("sub-color", self.color.to_owned()),
+            ("sub-border-size", border.to_string()),
+            ("sub-shadow-offset", shadow.to_string()),
+            ("sub-shadow-color", back.to_owned()),
+            ("sub-border-style", style.to_owned()),
+            ("sub-scale", (self.percent / 100.0).to_string()),
+            (
+                "sub-ass-override",
+                if self.restyle { "force" } else { "scale" }.to_owned(),
+            ),
+        ]
+        .into_iter()
+        .chain(
+            ["sub-codepage", "sub-ass-force-style", "sub-font-size"]
+                .map(|name| (name, own(name).unwrap_or_default().to_owned())),
+        )
+        .map(|(name, value)| (name.to_owned(), value))
+        .collect()
+    }
+}
+
 /// کدهای زبان فارسی در فایل‌های ویدئو.
 const PERSIAN: &str = "fa,fas,per,pes";
 
@@ -157,6 +214,8 @@ const OBSERVED: &[(&CStr, c_int)] = &[
     (c"paused-for-cache", sys::FORMAT_FLAG),
     (c"seekable", sys::FORMAT_FLAG),
     (c"partially-seekable", sys::FORMAT_FLAG),
+    (c"video-format", sys::FORMAT_STRING),
+    (c"video-params/pixelformat", sys::FORMAT_STRING),
     (c"track-list", sys::FORMAT_NODE),
 ];
 
@@ -210,6 +269,8 @@ struct Model {
     partial: bool,
     subtitle_delay: f64,
     audio_delay: f64,
+    codec: String,
+    pixels: String,
     tracks: Vec<Track>,
     /// کاربر زیرنویس را خاموش کرده است؛ در فایل بعدی هم خاموش می‌ماند.
     subtitles_off: bool,
@@ -238,6 +299,8 @@ impl Default for Model {
             partial: false,
             subtitle_delay: 0.0,
             audio_delay: 0.0,
+            codec: String::new(),
+            pixels: String::new(),
             tracks: Vec::new(),
             subtitles_off: false,
             error: None,
@@ -290,6 +353,15 @@ impl Model {
         }
     }
 
+    fn text(&mut self, name: &str, value: Option<&str>) {
+        let value = value.unwrap_or_default().to_owned();
+        match name {
+            "video-format" => self.codec = value,
+            "video-params/pixelformat" => self.pixels = value,
+            _ => {}
+        }
+    }
+
     fn number(&mut self, name: &str, value: Option<f64>) {
         match name {
             "time-pos" => self.position = value.unwrap_or(0.0),
@@ -304,6 +376,17 @@ impl Model {
             "frame-drop-count" => self.dropped = value.unwrap_or(0.0),
             _ => {}
         }
+    }
+}
+
+/// آیا نام قالب پیکسل، مثل `yuv420p10` یا `p010`، بیشتر از ۸ بیت برای هر رنگ دارد؟
+fn is_deep(pixels: &str) -> bool {
+    let digits = |from: usize| pixels.get(from..).unwrap_or_default();
+    match pixels.find("p0") {
+        Some(0) => true,
+        _ => ["p9", "p10", "p12", "p14", "p16"]
+            .iter()
+            .any(|bits| digits(4).contains(bits)),
     }
 }
 
@@ -646,11 +729,7 @@ impl Player {
     /// رنگ متن و آنچه آن را از تصویر جدا می‌کند. رنگ به شکل `#rrggbb` است.
     pub fn set_subtitle_look(&self, color: &str, edge: Edge) -> Result<(), PlayerError> {
         self.set_text("sub-color", color)?;
-        let (style, border, shadow, back) = match edge {
-            Edge::Outline => ("outline-and-shadow", 2.2, 1.0, "#80000000"),
-            Edge::Shadow => ("outline-and-shadow", 0.6, 3.0, "#D9000000"),
-            Edge::Box => ("background-box", 0.0, 6.0, "#B8000000"),
-        };
+        let (border, shadow, back, style) = edge.values();
         self.set_number("sub-border-size", border)?;
         self.set_number("sub-shadow-offset", shadow)?;
         self.set_text("sub-shadow-color", back)?;
@@ -699,6 +778,12 @@ impl Player {
     /// ساعت صدای همین فیلم، برای نخ‌های دیگر.
     pub fn clock(&self) -> SoundClock {
         SoundClock(Arc::downgrade(&self.handle))
+    }
+
+    /// قالب تصویر به نام ffmpeg، و این‌که بیشتر از ۸ بیت برای هر رنگ دارد.
+    pub fn picture_format(&self) -> (String, bool) {
+        let model = self.model.borrow();
+        (model.codec.clone(), is_deep(&model.pixels))
     }
 
     pub fn tracks(&self) -> Vec<Track> {
@@ -857,12 +942,18 @@ impl Player {
                                 self.check_aim(value, model.speed);
                             }
                         }
+                        sys::FORMAT_STRING => {
+                            let text = unsafe { *property.data.cast::<*const c_char>() };
+                            let text = unsafe { CStr::from_ptr(text) }.to_string_lossy();
+                            model.text(&name, Some(&text));
+                        }
                         sys::FORMAT_NODE => {
                             let node = unsafe { &*property.data.cast::<sys::MpvNode>() };
                             model.tracks = unsafe { tracks::read_tracks(node) };
                         }
                         _ => {
                             model.flag(&name, None);
+                            model.text(&name, None);
                             model.number(&name, None);
                         }
                     }
@@ -1073,6 +1164,16 @@ mod tests {
         assert!(!aim.missed(98.2, 2.0, 1.0));
         // بعد از چند بار، هر جا که رسید همان است.
         assert!(!Aim::new(96.2, Aim::TRIES).missed(104.2, 1.0, 0.3));
+    }
+
+    #[test]
+    fn deep_pictures_are_known_by_their_pixels() {
+        for deep in ["yuv420p10", "p010", "yuv444p12", "yuv420p10le"] {
+            assert!(is_deep(deep), "{deep}");
+        }
+        for usual in ["yuv420p", "nv12", "", "yuv444p", "bgr0"] {
+            assert!(!is_deep(usual), "{usual}");
+        }
     }
 
     #[test]
