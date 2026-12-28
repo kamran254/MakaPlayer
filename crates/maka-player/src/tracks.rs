@@ -47,6 +47,10 @@ pub struct Track {
     pub external_file: Option<String>,
     /// تعداد کانال‌های صدا
     pub channels: Option<i64>,
+    /// قالب ترک، مثل `subrip` یا `hdmv_pgs_subtitle`
+    pub codec: String,
+    /// فقط جمله‌هایی که به زبان دیگری گفته می‌شوند.
+    pub forced: bool,
     pub selected: bool,
 }
 
@@ -69,6 +73,8 @@ unsafe fn read_track(node: &MpvNode) -> Option<Track> {
         language: None,
         external_file: None,
         channels: None,
+        codec: String::new(),
+        forced: false,
         selected: false,
     };
     for (key, value) in unsafe { items(node) } {
@@ -87,6 +93,10 @@ unsafe fn read_track(node: &MpvNode) -> Option<Track> {
                 "external-filename" => track.external_file = text(value),
                 "demux-channel-count" if value.format == sys::FORMAT_INT64 => {
                     track.channels = Some(value.value.int64);
+                }
+                "codec" => track.codec = text(value).unwrap_or_default(),
+                "forced" if value.format == sys::FORMAT_FLAG => {
+                    track.forced = value.value.flag != 0;
                 }
                 "selected" if value.format == sys::FORMAT_FLAG => {
                     track.selected = value.value.flag != 0;
@@ -211,6 +221,8 @@ mod tests {
                     language: Some("per".into()),
                     external_file: None,
                     channels: None,
+                    codec: String::new(),
+                    forced: false,
                     selected: true,
                 },
                 Track {
@@ -220,6 +232,8 @@ mod tests {
                     language: None,
                     external_file: Some("D:\\a.srt".into()),
                     channels: None,
+                    codec: String::new(),
+                    forced: false,
                     selected: false,
                 },
             ]

@@ -1099,6 +1099,8 @@ mod tests {
             language: None,
             external_file: None,
             channels: None,
+            codec: String::new(),
+            forced: false,
             selected: true,
         });
         m.opening();

@@ -1,9 +1,10 @@
 //! جمله‌های زیرنویس: خواندن، جست‌وجو و پیدا کردن جملهٔ قبل و بعد.
 //!
 //! نمایش زیرنویس کار mpv است؛ این‌جا فقط متن و زمان جمله‌ها لازم است.
-//! منبع می‌تواند فایل جدا (SRT، VTT، ASS/SSA) یا زیرنویس متنی داخل MKV باشد.
+//! منبع می‌تواند فایل جدا (SRT، VTT، ASS/SSA) یا زیرنویس متنی داخل MKV و MP4 باشد.
 
 mod matroska;
+mod mp4;
 mod parse;
 pub mod sync;
 
@@ -57,7 +58,11 @@ impl Dialogue {
         track: usize,
         cancelled: &dyn Fn() -> bool,
     ) -> io::Result<Self> {
-        matroska::read(video, track, cancelled).map(Self::new)
+        let mut lines = matroska::read(video, track, cancelled)?;
+        if lines.is_empty() && !cancelled() {
+            lines = mp4::read(video, track, cancelled)?;
+        }
+        Ok(Self::new(lines))
     }
 
     pub fn lines(&self) -> &[Line] {

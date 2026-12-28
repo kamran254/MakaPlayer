@@ -22,11 +22,13 @@ const LOOK_EVERY: Duration = Duration::from_secs(5);
 const MAP_EVERY: Duration = Duration::from_secs(2);
 /// گوشی خودش زمان را جلو می‌برد؛ فقط اختلاف بیشتر از این خبر داده می‌شود.
 const DRIFT: f64 = 0.6;
+const CLOSE_AFTER: Duration = Duration::from_millis(200);
 const MOST_LINES: usize = 60;
 /// حاشیهٔ سفید لازم دور کد QR، بر حسب خانه
 const QUIET: usize = 3;
 
 /// کارهایی که از گوشی معنی دارند؛ باز کردن فایل و منوها جزو آن‌ها نیست.
+/// کوچک کردن پنجره هم عمداً نیست: بیننده دور است و نمی‌تواند آن را برگرداند.
 const ALLOWED: [Action; 18] = [
     Action::PlayPause,
     Action::Back,
@@ -338,6 +340,27 @@ fn obey(command: &str, answer: &Sender<String>) {
                 .collect();
             let _ = answer.send(json!({ "title": title, "lines": lines }).to_string());
             return;
+        }
+        Some("playlist") => {
+            let _ = answer.send(json!(window.playlist_for_phone()).to_string());
+            return;
+        }
+        Some("play") => {
+            let index = command["index"]
+                .as_u64()
+                .and_then(|i| usize::try_from(i).ok());
+            if let (Some(index), Some(name)) = (index, command["name"].as_str()) {
+                window.play_item(index, name);
+            }
+        }
+        Some("close") => {
+            let id = window.id();
+            // اول جواب به گوشی برسد؛ با آخرین پنجره سرور هم بسته می‌شود.
+            Timer::single_shot(CLOSE_AFTER, move || {
+                if let Some(window) = app::window(id) {
+                    window.close();
+                }
+            });
         }
         Some("line") => {
             let index = command["index"]

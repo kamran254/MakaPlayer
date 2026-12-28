@@ -47,6 +47,8 @@ input[type=range]::-moz-range-track{height:6px;border-radius:3px;background:#fff
 input[type=range]::-moz-range-progress{height:6px;border-radius:3px;background:var(--ink)}
 input[type=range]::-moz-range-thumb{width:26px;height:26px;border:0;border-radius:50%;background:var(--ink)}
 .two{display:grid;grid-template-columns:1fr 1fr;gap:10px}
+.three{grid-template-columns:1fr 1fr 1fr}.three button{padding:0 6px}
+button:disabled{opacity:.35}
 .two button{height:52px;padding:0 12px;background:var(--fill);overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 #sheet{position:fixed;inset:0;z-index:2;background:#000000b3;display:flex;align-items:flex-end;justify-content:center}
 #sheet>div{width:100%;max-width:560px;max-height:82dvh;background:var(--sheet);border-radius:22px 22px 0 0;display:flex;flex-direction:column;
@@ -63,16 +65,18 @@ input[type=range]::-moz-range-thumb{width:26px;height:26px;border:0;border-radiu
 #list .nudge button{width:64px;justify-content:center;background:var(--fill)}
 #list .nudge span{flex:1;text-align:center;direction:rtl}
 #list h2{font-size:14px;font-weight:500;color:var(--muted);padding:12px 12px 4px}
+#list .sure{display:grid;grid-template-columns:1fr 2fr;gap:10px;padding:4px 12px 6px}
+#list .sure button{justify-content:center;background:var(--fill)}#list .sure .yes{background:var(--ink);color:#000}
 #list p{padding:16px 12px;color:var(--muted)}
 #word{width:100%;height:52px;padding:0 16px;background:var(--fill);margin-bottom:8px;user-select:text;-webkit-user-select:text}
 #word::placeholder{color:var(--muted)}
 #off{position:fixed;inset:0;z-index:3;background:#000;display:grid;place-content:center;gap:10px;padding:32px;text-align:center}
-#off b{font-size:22px}#off p{color:var(--muted);max-width:32ch}
+#off button{height:52px;padding:0 20px;margin-top:14px;background:var(--fill)}#off b{font-size:22px}#off p{color:var(--muted);max-width:32ch}
 @media (max-height:620px){#line{font-size:19px;min-height:2em}canvas{height:60px}main{gap:8px}.row #play{width:68px;height:68px}}
 @media (orientation:landscape) and (max-height:480px){
  main{max-width:none;display:grid;grid-template-columns:1fr 1fr;column-gap:32px;align-content:center;gap:6px 32px}
  header{position:absolute;top:8px;left:12px}h1{display:none}#mapbox{grid-column:1/-1}canvas{height:52px}
- #line{grid-column:1/-1;font-size:18px;min-height:1.7em;padding:0 60px}.two button{height:46px}
+ #line{grid-column:1/-1;font-size:18px;min-height:1.7em;padding:0 112px}.two button{height:46px}
  .row #play{width:60px;height:60px}}
 </style>
 </head>
@@ -80,7 +84,8 @@ input[type=range]::-moz-range-thumb{width:26px;height:26px;border:0;border-radiu
 <main id="main" hidden>
  <header>
   <h1 id="name"></h1>
-  <button data-run="fullscreen" aria-label="تمام‌صفحه"><svg viewBox="0 0 256 256"><path d="M216 48v40a8 8 0 0 1-16 0V56h-32a8 8 0 0 1 0-16h40a8 8 0 0 1 8 8ZM88 200H56v-32a8 8 0 0 0-16 0v40a8 8 0 0 0 8 8h40a8 8 0 0 0 0-16Zm120-40a8 8 0 0 0-8 8v32h-32a8 8 0 0 0 0 16h40a8 8 0 0 0 8-8v-40a8 8 0 0 0-8-8ZM88 40H48a8 8 0 0 0-8 8v40a8 8 0 0 0 16 0V56h32a8 8 0 0 0 0-16Z"/></svg></button>
+  <button id="full" data-run="fullscreen"><svg viewBox="0 0 256 256"><path id="corners" d=""/></svg></button>
+  <button id="quit" aria-label="بستن برنامه در کامپیوتر"><svg viewBox="0 0 256 256"><path d="M208.49,191.51a12,12,0,0,1-17,17L128,145,64.49,208.49a12,12,0,0,1-17-17L111,128,47.51,64.49a12,12,0,0,1,17-17L128,111l63.51-63.52a12,12,0,0,1,17,17L145,128Z"/></svg></button>
  </header>
  <div id="line"></div>
  <button id="skip" data-run="skip-titles" hidden></button>
@@ -107,9 +112,10 @@ input[type=range]::-moz-range-thumb{width:26px;height:26px;border:0;border-radiu
   <button id="audio"></button>
   <button id="subtitle"></button>
  </div>
- <div class="two">
-  <button id="find">پیدا کردن با جمله</button>
-  <button data-run="next-video">ویدئوی بعدی</button>
+ <div class="two three">
+  <button id="playlist" aria-label="فهرست پخش">فهرست</button>
+  <button id="next" data-run="next-video" aria-label="ویدئوی بعدی">بعدی</button>
+  <button id="find">پیدا کردن</button>
  </div>
 </main>
 <div id="sheet" hidden><div role="dialog" aria-modal="true">
@@ -117,13 +123,13 @@ input[type=range]::-moz-range-thumb{width:26px;height:26px;border:0;border-radiu
  <input id="word" type="search" placeholder="چند کلمه از جمله را بنویسید" autocomplete="off" enterkeyhint="search">
  <div id="list"></div>
 </div></div>
-<div id="off"><b id="why">در حال وصل شدن</b><p id="how"></p></div>
+<div id="off"><b id="why">در حال وصل شدن</b><p id="how"></p><button id="quit2" hidden>بستن برنامه در کامپیوتر</button></div>
 <script>
 "use strict";
 const $=id=>document.getElementById(id);
 let key=location.hash.slice(1);
 try{ if(key) localStorage.key_=key; else key=localStorage.key_||""; }catch{}
-let s=null, version=0, got=0, map=[], mapId=null, drag=null, holding=false, sheet="";
+let s=null, version=0, got=0, map=[], mapId=null, drag=null, holding=false, sheet="", listed="", closed=false;
 const fa=t=>String(t).replace(/\d/g,d=>"۰۱۲۳۴۵۶۷۸۹"[d]);
 const two=n=>String(n).padStart(2,"0");
 function clock(t){t=Math.max(0,Math.floor(t));const h=Math.floor(t/3600),m=Math.floor(t/60)%60;
@@ -141,10 +147,16 @@ const here=()=>!s?0:Math.min(s.length||0,s.at+(s.playing?(performance.now()-got)
 
 function show(){
  $("off").hidden=!!(s&&s.film); $("main").hidden=!(s&&s.film);
+ $("quit2").hidden=!s;
  if(!s) return;
+ if(!s.film&&sheet&&sheet!=="quit") close_();
  if(!s.film||!s.ears) hush(true);
  if(!s.film){$("why").textContent="گوشی وصل است";$("how").textContent="یک فیلم در کامپیوتر باز کنید تا کنترل آن اینجا بیاید.";return;}
  $("name").textContent=s.name;
+ $("full").setAttribute("aria-label",s.full?"خروج از تمام‌صفحه":"تمام‌صفحه");
+ $("corners").setAttribute("d",s.full?"M148,96V48a12,12,0,0,1,24,0V84h36a12,12,0,0,1,0,24H160A12,12,0,0,1,148,96ZM96,148H48a12,12,0,0,0,0,24H84v36a12,12,0,0,0,24,0V160A12,12,0,0,0,96,148Zm112,0H160a12,12,0,0,0-12,12v48a12,12,0,0,0,24,0V172h36a12,12,0,0,0,0-24ZM96,36A12,12,0,0,0,84,48V84H48a12,12,0,0,0,0,24H96a12,12,0,0,0,12-12V48A12,12,0,0,0,96,36Z":"M220,48V88a12,12,0,0,1-24,0V60H168a12,12,0,0,1,0-24h40A12,12,0,0,1,220,48ZM88,196H60V168a12,12,0,0,0-24,0v40a12,12,0,0,0,12,12H88a12,12,0,0,0,0-24Zm120-40a12,12,0,0,0-12,12v28H168a12,12,0,0,0,0,24h40a12,12,0,0,0,12-12V168A12,12,0,0,0,208,156ZM88,36H48A12,12,0,0,0,36,48V88a12,12,0,0,0,24,0V60H88a12,12,0,0,0,0-24Z");
+ $("next").disabled=s.list[0]+1>=s.list[1];
+ if(sheet==="playlist"&&listed!==listId()) playlist();
  $("line").textContent=s.line; $("line").classList.toggle("past",!s.now);
  $("playing").setAttribute("d",s.playing?"M216 48v160a16 16 0 0 1-16 16h-40a16 16 0 0 1-16-16V48a16 16 0 0 1 16-16h40a16 16 0 0 1 16 16ZM96 32H56a16 16 0 0 0-16 16v160a16 16 0 0 0 16 16h40a16 16 0 0 0 16-16V48a16 16 0 0 0-16-16Z"
   :"M240 128a15.700 15.700 0 0 1-7.600 13.500L88.300 229.700a16 16 0 0 1-16.200.300A15.900 15.900 0 0 1 64 216.200V39.800a15.900 15.900 0 0 1 8.100-13.800 16 16 0 0 1 16.200.300l144.100 88.200A15.700 15.700 0 0 1 240 128Z");
@@ -196,10 +208,26 @@ function say(text){const p=document.createElement("p");p.textContent=text;$("lis
 function open_(what,title){sheet=what;$("title").textContent=title;$("word").hidden=what!=="find";$("sheet").hidden=false;}
 function close_(){sheet="";$("sheet").hidden=true;$("word").blur();}
 function tracks(){const kind=sheet,list=kind==="audio"?s.audios:s.subtitles;
- const rows=list.map(t=>row(t.label,t.on?"✓":"",t.on,()=>{send({do:kind,id:t.id});close_();}));
+ const rows=list.map(t=>row(t.label,(t.on?"✓ ":"")+t.note,t.on,()=>{send({do:kind,id:t.id});close_();}));
  if(kind==="audio"&&list.length>1) rows.push(row("همین جمله به زبان دیگر","",false,()=>{send({do:"run",what:"other-language"});close_();}));
  if(kind==="subtitle"&&list.length) rows.unshift(row("بدون زیرنویس",list.some(t=>t.on)?"":"✓",!list.some(t=>t.on),()=>{send({do:kind,id:0});close_();}));
  if(rows.length) $("list").replaceChildren(...rows); else say(kind==="audio"?"این فیلم صدا ندارد.":"این فیلم زیرنویس ندارد.");}
+/* فهرست فقط وقتی باز است گرفته می‌شود، و اگر در کامپیوتر عوض شود دوباره. */
+const listId=()=>s.list.join()+s.name;
+async function playlist(){
+ const id=listed=listId(), r=await send({do:"playlist"});
+ if(sheet!=="playlist"||listed!==id) return;
+ if(!r||!r.length){listed="";return say(r?"فهرست پخش خالی است.":"جواب نیامد. فهرست را ببندید و دوباره باز کنید.");}
+ $("list").replaceChildren(...r.map((name,i)=>row(name,i===s.list[0]?"✓":fa(i+1),i===s.list[0],()=>{send({do:"play",index:i,name});close_();})));
+ const now=$("list").querySelector(".on");if(now) now.scrollIntoView({block:"center"});}
+function askQuit(){
+ open_("quit","برنامه بسته شود؟");
+ const text=document.createElement("p"), box=document.createElement("div"), by=(label,name,act)=>{const b=document.createElement("button");b.textContent=label;b.className=name;b.onclick=act;return b;};
+ text.textContent="پخش در کامپیوتر تمام می‌شود. جای فیلم می‌ماند، ولی باز کردن دوبارهٔ برنامه از گوشی ممکن نیست.";
+ box.className="sure";box.append(by("نه","",close_),by("بستن برنامه","yes",async()=>{close_();closed=!!await send({do:"close"});}));
+ $("list").replaceChildren(text,box);}
+$("playlist").onclick=()=>{open_("playlist","فهرست پخش");say("…");playlist();};
+$("quit").onclick=$("quit2").onclick=askQuit;
 async function search(){const text=$("word").value, r=await send({do:"find",text});
  if(sheet!=="find"||$("word").value!==text) return;
  if(!r||!r.lines.length) return say(r?r.title:"جواب نیامد. دوباره بنویسید.");
@@ -340,14 +368,15 @@ addEventListener("pagehide",()=>{if(ear.on) fetch("/do",{method:"POST",headers:{
 const sleep=t=>new Promise(r=>setTimeout(r,t));
 async function listen(){let lost=0;
  for(;;){
-  try{const n=await ask("/state?"+version);lost=0;
+  try{const n=await ask("/state?"+version);if(lost) closed=false;lost=0;
    if(n.version!==version){version=n.version;s=n.state;got=performance.now();ear.hurry=true;}
    show();
    if(!s) await sleep(300);
   }catch(e){
    if(e==="key"){s=null;show();$("why").textContent="این کد دیگر کار نمی‌کند";$("how").textContent="کد QR تازه را از برنامه با دوربین گوشی بگیرید.";return;}
    version=0;
-   if(++lost>2){s=null;show();$("why").textContent="ارتباط با کامپیوتر قطع است";$("how").textContent="برنامه باید باز و گوشی به همان وای‌فای وصل باشد. خودش دوباره وصل می‌شود.";}
+   if(closed&&++lost>1){s=null;close_();show();$("why").textContent="برنامه بسته شد";$("how").textContent="هر وقت آن را در کامپیوتر باز کنید، کنترل خودش برمی‌گردد.";}
+   else if(!closed&&++lost>2){s=null;show();$("why").textContent="ارتباط با کامپیوتر قطع است";$("how").textContent="برنامه باید باز و گوشی به همان وای‌فای وصل باشد. خودش دوباره وصل می‌شود.";}
    await sleep(1000);}}}
 setInterval(()=>{if(s&&s.playing&&drag===null)draw();},250);
 addEventListener("resize",draw);
