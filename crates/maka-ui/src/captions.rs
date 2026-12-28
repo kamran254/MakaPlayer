@@ -255,8 +255,9 @@ impl PlayerWindow {
             }
             Err(_) => {
                 self.stop_captions();
-                self.captions.state.borrow_mut().problem =
-                    Some("ساختن زیرنویس ناتمام ماند. دوباره دکمه را بزنید تا ادامه پیدا کند.".into());
+                self.captions.state.borrow_mut().problem = Some(
+                    "ساختن زیرنویس ناتمام ماند. دوباره دکمه را بزنید تا ادامه پیدا کند.".into(),
+                );
             }
         }
         self.show_captions();
@@ -267,9 +268,11 @@ impl PlayerWindow {
         let state = self.captions.state.borrow();
         let name = state.subtitle.as_ref()?.file_name()?.to_str()?;
         let tracks = self.tracks_of(TrackKind::Subtitle);
-        let own = tracks
-            .iter()
-            .find(|t| t.external_file.as_deref().is_some_and(|f| f.ends_with(name)))?;
+        let own = tracks.iter().find(|t| {
+            t.external_file
+                .as_deref()
+                .is_some_and(|f| f.ends_with(name))
+        })?;
         Some((own.id, own.selected))
     }
 
@@ -282,21 +285,19 @@ impl PlayerWindow {
         if !self.captions.stale.get() || self.is_replaying() {
             return;
         }
-        match self.own_track() {
-            Some((id, true)) => {
-                self.captions.stale.set(false);
-                self.run(|p| p.reload_subtitle(id));
-            }
-            Some((_, false)) => {}
-            None if add => {
-                self.captions.stale.set(false);
-                let state = self.captions.state.borrow().clone();
-                if let Some(file) = state.subtitle {
-                    self.run(|p| p.add_own_subtitle(&file, OWN_SUBTITLE, &state.language, true));
-                }
-            }
-            None => {}
-        }
+        let old = match self.own_track() {
+            Some((_, false)) => return,
+            None if !add => return,
+            old => old,
+        };
+        self.captions.stale.set(false);
+        let state = self.captions.state.borrow().clone();
+        let Some(file) = state.subtitle else { return };
+        // اول تازه می‌آید و بعد قبلی می‌رود، تا جمله‌ای که روی تصویر است نپرد.
+        self.run(|p| {
+            p.add_own_subtitle(&file, OWN_SUBTITLE, &state.language, true)?;
+            old.map_or(Ok(()), |(id, _)| p.remove_subtitle(id))
+        });
     }
 
     pub fn choose_caption_model(&self, index: i32) {
@@ -362,10 +363,7 @@ impl PlayerWindow {
             format!("{language}{} نوشته شده است", percent(state.progress))
         };
         let (note, button) = if !possible {
-            (
-                "فقط برای فیلم‌های روی کامپیوتر.".to_owned(),
-                "ساختن زیرنویس",
-            )
+            ("فقط برای فیلم‌های روی کامپیوتر.".to_owned(), "ساختن زیرنویس")
         } else if let Some(done) = loading.filter(|_| self.captions.waiting.get()) {
             (
                 format!(
@@ -522,7 +520,9 @@ pub fn serve_if_asked() -> bool {
     if args.next().is_none_or(|a| a != maka_caption::helper::FLAG) {
         return false;
     }
-    let result = args.next().map(|m| maka_caption::helper::serve(Path::new(&m)));
+    let result = args
+        .next()
+        .map(|m| maka_caption::helper::serve(Path::new(&m)));
     if let Some(Err(e)) = result {
         eprintln!("captions: {e}");
         std::process::exit(1);

@@ -9,9 +9,12 @@ use std::process::{Child, ChildStdin, ChildStdout, Command, Stdio};
 
 use serde::{Deserialize, Serialize};
 use whisper_rs::{
-    FullParams, SamplingStrategy, WhisperContext, WhisperContextParameters, WhisperError,
-    get_lang_str,
+    DtwMode, DtwModelPreset, DtwParameters, FullParams, SamplingStrategy, WhisperContext,
+    WhisperContextParameters, WhisperError, WhisperSegment, get_lang_str,
 };
+
+use crate::Model;
+use crate::split::{Word, split};
 
 /// اولین آرگومان برنامه، وقتی باید فقط همین کار را بکند.
 pub const FLAG: &str = "--maka-write-subtitles";
@@ -113,8 +116,20 @@ fn read_request(from: &mut impl Read) -> io::Result<(Vec<f32>, Option<String>)> 
 pub fn serve(model: &Path) -> io::Result<()> {
     whisper_rs::install_logging_hooks();
     let path = model.to_str().ok_or(io::ErrorKind::InvalidInput)?;
-    let context = WhisperContext::new_with_params(path, WhisperContextParameters::default())
-        .map_err(io::Error::other)?;
+    let careful = path.ends_with(Model::Careful.file_name());
+    let mut params = WhisperContextParameters::default();
+    // زمان هر کلمه از توجه خود مدل؛ با flash attention در دسترس نیست.
+    params.flash_attn(false).dtw_parameters(DtwParameters {
+        mode: DtwMode::ModelPreset {
+            model_preset: if careful {
+                DtwModelPreset::LargeV3Turbo
+            } else {
+                DtwModelPreset::Small
+            },
+        },
+        dtw_mem_size: 128 * 1024 * 1024,
+    });
+    let context = WhisperContext::new_with_params(path, params).map_err(io::Error::other)?;
     let (mut input, mut output) = (io::stdin().lock(), io::stdout().lock());
     loop {
         let (sound, language) = match read_request(&mut input) {
@@ -162,24 +177,68 @@ fn transcribe(
     params.set_language(Some(&language));
     params.set_no_context(true);
     params.set_suppress_nst(true);
+    params.set_token_timestamps(true);
+    if let Some(style) = style(&language) {
+        params.set_initial_prompt(style);
+    }
     params.set_print_progress(false);
     params.set_print_realtime(false);
     params.set_print_special(false);
     params.set_print_timestamps(false);
     state.full(params, sound)?;
-    let lines = state.as_iter().map(|part| {
-        let seconds = |t: i64| t as f64 / 100.0;
-        let text = part.to_str_lossy().map(|t| t.trim().to_owned());
-        (
-            seconds(part.start_timestamp()),
-            seconds(part.end_timestamp()),
-            text.unwrap_or_default(),
-        )
-    });
+    let lines = state.as_iter().flat_map(|part| split(&words(&part)));
     Ok(Heard {
         lines: lines.collect(),
         language: language.clone(),
         sure,
+    })
+}
+
+/// کلمه‌های یک بخش؛ هر نشانهٔ مدل شاید فقط تکه‌ای از یک حرف باشد.
+fn words(part: &WhisperSegment) -> Vec<Word> {
+    let mut words: Vec<(f64, Vec<u8>)> = Vec::new();
+    for token in (0..part.n_tokens()).filter_map(|i| part.get_token(i)) {
+        let (data, Ok(bytes)) = (token.token_data(), token.to_bytes()) else {
+            continue;
+        };
+        // نشانه‌های زمان و شروع
+        if bytes.starts_with(b"[_") || bytes.starts_with(b"<|") {
+            continue;
+        }
+        let at = if data.t_dtw >= 0 { data.t_dtw } else { data.t0 };
+        match words.last_mut() {
+            Some((_, word)) if !bytes.starts_with(b" ") && !is_whole(word) => {
+                word.extend_from_slice(bytes);
+            }
+            _ => words.push((at as f64 / 100.0, bytes.to_vec())),
+        }
+    }
+    let word = |(at, bytes): (f64, Vec<u8>)| Word {
+        at,
+        text: String::from_utf8_lossy(&bytes).into_owned(),
+    };
+    words.into_iter().map(word).collect()
+}
+
+/// در خط‌های بی‌فاصله مثل چینی و تایلندی هر حرف کامل جدا به حساب می‌آید.
+fn is_whole(word: &[u8]) -> bool {
+    let last = std::str::from_utf8(word)
+        .ok()
+        .and_then(|w| w.chars().last());
+    last.is_some_and(|c| matches!(c, '\u{e00}'..='\u{eff}' | '\u{3040}'..='\u{9fff}'))
+}
+
+/// نمونه‌ای با نقطه و ویرگول، تا مدل هم با نشانه‌گذاری بنویسد.
+fn style(language: &str) -> Option<&'static str> {
+    Some(match language {
+        "fa" => "سلام. بله، می‌دانم. منظورت چیست؟",
+        "en" => "Hello. Yes, I know. What do you mean?",
+        "ar" => "مرحبا. نعم، أعرف. ماذا تقصد؟",
+        "tr" => "Merhaba. Evet, biliyorum. Ne demek istiyorsun?",
+        "fr" => "Bonjour. Oui, je sais. Que voulez-vous dire ?",
+        "de" => "Hallo. Ja, ich weiß. Was meinst du?",
+        "es" => "Hola. Sí, lo sé. ¿Qué quieres decir?",
+        _ => return None,
     })
 }
 

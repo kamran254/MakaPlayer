@@ -6,6 +6,7 @@
 
 mod draft;
 pub mod helper;
+mod split;
 mod tidy;
 
 pub use draft::{Draft, Stage, write};

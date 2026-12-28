@@ -737,9 +737,8 @@ impl Player {
         self.command(&["sub-add", file, how, title, language])
     }
 
-    /// خواندن دوبارهٔ فایل زیرنویسی که روی دیسک کامل‌تر شده است.
-    pub fn reload_subtitle(&self, id: i64) -> Result<(), PlayerError> {
-        self.command(&["sub-reload", &id.to_string()])
+    pub fn remove_subtitle(&self, id: i64) -> Result<(), PlayerError> {
+        self.command(&["sub-remove", &id.to_string()])
     }
 
     pub fn status(&self) -> Status {

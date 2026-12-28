@@ -28,8 +28,8 @@ use slint::{
 
 use crate::ai::{Ai, Card};
 use crate::app::{self, change_settings, settings};
-use crate::ears::can_be_heard;
 use crate::captions::Captions;
+use crate::ears::can_be_heard;
 use crate::film::{Film, MapView, SCENES};
 use crate::input::Input;
 use crate::labels::{
