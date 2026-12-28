@@ -90,7 +90,7 @@ fn megabytes(model: Model) -> String {
 }
 
 fn percent(part: f64) -> String {
-    persian(&format!("{:.0}٪", part * 100.0))
+    persian(&format!("{:.0}٪", (part * 100.0).abs()))
 }
 
 impl PlayerWindow {

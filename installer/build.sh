@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # ساخت نصب‌کنندهٔ ویندوز روی لینوکس.
 # استفاده: installer/build.sh مسیر/libmpv-2.dll
-# پیش‌نیاز: cargo-zigbuild، zig، mingw-w64 (برای windres) و nsis.
+# پیش‌نیاز: cargo-zigbuild، zig، cmake، mingw-w64 (برای windres) و nsis.
 set -euo pipefail
 cd "$(dirname "$0")/.."
 mpv=${1:?"path to libmpv-2.dll is required"}

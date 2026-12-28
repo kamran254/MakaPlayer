@@ -130,17 +130,22 @@ pub fn serve(model: &Path) -> io::Result<()> {
         dtw_mem_size: 128 * 1024 * 1024,
     });
     let context = WhisperContext::new_with_params(path, params).map_err(io::Error::other)?;
-    let (mut input, mut output) = (io::stdin().lock(), io::stdout().lock());
-    loop {
-        let (sound, language) = match read_request(&mut input) {
-            Ok(request) => request,
-            Err(e) if e.kind() == io::ErrorKind::UnexpectedEof => return Ok(()),
-            Err(e) => return Err(e),
-        };
+    let (requests, inbox) = std::sync::mpsc::sync_channel(1);
+    // با بسته شدن برنامهٔ اصلی، نوشتن نیمه‌کاره هم همان لحظه رها می‌شود.
+    std::thread::spawn(move || {
+        let mut input = io::stdin().lock();
+        while let Ok(request) = read_request(&mut input) {
+            let _ = requests.send(request);
+        }
+        std::process::exit(0);
+    });
+    let mut output = io::stdout().lock();
+    for (sound, language) in inbox {
         let heard = transcribe(&context, &sound, language).map_err(io::Error::other)?;
         writeln!(output, "{}", serde_json::to_string(&heard)?)?;
         output.flush()?;
     }
+    Ok(())
 }
 
 /// هسته‌های واقعی، نه رشته‌های مجازی؛ یکی هم برای خود پخش می‌ماند.
