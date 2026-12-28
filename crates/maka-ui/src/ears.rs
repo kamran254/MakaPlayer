@@ -1,4 +1,5 @@
-//! گوشی به‌جای هدفون: گوشی صدای فیلم را پخش می‌کند و کامپیوتر ساکت می‌ماند.
+//! گوشی به‌جای هدفون و پرده: صدا را گوشی پخش می‌کند و کامپیوتر ساکت می‌ماند، و تصویر
+//! کوچک‌شدهٔ فیلم هم اگر بیننده بخواهد به گوشی می‌رود.
 
 use std::collections::HashMap;
 use std::rc::Rc;
@@ -7,11 +8,12 @@ use std::time::{Duration, Instant};
 
 use maka_audio::ride::Ride;
 use maka_core::WindowId;
-use maka_player::{Earphones, Player, SOUND_RATE, SoundClock, TrackKind, Voice};
+use maka_player::{Earphones, Player, Reels, SOUND_RATE, Scene, SoundClock, TrackKind, Voice};
 use maka_remote::{Server, Sound};
 use serde_json::json;
 
 use crate::app;
+use crate::labels::is_picture;
 use crate::web::is_web;
 use crate::window::PlayerWindow;
 
@@ -28,6 +30,9 @@ struct Playing {
     voices: Vec<(i64, String, i64)>,
     selected: i64,
     ride: Option<Arc<Ride>>,
+    address: String,
+    /// زیرنویسی که عکس است و گوشی نمی‌تواند خودش بنویسدش
+    drawn: Option<i64>,
 }
 
 #[derive(Clone, Default)]
@@ -37,11 +42,13 @@ pub struct Speaker(Arc<Shared>);
 struct Shared {
     playing: Mutex<Option<Playing>>,
     ears: Earphones,
+    reels: Reels,
 }
 
 impl Speaker {
     pub fn close(&self) {
         self.0.ears.close();
+        self.0.reels.close();
     }
 
     pub fn follow(&self, window: Option<&Rc<PlayerWindow>>) {
@@ -49,8 +56,15 @@ impl Speaker {
         let playing = playing.map(|(film, clock, address)| {
             let tracks = window.map(|w| w.tracks_of(TrackKind::Audio));
             let tracks = tracks.unwrap_or_default();
+            let subtitles = window.map(|w| w.tracks_of(TrackKind::Subtitle));
+            let drawn = subtitles.unwrap_or_default().into_iter();
+            let drawn = drawn
+                .filter(|t| t.selected && t.external_file.is_none() && is_picture(t))
+                .map(|t| t.id)
+                .next();
             Playing {
                 film,
+                drawn,
                 clock,
                 ride: window.and_then(|w| w.ride_for_phone()),
                 selected: tracks.iter().find(|t| t.selected).map_or(0, |t| t.id),
@@ -61,6 +75,7 @@ impl Speaker {
                         None => (t.id, address.clone(), t.id),
                     })
                     .collect(),
+                address,
             }
         });
         *self
@@ -75,12 +90,13 @@ impl Sound for Speaker {
     fn clock(&self) -> String {
         let playing = self.0.playing.lock();
         let playing = playing.unwrap_or_else(PoisonError::into_inner);
-        let Some((film, track, clock, clear)) = playing.as_ref().map(|p| {
+        let Some((film, track, clock, clear, drawn)) = playing.as_ref().map(|p| {
             (
                 p.film.clone(),
                 p.selected,
                 p.clock.clone(),
                 p.ride.is_some(),
+                p.drawn,
             )
         }) else {
             return "{}".to_owned();
@@ -88,17 +104,11 @@ impl Sound for Speaker {
         // پرسیدن از mpv ممکن است لحظه‌ای طول بکشد؛ نخ رابط نباید پشت قفل بماند.
         drop(playing);
         let (at, pace) = clock.now().unzip();
-        json!({ "film": film, "track": track, "at": at, "pace": pace.unwrap_or(0.0), "clear": clear }).to_string()
+        json!({ "film": film, "track": track, "at": at, "pace": pace.unwrap_or(0.0), "clear": clear, "drawn": drawn }).to_string()
     }
 
     fn piece(&self, query: &HashMap<&str, &str>) -> Option<Vec<u8>> {
-        let number = |name: &str| {
-            query
-                .get(name)?
-                .parse::<f64>()
-                .ok()
-                .filter(|n| n.is_finite())
-        };
+        let number = |name| number(query, name);
         let (at, seconds, speed) = (number("at")?, number("for")?, number("speed")?);
         let film = *query.get("film")?;
         let track: i64 = query.get("track")?.parse().ok()?;
@@ -123,6 +133,40 @@ impl Sound for Speaker {
         }
         Some(sound)
     }
+
+    fn watch(&self, query: &HashMap<&str, &str>) -> Option<String> {
+        let (at, height) = (number(query, "at")?, query.get("height")?.parse().ok()?);
+        let (film, who) = (*query.get("film")?, *query.get("who")?);
+        if at < 0.0 || who.is_empty() || !HEIGHTS.contains(&height) {
+            return None;
+        }
+        let scene = {
+            let playing = self.0.playing.lock();
+            let playing = playing.unwrap_or_else(PoisonError::into_inner);
+            let playing = playing.as_ref().filter(|p| p.film == film)?;
+            Scene {
+                file: playing.address.clone(),
+                subtitle: playing.drawn,
+                height,
+            }
+        };
+        let id = self.0.reels.start(who, scene, at);
+        Some(json!({ "id": id }).to_string())
+    }
+
+    fn reel(&self, query: &HashMap<&str, &str>) -> Option<Vec<u8>> {
+        let id = query.get("id")?.parse().ok()?;
+        let from = query.get("from")?.parse().ok()?;
+        self.0.reels.read(id, from, number(query, "at")?)
+    }
+}
+
+/// ارتفاع‌هایی که گوشی می‌تواند بخواهد
+const HEIGHTS: [u32; 3] = [480, 720, 1080];
+
+fn number(query: &HashMap<&str, &str>, name: &str) -> Option<f64> {
+    let number = query.get(name)?.parse::<f64>().ok();
+    number.filter(|n| n.is_finite())
 }
 
 /// بلندی گفت‌وگو در گوشی هم مثل کامپیوتر ثابت می‌ماند.

@@ -24,7 +24,7 @@ h1{flex:1;min-width:0;font-size:15px;font-weight:500;color:var(--muted);overflow
 header button{width:44px;height:44px;display:grid;place-items:center;background:var(--fill)}
 /* جملهٔ در حال گفتن، بزرگ‌ترین چیز صفحه */
 #line{flex:1;min-height:3.4em;display:flex;align-items:center;justify-content:center;text-align:center;
- font-size:clamp(20px,6.2vw,30px);line-height:1.65;overflow:hidden;white-space:pre-line}
+ font-size:clamp(20px,6.2vw,30px);line-height:1.65;overflow:hidden;white-space:pre-line;unicode-bidi:plaintext}
 #line.past{color:var(--muted)}
 #mapbox{direction:ltr;touch-action:none;padding:6px 0 0}
 canvas{width:100%;height:84px;display:block}
@@ -37,7 +37,7 @@ canvas{width:100%;height:84px;display:block}
 #skip{align-self:center;height:48px;padding:0 24px;background:var(--ink);color:#000}
 .big button{height:58px;display:flex;gap:10px;align-items:center;justify-content:center;font-size:17px}
 .big .on{background:var(--ink);color:#000}
-.big svg{flex:none}
+.big svg{flex:none}.big.three button{gap:6px;padding:0 4px;font-size:clamp(13px,3.7vw,16px)}.big.three svg{width:22px;height:22px}
 .vol{display:flex;direction:ltr;gap:10px;align-items:center}
 .vol button{width:48px;height:48px;display:grid;place-items:center;flex:none}
 input[type=range]{flex:1;min-width:0;height:44px;appearance:none;-webkit-appearance:none;background:none;touch-action:none}
@@ -72,6 +72,26 @@ button:disabled{opacity:.35}
 #word::placeholder{color:var(--muted)}
 #off{position:fixed;inset:0;z-index:3;background:#000;display:grid;place-content:center;gap:10px;padding:32px;text-align:center}
 #off button{height:52px;padding:0 20px;margin-top:14px;background:var(--fill)}#off b{font-size:22px}#off p{color:var(--muted);max-width:32ch}
+/* تصویر فیلم: ایستاده بالای کنترل‌ها، خوابیده همهٔ صفحه؛ آن‌جا کنترل‌ها با یک ضربه می‌آیند. */
+#cinema{position:relative;width:100%;height:min(calc(100vw / var(--ratio,1.78)),42dvh);background:#000;flex:none}
+#cinema video{width:100%;height:100%;display:block;object-fit:contain}
+#said{display:none;position:absolute;inset:auto 6% max(5%,env(safe-area-inset-bottom));text-align:center;font-size:clamp(17px,5.4vh,30px);line-height:1.5;
+ white-space:pre-line;unicode-bidi:plaintext;text-shadow:0 0 4px #000,0 0 4px #000,0 1px 6px #000;pointer-events:none}
+#hold{position:absolute;inset:0;display:grid;place-items:center;pointer-events:none;color:var(--ink);background:#0006}
+#hold span{padding:6px 16px;border-radius:12px;background:#000b}
+#wide{position:absolute;left:10px;top:calc(min(calc(100vw / var(--ratio,1.78)),42dvh) - 54px);width:44px;height:44px;display:grid;place-items:center;background:#0009}
+body.watch{display:flex;flex-direction:column}
+body.watch main{flex:1;min-height:0;height:auto;width:100%;overflow-y:auto;gap:10px;padding-top:10px}
+body.watch #line{font-size:19px;min-height:3.1em}
+@media (orientation:landscape){
+ body.watch #cinema{position:fixed;inset:0;height:100%}
+ body.watch #said{display:block}
+ body.watch #line,body.watch main{visibility:hidden}
+ body.watch main{position:fixed;inset:0;z-index:1;margin:auto;height:100%;background:#000000a8;pointer-events:none}
+ body.watch.tools main{visibility:visible;pointer-events:auto}
+ body.watch.tools #said{display:none}
+ body.watch #wide{display:none}body.watch.tools #wide{display:grid;position:fixed;z-index:2;top:auto;left:12px;bottom:max(12px,env(safe-area-inset-bottom))}
+}
 @media (max-height:620px){#line{font-size:19px;min-height:2em}canvas{height:60px}main{gap:8px}.row #play{width:68px;height:68px}}
 @media (orientation:landscape) and (max-height:480px){
  main{max-width:none;display:grid;grid-template-columns:1fr 1fr;column-gap:32px;align-content:center;gap:6px 32px}
@@ -81,6 +101,12 @@ button:disabled{opacity:.35}
 </style>
 </head>
 <body>
+<div id="cinema" hidden>
+ <video id="film" muted playsinline disableremoteplayback></video>
+ <div id="said"></div>
+ <div id="hold" hidden><span></span></div>
+</div>
+<button id="wide" aria-label="تمام صفحهٔ گوشی" hidden><svg viewBox="0 0 256 256"><path d="M216,48V96a8,8,0,0,1-16,0V67.310l-50.340,50.350a8,8,0,0,1-11.320-11.320L188.690,56H160a8,8,0,0,1,0-16h48A8,8,0,0,1,216,48ZM106.340,138.340,56,188.690V160a8,8,0,0,0-16,0v48a8,8,0,0,0,8,8H96a8,8,0,0,0,0-16H67.310l50.350-50.340a8,8,0,0,0-11.320-11.320Z"/></svg></button>
 <main id="main" hidden>
  <header>
   <h1 id="name"></h1>
@@ -100,9 +126,10 @@ button:disabled{opacity:.35}
   <button data-run="forward" aria-label="پنج ثانیه جلو"><svg viewBox="0 0 256 256" style="transform:scaleX(-1)"><path d="M224 71.8v112.4a15.8 15.8 0 0 1-24.4 13.5L128 151.500v32.700a15.800 15.800 0 0 1-24.400 13.500L15.300 141.200a15.700 15.700 0 0 1 0-26.400l88.300-56.500A15.800 15.800 0 0 1 128 71.800v32.700l71.600-46.200A15.800 15.800 0 0 1 224 71.800Z"/></svg></button>
   <button data-run="next-line" aria-label="جملهٔ بعد"><svg viewBox="0 0 256 256" style="transform:scaleX(-1)"><path d="M205.700 194.300a8 8 0 0 1-11.400 11.400l-72-72a8 8 0 0 1 0-11.400l72-72a8 8 0 0 1 11.400 11.400L139.300 128ZM59.300 128l66.400-66.300a8 8 0 0 0-11.400-11.400l-72 72a8 8 0 0 0 0 11.400l72 72a8 8 0 0 0 11.400-11.400Z"/></svg></button>
  </div>
- <div class="two big">
+ <div class="two three big">
  <button id="say" data-run="what-was-said"><svg viewBox="0 0 256 256"><path d="M224 128a96 96 0 0 1-94.700 96H128a95.400 95.400 0 0 1-65.900-26.200 8 8 0 0 1 11-11.600 80 80 0 1 0-1.700-114.800L44.600 96H72a8 8 0 0 1 0 16H24a8 8 0 0 1-8-8V56a8 8 0 0 1 16 0v29.800L60.200 60A96 96 0 0 1 224 128Z"/></svg><span>چی گفت؟</span></button>
- <button id="ear" aria-pressed="false"><svg viewBox="0 0 256 256"><path d="M201.900 62.900A103.400 103.400 0 0 0 128.800 32H128a104 104 0 0 0-104 104v48a24 24 0 0 0 24 24h16a24 24 0 0 0 24-24v-40a24 24 0 0 0-24-24H40.400A88 88 0 0 1 128 48h.700a87.700 87.700 0 0 1 86.900 72H192a24 24 0 0 0-24 24v40a24 24 0 0 0 24 24h16a24 24 0 0 0 24-24v-48a103.400 103.400 0 0 0-30.100-73.100ZM64 136a8 8 0 0 1 8 8v40a8 8 0 0 1-8 8H48a8 8 0 0 1-8-8v-48Zm152 48a8 8 0 0 1-8 8h-16a8 8 0 0 1-8-8v-40a8 8 0 0 1 8-8h24Z"/></svg><span>صدا در گوشی</span></button>
+ <button id="ear" aria-label="صدای فیلم در گوشی" aria-pressed="false"><svg viewBox="0 0 256 256"><path d="M201.900 62.900A103.400 103.400 0 0 0 128.800 32H128a104 104 0 0 0-104 104v48a24 24 0 0 0 24 24h16a24 24 0 0 0 24-24v-40a24 24 0 0 0-24-24H40.400A88 88 0 0 1 128 48h.700a87.700 87.700 0 0 1 86.900 72H192a24 24 0 0 0-24 24v40a24 24 0 0 0 24 24h16a24 24 0 0 0 24-24v-48a103.400 103.400 0 0 0-30.100-73.100ZM64 136a8 8 0 0 1 8 8v40a8 8 0 0 1-8 8H48a8 8 0 0 1-8-8v-48Zm152 48a8 8 0 0 1-8 8h-16a8 8 0 0 1-8-8v-40a8 8 0 0 1 8-8h24Z"/></svg><span>صدا اینجا</span></button>
+ <button id="eye" aria-label="تصویر فیلم در گوشی" aria-pressed="false"><svg viewBox="0 0 256 256"><path d="M208,40H48A24,24,0,0,0,24,64V176a24,24,0,0,0,24,24H208a24,24,0,0,0,24-24V64A24,24,0,0,0,208,40Zm8,136a8,8,0,0,1-8,8H48a8,8,0,0,1-8-8V64a8,8,0,0,1,8-8H208a8,8,0,0,1,8,8Zm-48,48a8,8,0,0,1-8,8H96a8,8,0,0,1,0-16h64A8,8,0,0,1,168,224Zm-3.560-110.660-48-32A8,8,0,0,0,104,88v64a8,8,0,0,0,12.440,6.660l48-32a8,8,0,0,0,0-13.320Z"/></svg><span>تصویر اینجا</span></button>
  </div>
  <div class="vol">
   <button id="mute" aria-label="قطع و وصل صدا"><svg viewBox="0 0 256 256"><path d="M155.500 24.800a8 8 0 0 0-8.400.900L77.300 80H32a16 16 0 0 0-16 16v64a16 16 0 0 0 16 16h45.300l69.800 54.300A8 8 0 0 0 160 224V32a8 8 0 0 0-4.500-7.200ZM144 207.600l-59.100-45.900A7.900 7.900 0 0 0 80 160H32V96h48a7.900 7.900 0 0 0 4.900-1.700L144 48.400Z"/><path id="waves" d="M198 101.400a40 40 0 0 1 0 53.200 8 8 0 0 1-12-10.600 24 24 0 0 0 0-32 8 8 0 0 1 12-10.600Zm50 26.600a79.900 79.900 0 0 1-20.400 53.300 8 8 0 0 1-11.900-10.600 64 64 0 0 0 0-85.300 8 8 0 1 1 11.900-10.700A79.800 79.800 0 0 1 248 128Z"/></svg></button>
@@ -150,7 +177,7 @@ function show(){
  $("quit2").hidden=!s;
  if(!s) return;
  if(!s.film&&sheet&&sheet!=="quit") close_();
- if(!s.film||!s.ears) hush(true);
+ if(!s.film||!s.ears){hush(true);blind();}
  if(!s.film){$("why").textContent="گوشی وصل است";$("how").textContent="یک فیلم در کامپیوتر باز کنید تا کنترل آن اینجا بیاید.";return;}
  $("name").textContent=s.name;
  $("full").setAttribute("aria-label",s.full?"خروج از تمام‌صفحه":"تمام‌صفحه");
@@ -158,6 +185,7 @@ function show(){
  $("next").disabled=s.list[0]+1>=s.list[1];
  if(sheet==="playlist"&&listed!==listId()) playlist();
  $("line").textContent=s.line; $("line").classList.toggle("past",!s.now);
+ $("said").textContent=s.now?s.line:"";
  $("playing").setAttribute("d",s.playing?"M216 48v160a16 16 0 0 1-16 16h-40a16 16 0 0 1-16-16V48a16 16 0 0 1 16-16h40a16 16 0 0 1 16 16ZM96 32H56a16 16 0 0 0-16 16v160a16 16 0 0 0 16 16h40a16 16 0 0 0 16-16V48a16 16 0 0 0-16-16Z"
   :"M240 128a15.700 15.700 0 0 1-7.600 13.500L88.300 229.700a16 16 0 0 1-16.200.300A15.900 15.900 0 0 1 64 216.200V39.800a15.900 15.900 0 0 1 8.100-13.800 16 16 0 0 1 16.200.300l144.100 88.200A15.700 15.700 0 0 1 240 128Z");
   $("skip").hidden=!s.skip;$("skip").textContent=s.skip||"";
@@ -169,6 +197,7 @@ function show(){
  const voice=on(s.audios,"ندارد");$("audio").textContent=voice.startsWith("صدای ")?voice:"صدا: "+voice;
  $("subtitle").textContent="زیرنویس: "+on(s.subtitles,s.subtitles.length?"خاموش":"ندارد");
  if(sheet==="audio"||sheet==="subtitle") tracks(); if(sheet==="ear") earSheet();
+ $("eye").classList.toggle("on",eye.on);$("eye").setAttribute("aria-pressed",eye.on);
  if(s.map!==mapId){const id=s.map;ask("/map").then(m=>{map=m;mapId=id;draw();}).catch(()=>{});}
  draw();}
 function fill(){$("volume").style.setProperty("--p",$("volume").value+"%");}
@@ -242,17 +271,19 @@ $("close").onclick=close_;$("sheet").onclick=e=>{if(e.target===$("sheet"))close_
    گوشی ساعت فیلم را از کامپیوتر می‌پرسد و هر تکه صدا را برای همان لحظه‌ای زمان‌بندی می‌کند که
    تصویرش نشان داده می‌شود. صدا از چند ثانیه جلوتر گرفته شده است، پس تأخیر شبکه شنیده نمی‌شود. */
 const RATE=48000, PIECE=1, STOCK=5;
-const ear={on:false,ctx:null,gain:null,track:0,volume:100,nudge:0,who:"",clock:null,samples:[],delays:[],next:null,nodes:[],run:0,quiet:null,hurry:false};
+const ear={on:false,ctx:null,gain:null,track:0,volume:100,nudge:0,who:"",clock:null,samples:[],delays:[],next:null,nodes:[],run:0,quiet:null,hurry:false,asked:0};
 try{ear.nudge=+localStorage.nudge||0;}catch{}
 ear.who=Array.from(crypto.getRandomValues(new Uint8Array(8)),b=>b.toString(16).padStart(2,"0")).join("");
 const middle=list=>[...list].sort((a,b)=>a-b)[list.length>>1];
-const call=(path,extra)=>fetch(path+"?who="+ear.who+(extra||""),{headers:{"X-Maka-Key":key},signal:AbortSignal.timeout?AbortSignal.timeout(6000):undefined});
+/* گوشی‌ای که فقط تصویر دارد شنونده نیست و نباید کامپیوتر را ساکت کند. */
+const call=(path,extra,signal)=>fetch(path+"?"+(ear.on||path==="/watch"?"who="+ear.who:"")+(extra||""),{headers:{"X-Maka-Key":key},signal:signal||(AbortSignal.timeout?AbortSignal.timeout(6000):undefined)});
 /* جای فیلم در لحظهٔ t از ساعت گوشی */
 const filmAt=t=>ear.clock.base+ear.clock.pace*t/1000;
 async function askClock(){
  const t0=performance.now(), r=await call("/clock");
  if(!r.ok) throw "bad";
  const c=await r.json(), t1=performance.now();
+ eye.film=c.film||"";eye.drawn=c.drawn||0;
  if(c.at==null||!c.pace){ear.clock=null;ear.samples=[];return;}
  const base=c.at-c.pace*(t0+t1)/2000, old=ear.clock;
  if(!old||old.film!==c.film||old.pace!==c.pace||old.track!==c.track||Math.abs(base-old.base)>.25) ear.samples=[];
@@ -261,6 +292,10 @@ async function askClock(){
  /* رفت‌وبرگشت‌های کند، زمان را نامطمئن نشان می‌دهند. */
  const best=Math.min(...ear.samples.map(x=>x.trip));
  ear.clock={film:c.film,clear:c.clear,track:c.track,pace:c.pace,base:middle(ear.samples.filter(x=>x.trip<=best*1.5+4).map(x=>x.base))};}
+/* صدا و تصویر یک ساعت دارند. */
+async function tickClock(){
+ if(!ear.hurry&&performance.now()-ear.asked<=(ear.samples.length<4?150:1000)) return;
+ ear.hurry=false;ear.asked=performance.now();await askClock();}
 /* فاصلهٔ ساعت صدا تا ساعت گوشی، با تأخیر خود پخش‌کننده و هدفون */
 function audioClock(){
  const c=ear.ctx, now=performance.now(), t=c.getOutputTimestamp?c.getOutputTimestamp():null;
@@ -307,11 +342,11 @@ async function pump(){
   const rate=1/(1+bend);
   schedule(bytes,next.at,null,rate);next.at+=PIECE/rate;}
  next.film+=PIECE*c.pace;pump.again=next.at<ctx.currentTime+STOCK;}
-async function earLoop(run){let asked=0,lost=0;
+async function earLoop(run){let lost=0;
  while(ear.on&&ear.run===run){
   try{
    if(ear.ctx.state!=="running") await ear.ctx.resume();
-   if(ear.hurry||performance.now()-asked>(ear.samples.length<4?150:1000)){ear.hurry=false;asked=performance.now();await askClock();}
+   await tickClock();
    pump.again=false;await pump();lost=0;
   }catch{if(++lost>3) ear.clock=null;await sleep(300);}
   if(!pump.again) await sleep(100);}}
@@ -363,6 +398,113 @@ $("ear").onclick=()=>{
  if(!s.ears){open_("ear","صدا در گوشی");return say("صدای فیلم وب فقط از کامپیوتر پخش می‌شود.");}
  if(!s.audios.length){open_("ear","صدا در گوشی");return say("این فیلم صدا ندارد.");}
  hear();};
+
+/* گوشی به‌جای پرده.
+   کامپیوتر از همان لحظه‌ای که تماشا می‌شود نسخهٔ کوچک‌شدهٔ فیلم را می‌سازد و گوشی چند ثانیه جلوتر
+   می‌گیرد. ساعتش همان ساعت صداست، پس لب‌ها، صدا و زیرنویس با هم می‌مانند. */
+const Source=window.ManagedMediaSource||window.MediaSource, H264='video/mp4; codecs="avc1.4d4029"';
+const FULL=15, KEEP=10, HEIGHTS=[480,720,1080];
+const eye={on:false,run:0,film:"",drawn:0,shot:"",height:720,id:0,from:0,start:0,live:false,buf:null,cut:null,fails:0,dry:0,slow:0};
+try{if(HEIGHTS.includes(+localStorage.height)) eye.height=+localStorage.height;}catch{}
+const screen_=$("film");
+const target=()=>ear.clock?filmAt(performance.now()):here();
+/* آخر تکهٔ پیوسته‌ای که لحظهٔ t را دارد، یا null */
+function bufferedTo(t){const b=screen_.buffered;
+ for(let i=0;i<b.length;i++) if(t>=b.start(i)-.3&&t<=b.end(i)) return b.end(i);
+ return null;}
+const settle=b=>b.updating?new Promise(r=>b.addEventListener("updateend",r,{once:true})):Promise.resolve();
+async function aim(at,joined){
+ const r=await call("/watch",`&film=${eye.film}&at=${at.toFixed(3)}&height=${eye.height}`);
+ if(!r.ok) throw "bad";
+ const b=eye.buf;eye.id=(await r.json()).id;eye.from=0;eye.start=at;eye.live=true;
+ await settle(b);b.abort();
+ if(!joined&&b.buffered.length){b.remove(0,Infinity);await settle(b);}
+ b.timestampOffset=at;}
+async function feed(){
+ const now=target(), shot=eye.film+"/"+eye.drawn+"/"+eye.height;
+ if(!eye.film||s.length&&now>=s.length-.3) return false;
+ let end=bufferedTo(now);
+ if(eye.shot!==shot){eye.shot=shot;eye.fails=0;await aim(now);end=null;}
+ else if(end===null&&!(eye.live&&now>=eye.start-.3&&now<eye.start+8)){await aim(now);}
+ else if(!eye.live){
+  if(end>=(s.length||0)-.5||end>now+FULL) return false;
+  await aim(end,true);}
+ if(end!==null&&end>now+FULL) return false;
+ eye.cut=new AbortController();
+ const r=await call("/reel",`&id=${eye.id}&from=${eye.from}&at=${now.toFixed(2)}`,eye.cut.signal);
+ if(r.status===404){eye.live=false;if(!eye.from&&++eye.fails>1) throw "none";return false;}
+ if(!r.ok) throw "bad";
+ const bytes=await r.arrayBuffer();
+ if(!bytes.byteLength) return true;
+ eye.from+=bytes.byteLength;eye.fails=0;
+ const b=eye.buf;await settle(b);b.appendBuffer(bytes);await settle(b);
+ if(b.buffered.length&&b.buffered.start(0)<now-KEEP-5){b.remove(0,now-KEEP);await settle(b);}
+ return true;}
+async function eyeLoop(run){let lost=0;
+ while(eye.on&&eye.run===run){let more=false;
+  try{await tickClock();more=await feed();lost=0;}
+  catch(e){
+   if(eye.run!==run) return;
+   if(e==="none"){blind();open_("eye","تصویر در گوشی");return say("تصویر این فیلم برای گوشی ساخته نشد.");}
+   if(e&&e.name==="AbortError") more=true;
+   else{if(++lost>3) ear.clock=null;await sleep(300);}
+  }
+  if(!more) await sleep(150);}}
+/* تصویر با کمی تندتر یا کندتر رفتن به ساعت فیلم می‌رسد و فقط برای فاصلهٔ زیاد می‌پرد. */
+function follow(){
+ if(!eye.on||!s) return;
+ const v=screen_, at=target(), ready=bufferedTo(at)!==null, playing=s.playing&&!!ear.clock;
+ if(!ready&&eye.live&&eye.cut&&(at<eye.start-.3||at>eye.start+8&&!v.seeking)) eye.cut.abort();
+ if(ready){
+  const gap=at-v.currentTime;
+  if(Math.abs(gap)>(playing?.35:.06)&&!v.seeking) v.currentTime=at+(playing?.04:0);
+  if(playing) v.playbackRate=Math.max(.1,ear.clock.pace*(1+(Math.abs(gap)<.02?0:Math.max(-.08,Math.min(.08,gap*.6)))));}
+ if(playing&&ready){if(v.paused) v.play().catch(()=>{});}else if(!v.paused) v.pause();
+ const dry=!ready||v.readyState<2;
+ eye.dry=dry?eye.dry+1:0;
+ if(!dry) eye.seen=true;
+ /* کامپیوتر یا وای‌فای نمی‌رسد: بعد از دو بار ماندن، یک پله سبک‌تر. */
+ if(eye.seen&&playing&&eye.dry===12&&++eye.slow>1&&eye.height>480){
+  eye.height=HEIGHTS[HEIGHTS.indexOf(eye.height)-1];eye.slow=0;eye.seen=false;}
+ $("hold").hidden=eye.dry<3;$("hold").firstChild.textContent=eye.slow?"کمی صبر کنید، تصویر عقب مانده است":"تصویر آماده می‌شود…";}
+setInterval(follow,200);
+let hiding=0;
+function tools(on){document.body.classList.toggle("tools",on);clearTimeout(hiding);if(on) hiding=setTimeout(()=>{if(!sheet&&s&&s.playing) tools(false);else tools(true);},5000);}
+function see(){
+ const m=new Source(), v=screen_, run=++eye.run;
+ eye.on=true;eye.shot="";eye.live=false;eye.fails=eye.dry=eye.slow=0;eye.seen=false;ear.hurry=true;
+ v.disableRemotePlayback=true;v.muted=true;v.src=URL.createObjectURL(m);
+ m.addEventListener("sourceopen",()=>{URL.revokeObjectURL(v.src);if(eye.run!==run) return;eye.buf=m.addSourceBuffer(H264);eyeLoop(run);},{once:true});
+ v.onresize=()=>{if(v.videoWidth) document.body.style.setProperty("--ratio",Math.max(1,v.videoWidth/v.videoHeight));};
+ /* این پخش باید از خود ضربهٔ کاربر شروع شود. */
+ v.play().catch(()=>{});
+ $("cinema").hidden=false;document.body.classList.add("watch");tools(false);
+ $("wide").hidden=!document.documentElement.requestFullscreen;
+ if(!ear.on&&s.audios.length) hear();
+ show();}
+function blind(){
+ if(!eye.on) return;
+ eye.on=false;eye.run++;if(eye.cut) eye.cut.abort();
+ screen_.removeAttribute("src");screen_.load();eye.buf=null;
+ $("cinema").hidden=$("wide").hidden=true;document.body.classList.remove("watch","tools");
+ if(document.fullscreenElement) document.exitFullscreen();
+ $("eye").classList.remove("on");draw();}
+function eyeSheet(){
+ const names={480:"سبک",720:"خوب",1080:"بیشترین"}, notes={480:"برای وای‌فای یا کامپیوتر کند",720:"",1080:"کامپیوتر بیشتر کار می‌کند"};
+ const rows=HEIGHTS.map(h=>row(names[h]+"، "+fa(h),(eye.height===h?"✓ ":"")+notes[h],eye.height===h,()=>{eye.height=h;eye.slow=0;eye.seen=false;try{localStorage.height=h;}catch{}close_();}));
+ rows.push(row("بستن تصویر","",false,()=>{blind();close_();}));
+ $("list").replaceChildren(...rows);}
+$("eye").onclick=()=>{
+ if(eye.on){open_("eye","کیفیت تصویر");return eyeSheet();}
+ const no=!s.ears?"فیلم وب فقط روی کامپیوتر دیده می‌شود.":!Source||!Source.isTypeSupported(H264)?"مرورگر این گوشی نمی‌تواند تصویر را پخش کند. آیفون به iOS ۱۷٫۱ یا تازه‌تر نیاز دارد.":"";
+ if(no){open_("eye","تصویر در گوشی");return say(no);}
+ see();};
+$("cinema").onclick=()=>tools(true);
+$("main").addEventListener("click",e=>{const on=document.body.classList.contains("tools");if(on) tools(e.target!==$("main")||false);});
+$("wide").onclick=async e=>{e.stopPropagation();
+ if(document.fullscreenElement) return document.exitFullscreen();
+ try{await document.documentElement.requestFullscreen();await screen.orientation.lock("landscape");}catch{}};
+
 addEventListener("pagehide",()=>{if(ear.on) fetch("/do",{method:"POST",headers:{"X-Maka-Key":key},body:JSON.stringify({do:"hush",who:ear.who}),keepalive:true});});
 
 const sleep=t=>new Promise(r=>setTimeout(r,t));

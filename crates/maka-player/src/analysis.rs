@@ -186,14 +186,15 @@ impl Reader {
         self.command(&["loadfile", file, "replace"])
     }
 
-    fn observe_duration(&self) -> Result<(), String> {
+    /// تغییرهای این عدد در [`Self::listen`] گفته می‌شود؛ هر خواننده فقط یک عدد را دنبال می‌کند.
+    pub(crate) fn observe(&self, name: &std::ffi::CStr) -> Result<(), String> {
         self.check(unsafe {
-            (self.api.observe_property)(self.raw, 0, c"duration".as_ptr(), sys::FORMAT_DOUBLE)
+            (self.api.observe_property)(self.raw, 0, name.as_ptr(), sys::FORMAT_DOUBLE)
         })
     }
 
     /// انتظار کوتاه برای رویداد بعدی.
-    pub(crate) fn listen(&self, seconds: f64, duration: &mut f64) -> Heard {
+    pub(crate) fn listen(&self, seconds: f64, number: &mut f64) -> Heard {
         let event = unsafe { &*(self.api.wait_event)(self.raw, seconds) };
         match event.event_id {
             sys::EVENT_FILE_LOADED => Heard::Loaded,
@@ -214,7 +215,7 @@ impl Reader {
             sys::EVENT_PROPERTY_CHANGE => {
                 let property = unsafe { &*event.data.cast::<sys::MpvEventProperty>() };
                 if property.format == sys::FORMAT_DOUBLE {
-                    *duration = unsafe { *property.data.cast::<f64>() };
+                    *number = unsafe { *property.data.cast::<f64>() };
                 }
                 Heard::Nothing
             }
@@ -356,7 +357,7 @@ fn read_frames(
         ("video-timing-offset", "0"),
     ])?;
     let painter = Painter::new(&reader)?;
-    reader.observe_duration()?;
+    reader.observe(c"duration")?;
     reader.open(file)?;
     let mut duration = 0.0;
     let size = (THUMB_WIDTH, THUMB_WIDTH * 9 / 16);
