@@ -1911,7 +1911,8 @@ impl PlayerWindow {
             .borrow()
             .as_ref()
             .is_some_and(|r| status.position - status.subtitle_delay > r.end + 0.25);
-        if finished {
+        // جای فیلم تا رسیدن پرش، جای قبلی است و تکرار را زود تمام می‌کرد.
+        if finished && !player.is_jumping() {
             self.end_replay();
         }
         if self.ui.get_controls_shown() || self.hover.get().is_some() {

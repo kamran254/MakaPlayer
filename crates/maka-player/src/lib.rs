@@ -320,6 +320,7 @@ pub struct Poll {
 #[derive(Debug, Clone, Copy)]
 struct Aim {
     target: f64,
+    since: Instant,
     /// وقتی mpv گفت پرش تمام شده است
     arrived: Option<Instant>,
     tries: u8,
@@ -328,12 +329,15 @@ struct Aim {
 impl Aim {
     const WATCH: Duration = Duration::from_millis(1500);
     const TRIES: u8 = 3;
+    /// پرشی که mpv نپذیرفته، بیشتر از این منتظر نمی‌ماند.
+    const PATIENCE: Duration = Duration::from_secs(3);
     /// پیشرفت عادی پخش از این بیشتر جلو نمی‌افتد.
     const SLACK: f64 = 0.4;
 
     fn new(target: f64, tries: u8) -> Self {
         Self {
             target,
+            since: Instant::now(),
             arrived: None,
             tries,
         }
@@ -523,6 +527,12 @@ impl Player {
         let target = seconds.max(0.0);
         self.aim.set(Some(Aim::new(target, 0)));
         self.command(&["seek", &target.to_string(), "absolute+exact"])
+    }
+
+    /// پرش هنوز تمام نشده و جای فیلم در [`Player::status`] شاید مال پیش از آن باشد.
+    pub fn is_jumping(&self) -> bool {
+        let aim = self.aim.get();
+        aim.is_some_and(|a| a.arrived.is_none() && a.since.elapsed() < Aim::PATIENCE)
     }
 
     /// با هر جای تازهٔ فیلم صدا زده می‌شود.
