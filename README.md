@@ -52,6 +52,10 @@ Every shortcut can be changed in the shortcuts menu (K), to a key, a mouse butto
 | V، B | زیرنویس بعدی، زبان بعدی صدا / Next subtitle, next audio language |
 | Y | هماهنگ کردن زیرنویس با صدا، یا برگرداندن آن / Sync the subtitle to the audio, or undo it |
 | T، L، G، K | زیرنویس و زبان، فهرست، تنظیمات، میان‌برها / Tracks, playlist, settings, shortcuts |
+| E | همین جمله به زبان دیگر / Replay the line in the other language |
+| J | رد کردن تیتراژ، و دوباره همان کلید برای برگشت / Skip the titles, press again to go back |
+| C | گفت‌وگوی همیشه واضح / Always-clear dialogue |
+| X | تا این‌جا چه شد؟ / The story so far |
 | H | کنترل با گوشی / Phone remote |
 | O، Ctrl+O | پخش از وب، باز کردن فایل / Play from the web, open a file |
 | Esc | یک قدم به عقب / One step back |
@@ -62,9 +66,27 @@ Every shortcut can be changed in the shortcuts menu (K), to a key, a mouse butto
 
 The player listens for speech in the film. If a text subtitle is early, late, or made for a version with another frame rate, it is corrected, but only when the result is certain. A short notice says so and Y undoes it. It works for local files and subtitles of at least 24 lines, runs entirely on this computer, and can be turned off in the settings.
 
+### رد کردن تیتراژ و گفت‌وگوی واضح / Title skipping and clear dialogue
+
+وقتی قسمت‌های یک سریال در یک پوشه باشند، برنامه صدای آن‌ها را با هم مقایسه می‌کند و آهنگ تکراری اول و آخر را پیدا می‌کند. دکمهٔ «رد کردن تیتراژ» همان‌جا روی فیلم و روی گوشی دیده می‌شود، و در تنظیمات می‌شود کاری کرد که خودش رد شود. برای قسمت‌های ۵ تا ۱۰۰ دقیقه‌ای کار می‌کند.
+
+«گفت‌وگوی همیشه واضح» حرف‌های آرام را بلندتر می‌کند و انفجار و موسیقی بلند را پیش از رسیدن پایین می‌آورد. چون فیلم از قبل شنیده شده، صدا یک‌دفعه بالا و پایین نمی‌پرد. برای فیلم‌های روی کامپیوتر کار می‌کند، و صدای گوشی هم همان است.
+
+When the episodes of a series sit in one folder, the player compares their sound, finds the shared opening and closing music, and offers to skip it, on screen and on the phone, or by itself if you turn that on. Always-clear dialogue raises quiet speech and lowers explosions and loud music before they arrive, on the computer and on the phone. Both work for local files, on this computer.
+
+### تا این‌جا چه شد؟ / The story so far
+
+وقتی فیلم نیمه‌کاره‌ای را بعد از چند ساعت ادامه می‌دهید، دکمهٔ «تا این‌جا چه شد؟» روی فیلم می‌آید. برنامه چند لحظهٔ مهم از همان بخشی را که دیده‌اید پشت سر هم نشان می‌دهد، حداکثر حدود یک دقیقه، و به همان‌جا برمی‌گردد. چیزی از ادامهٔ فیلم لو نمی‌رود. لحظه‌ها از روی گفت‌وگو و بلندی صدا انتخاب می‌شوند. کلید جلو تکهٔ بعد را می‌آورد و X هر وقت خواستید آن را شروع یا تمام می‌کند. فقط برای فیلم‌های روی کامپیوتر است.
+
+When you return to a half-watched film after a few hours, the player offers to play a few key moments from the part you have already seen, about a minute at most, then goes back to where you were. Nothing ahead is spoiled. Moments are chosen from the dialogue and the loudness of the sound. Local files only.
+
 ### کنترل با گوشی / Phone remote
 
 در منوی «گوشی» (H) روشن می‌شود. دوربین گوشی را روی کد بگیرید تا صفحهٔ کنترل در مرورگر باز شود: پخش، صدا، نقشهٔ فیلم، زبان صدا و زیرنویس، «چی گفت؟» و پیدا کردن صحنه با نوشتن یک جمله. نصب برنامه و اینترنت لازم نیست؛ فقط گوشی و کامپیوتر باید به یک شبکه وصل باشند. تا روشنش نکنید هیچ درگاهی باز نمی‌شود، فقط نشانی‌های شبکهٔ داخلی پذیرفته می‌شوند، و هر فرمان باید کلیدِ داخل کد را داشته باشد. ارتباط HTTP ساده و بدون رمزنگاری است، پس روی وای‌فای عمومی روشنش نکنید. در ویندوز، کنترل با گوشی فقط در همان شبکه‌ای باز است که روشنش کرده‌اید و در وای‌فای دیگر بسته می‌ماند. «کد تازه» گوشی‌های قبلی را قطع می‌کند.
+
+#### گوشی به‌جای هدفون / Phone as headphones
+
+«صدا در گوشی» را در صفحهٔ گوشی بزنید تا صدای فیلم از هدفون همان گوشی شنیده شود و کامپیوتر ساکت بماند. چند نفر می‌توانند هم‌زمان گوش بدهند و هر کدام زبان خودشان را انتخاب کنند. گوشی ساعت فیلم را دنبال می‌کند تا صدا با تصویر یکی بماند؛ اگر هدفون بلوتوث تأخیر دارد، با «زودتر» و «دیرتر» درستش کنید. اگر گوشی وسط پخش قطع شود، فیلم می‌ایستد تا بلندگو ناگهان روشن نشود. فقط برای فیلم‌های روی دیسک است، نه فیلم وب.
 
 Turn it on in the phone menu (H) and point the phone's camera at the code. The remote opens in the browser, with no app and no internet; both devices only need to be on the same network. No port is open until you turn it on, only private network addresses are accepted, and every command needs the key in the code. Traffic is plain, unencrypted HTTP, so don't use it on public Wi-Fi. On Windows the remote only opens in the network where you turned it on. A new code disconnects earlier phones.
 

@@ -77,7 +77,7 @@ pub fn respond(mut stream: &TcpStream, status: u16, kind: &str, body: &[u8]) -> 
          Cache-Control: {cache}\r\nConnection: close\r\nX-Content-Type-Options: nosniff\r\n\
          Referrer-Policy: no-referrer\r\nContent-Security-Policy: default-src 'none'; \
          style-src 'unsafe-inline'; script-src 'unsafe-inline'; font-src 'self'; \
-         connect-src 'self'; img-src data:; frame-ancestors 'none'\r\n\r\n",
+         connect-src 'self'; img-src data:; media-src blob:; frame-ancestors 'none'\r\n\r\n",
         body.len()
     );
     stream.write_all(head.as_bytes())?;

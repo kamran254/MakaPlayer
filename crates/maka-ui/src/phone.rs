@@ -13,6 +13,7 @@ use serde_json::{Value, json};
 use slint::{Image, Rgba8Pixel, SharedPixelBuffer, Timer, TimerMode};
 
 use crate::app::{self, change_settings, save_quietly, settings};
+use crate::ears::{Quiet, Speaker};
 use crate::labels::persian;
 use crate::window::PlayerWindow;
 
@@ -26,7 +27,7 @@ const MOST_LINES: usize = 60;
 const QUIET: usize = 3;
 
 /// کارهایی که از گوشی معنی دارند؛ باز کردن فایل و منوها جزو آن‌ها نیست.
-const ALLOWED: [Action; 15] = [
+const ALLOWED: [Action; 18] = [
     Action::PlayPause,
     Action::Back,
     Action::Forward,
@@ -34,6 +35,9 @@ const ALLOWED: [Action; 15] = [
     Action::FarForward,
     Action::Mute,
     Action::WhatWasSaid,
+    Action::OtherLanguage,
+    Action::SkipTitles,
+    Action::Recap,
     Action::PreviousLine,
     Action::NextLine,
     Action::Fullscreen,
@@ -50,6 +54,8 @@ struct Phone {
     /// نشانی‌ای که کدش نشان داده می‌شود.
     shown: usize,
     said: Said,
+    speaker: Speaker,
+    quiet: Quiet,
     connected: usize,
     /// آخرین چیزی که از شبکه‌ها دیده شده؛ `None` یعنی هنوز نگاه نشده است.
     hosts: Option<Vec<Host>>,
@@ -93,7 +99,13 @@ pub fn refresh() {
 }
 
 pub fn stop() {
-    drop(PHONE.take());
+    if let Some(mut phone) = PHONE.take() {
+        phone.quiet.release();
+        let speaker = phone.speaker.clone();
+        speaker.follow(None);
+        drop(phone);
+        speaker.close();
+    }
 }
 
 pub fn toggle() {
@@ -127,7 +139,8 @@ fn start() -> io::Result<Phone> {
         key = maka_remote::new_key()?;
         save_quietly(|s| s.phone_key.clone_from(&key));
     }
-    let server = Server::start(&key, |command, answer| {
+    let speaker = Speaker::default();
+    let server = Server::start(&key, speaker.clone(), |command, answer| {
         // پنجره‌ها فقط در نخ رابط در دسترس‌اند.
         let _ = slint::invoke_from_event_loop(move || obey(&command, &answer));
     })?;
@@ -137,6 +150,8 @@ fn start() -> io::Result<Phone> {
     Ok(Phone {
         links: Vec::new(),
         server,
+        speaker,
+        quiet: Quiet::default(),
         shown: 0,
         said: Said {
             state: Value::Null,
@@ -205,6 +220,8 @@ fn tick() {
         let phone = phone.as_mut()?;
         let connected = phone.server.phones();
         let moved = phone.look();
+        phone.speaker.follow(window.as_ref());
+        phone.quiet.watch(&phone.server, window.as_ref());
         phone.publish(window.as_ref(), connected > 0);
         let before = std::mem::replace(&mut phone.connected, connected);
         (moved || before != connected).then_some((before, connected))
@@ -258,6 +275,7 @@ impl Phone {
             |w| w.state_for_phone(),
         );
         state["map"] = json!(said.map_id);
+        state["heard"] = json!(self.quiet.is_on());
         let expected = said.at + said.when.elapsed().as_secs_f64() * pace;
         if state != said.state || (at - expected).abs() > DRIFT {
             said.state.clone_from(&state);
@@ -301,6 +319,13 @@ fn obey(command: &str, answer: &Sender<String>) {
             if let Some(id) = command["id"].as_i64() {
                 window.choose_track(TrackKind::Subtitle, (id > 0).then_some(id));
             }
+        }
+        Some("hush") => {
+            PHONE.with_borrow(|phone| {
+                if let (Some(phone), Some(who)) = (phone, command["who"].as_str()) {
+                    phone.server.forget_listener(who);
+                }
+            });
         }
         Some("find") => {
             let (title, lines) = window.lines_like(command["text"].as_str().unwrap_or_default());
@@ -347,7 +372,7 @@ pub fn show() {
         (_, None, _) if strange => "این شبکه تازه است و کنترل با گوشی در آن بسته ماند. اگر شبکهٔ خودتان است، یک بار خاموش و روشنش کنید.".to_owned(),
         (_, None, _) => "این کامپیوتر به شبکهٔ خانه وصل نیست. وقتی وصل شود، کد همین‌جا می‌آید.".to_owned(),
         (_, _, 0) => "دوربین گوشی را روی کد بگیرید و پیوند را باز کنید. اگر ویندوز دربارهٔ شبکه پرسید، اجازه بدهید.".to_owned(),
-        (_, _, n) => persian(&format!("{n} گوشی وصل است.")),
+        (_, _, n) => persian(&format!("{n} گوشی وصل است. با دکمهٔ «صدا در گوشی»، صدای فیلم از هدفون گوشی شنیده می‌شود.")),
     };
     for window in app::windows() {
         window.show_phone(

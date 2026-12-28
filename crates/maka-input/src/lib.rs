@@ -45,6 +45,7 @@ actions! {
     Quieter, "quieter", "صدا آرام‌تر", ["WheelDown", "ArrowDown"];
     Mute, "mute", "قطع و وصل صدا", ["KeyM"];
     WhatWasSaid, "what-was-said", "چی گفت؟", ["MouseMiddle", "KeyR"];
+    OtherLanguage, "other-language", "همین جمله به زبان دیگر", ["KeyE"];
     PreviousLine, "previous-line", "جملهٔ قبل", ["MouseBack", "Comma"];
     NextLine, "next-line", "جملهٔ بعد", ["MouseForward", "Period"];
     Fullscreen, "fullscreen", "تمام‌صفحه", ["DoubleClick", "Enter"];
@@ -52,9 +53,12 @@ actions! {
     Slower, "slower", "کندتر", ["BracketLeft"];
     Faster, "faster", "تندتر", ["BracketRight"];
     NextMood, "next-mood", "حالت بعدی صدا", ["KeyN"];
+    ClearSpeech, "clear-speech", "گفت‌وگوی همیشه واضح", ["KeyC"];
     NextSubtitle, "next-subtitle", "زیرنویس بعدی", ["KeyV"];
     SyncSubtitle, "sync-subtitle", "هماهنگ کردن زیرنویس با صدا", ["KeyY"];
     NextAudio, "next-audio", "زبان بعدی صدا", ["KeyB"];
+    SkipTitles, "skip-titles", "رد کردن تیتراژ", ["KeyJ"];
+    Recap, "recap", "تا این‌جا چه شد؟", ["KeyX"];
     PreviousVideo, "previous-video", "ویدئوی قبلی", ["PageUp"];
     NextVideo, "next-video", "ویدئوی بعدی", ["PageDown"];
     Sound, "sound", "منوی صدا", ["KeyS"];

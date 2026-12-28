@@ -383,6 +383,13 @@ export component SidePanel {
                     height: self.preferred-height;
                     padding-bottom: 18px * Theme.k;
                     spacing: 8px * Theme.k;
+                    Rectangle { height: 6px * Theme.k; }
+                    Switch {
+                        text: "گفت‌وگوی همیشه واضح";
+                        note: "حرف‌ها یک‌اندازه شنیده می‌شوند و انفجار و موسیقی از آن‌ها جلو نمی‌زند.";
+                        checked: Player.clear-speech;
+                        toggled => { Player.toggle-clear-speech(); }
+                    }
                     Heading { text: "حالت آماده"; }
                     Segment {
                         options: ["ساده", "گفت‌وگو", "شب", "سینما"];
@@ -696,6 +703,17 @@ export component SidePanel {
                         selected: entry.selected;
                         clicked => { Player.choose-audio(entry.id); }
                     }
+                    if Player.audios.length > 1: Rectangle {
+                        height: 64px * Theme.k;
+                        Button {
+                            x: 8px * Theme.k;
+                            y: 8px * Theme.k;
+                            width: parent.width - 16px * Theme.k;
+                            text: "همین جمله به زبان دیگر";
+                            filled: true;
+                            clicked => { Player.run("other-language"); }
+                        }
+                    }
                     Stepper {
                         text: "زمان";
                         value: Player.audio-delay;
@@ -818,6 +836,13 @@ export component SidePanel {
                         note: "زیرنویسی که جلو یا عقب باشد با حرف زدن بازیگرها میزان می‌شود.";
                         checked: Player.sync-subtitles;
                         toggled => { Player.toggle-sync-subtitles(); }
+                    }
+                    Heading { text: "سریال"; }
+                    Switch {
+                        text: "رد شدن خودکار از تیتراژ";
+                        note: "تیتراژ از مقایسهٔ صدای قسمت‌های همان پوشه پیدا می‌شود.";
+                        checked: Player.skip-titles;
+                        toggled => { Player.toggle-skip-titles(); }
                     }
                     Heading { text: "پخش از وب"; }
                     Switch {

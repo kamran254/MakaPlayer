@@ -3,12 +3,16 @@
 
 mod ai;
 mod app;
+mod ears;
 mod film;
 mod input;
 mod labels;
 mod phone;
+mod recap;
 mod single;
 mod sync;
+mod talk;
+mod titles;
 mod tuning;
 mod video;
 mod web;

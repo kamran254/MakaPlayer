@@ -94,6 +94,10 @@ pub struct Settings {
     pub subtitle_size: u32,
     /// هماهنگ کردن خودکار زیرنویس با گفتار فیلم
     pub sync_subtitles: bool,
+    /// رد شدن خودکار از تیتراژ سریال
+    pub skip_titles: bool,
+    /// بلندی گفت‌وگو ثابت بماند و سروصدا از آن جلو نزند
+    pub clear_speech: bool,
     /// بلندی صدا، ۰ تا ۱۰۰؛ برای بار بعد به یاد می‌ماند.
     pub volume: u32,
     /// بزرگ‌نمایی باکیفیت تصویر
@@ -129,6 +133,8 @@ impl Default for Settings {
             auto_add_folder_videos: true,
             subtitle_size: 100,
             sync_subtitles: true,
+            skip_titles: false,
+            clear_speech: false,
             volume: 90,
             fine_scaling: false,
             debanding: false,
@@ -198,6 +204,8 @@ impl Settings {
         }
         for (name, field) in [
             ("sync_subtitles", &mut settings.sync_subtitles),
+            ("skip_titles", &mut settings.skip_titles),
+            ("clear_speech", &mut settings.clear_speech),
             ("fine_scaling", &mut settings.fine_scaling),
             ("debanding", &mut settings.debanding),
             ("ai", &mut settings.ai),

@@ -3,6 +3,9 @@
 //! زنجیرهٔ فیلترها یک بار ساخته می‌شود ([`Sound::graph`]) و بعد فقط عددهای آن عوض می‌شوند
 //! ([`Sound::commands`])، تا صدا هنگام کشیدن دستگیره‌ها قطع نشود.
 
+pub mod echo;
+pub mod ride;
+
 pub const BANDS: [u32; 10] = [31, 62, 125, 250, 500, 1000, 2000, 4000, 8000, 16000];
 /// بیشترین کم یا زیاد کردن هر باند، بر حسب دسی‌بل.
 pub const BAND_LIMIT: f32 = 12.0;
@@ -10,7 +13,8 @@ pub const BAND_LIMIT: f32 = 12.0;
 /// زنجیره در حالت خنثی. هر فیلتر با نام کاملش، مثل `lowshelf@bass`، فرمان می‌گیرد.
 ///
 /// محدودکنندهٔ آخر نمی‌گذارد صدای تقویت‌شده بشکند.
-const GRAPH: &str = "highpass@cut=f=20,\
+const GRAPH: &str = "volume@ride=volume=1,\
+highpass@cut=f=20,\
 lowshelf@mud=f=220:g=0,\
 equalizer@speech1=f=1700:t=q:w=0.9:g=0,\
 equalizer@speech2=f=3300:t=q:w=1.1:g=0,\

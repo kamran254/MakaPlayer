@@ -12,7 +12,7 @@ use maka_audio::{Mood, Sound};
 use maka_core::{OpenSource, PlaybackState, WindowId, always_on_top};
 use maka_input::{Action, Bindings, input_label};
 use maka_library::{Playlist, VIDEO_EXTENSIONS, display_name, title_name};
-use maka_player::{Analysis, Finding, Player, PlayerError, Track, TrackKind};
+use maka_player::{Analysis, Finding, Player, PlayerError, SoundClock, Track, TrackKind};
 use maka_settings::{
     AlwaysOnTop, Film as Memory, OpenMode, SUBTITLE_SIZES, Settings, default_settings_path,
 };
@@ -28,6 +28,7 @@ use slint::{
 
 use crate::ai::{Ai, Card};
 use crate::app::{self, change_settings, settings};
+use crate::ears::can_be_heard;
 use crate::film::{Film, MapView, SCENES};
 use crate::input::Input;
 use crate::labels::{
@@ -35,7 +36,10 @@ use crate::labels::{
     track_label,
 };
 use crate::phone;
+use crate::recap::{Recap, today};
 use crate::sync::Sync;
+use crate::talk::Talk;
+use crate::titles::Titles;
 use crate::tuning::{Tuning, curve, mood_name};
 use crate::video::{Video, View};
 use crate::web::{self, Web, is_web, playback_error};
@@ -84,6 +88,8 @@ struct Replay {
     end: f64,
     /// زیرنویس خاموش بوده و فقط برای این جمله روشن شده است.
     peeked: bool,
+    /// صدایی که بعد از شنیدن جمله به زبان دیگر باید برگردد
+    home: Option<i64>,
 }
 
 pub struct PlayerWindow {
@@ -102,6 +108,9 @@ pub struct PlayerWindow {
 
     pub film: RefCell<Film>,
     pub sync: Sync,
+    pub titles: Titles,
+    pub talk: Talk,
+    pub recap: Recap,
     analysis: RefCell<Option<Analysis>>,
     /// با باز شدن فیلم بعدی، یافته‌های فیلم قبلی دور ریخته می‌شود.
     pub generation: Cell<u64>,
@@ -173,6 +182,9 @@ impl PlayerWindow {
             tracks: RefCell::default(),
             film: RefCell::default(),
             sync: Sync::default(),
+            titles: Titles::default(),
+            talk: Talk::default(),
+            recap: Recap::default(),
             analysis: RefCell::new(None),
             generation: Cell::new(0),
             reading: RefCell::default(),
@@ -585,6 +597,12 @@ impl PlayerWindow {
         model.on_toggle_sync_subtitles(|| {
             change_settings(|s| s.sync_subtitles = !s.sync_subtitles);
         });
+        model.on_toggle_skip_titles(|| {
+            change_settings(|s| s.skip_titles = !s.skip_titles);
+        });
+        model.on_toggle_clear_speech(|| {
+            change_settings(|s| s.clear_speech = !s.clear_speech);
+        });
         model.on_toggle_fine_scaling(|| {
             change_settings(|s| s.fine_scaling = !s.fine_scaling);
         });
@@ -690,7 +708,8 @@ impl PlayerWindow {
                 };
                 self.osd(icon, text, None);
             }
-            Action::WhatWasSaid if has_file => self.say_again(),
+            Action::WhatWasSaid if has_file => self.say_again(None),
+            Action::OtherLanguage if has_file => self.say_in_other_language(),
             Action::PreviousLine if has_file => self.step_line(false),
             Action::NextLine if has_file => self.step_line(true),
             Action::Fullscreen => self.set_fullscreen(!self.ui.get_fullscreen()),
@@ -706,6 +725,9 @@ impl PlayerWindow {
             Action::NextSubtitle if has_file => self.next_subtitle(),
             Action::NextAudio if has_file => self.next_audio(),
             Action::SyncSubtitle if has_file => self.toggle_sync(),
+            Action::SkipTitles if has_file => self.skip_title(),
+            Action::Recap if has_file => self.toggle_recap(),
+            Action::ClearSpeech => self.toggle_talk(),
             Action::PreviousVideo => self.go(|list| list.go_previous().is_some()),
             Action::NextVideo => self.go(|list| list.go_next().is_some()),
             Action::OpenFile => self.ask_for_files(),
@@ -723,10 +745,13 @@ impl PlayerWindow {
             Action::PlayPause
             | Action::FromStart
             | Action::WhatWasSaid
+            | Action::OtherLanguage
             | Action::PreviousLine
             | Action::NextLine
             | Action::NextSubtitle
             | Action::SyncSubtitle
+            | Action::SkipTitles
+            | Action::Recap
             | Action::NextAudio => {}
         }
     }
@@ -790,6 +815,9 @@ impl PlayerWindow {
         let Some(player) = &self.player else { return };
         let status = player.status();
         if self.is_empty() || status.duration <= 0.0 {
+            return;
+        }
+        if self.step_recap(by > 0.0) {
             return;
         }
         self.end_replay();
@@ -997,6 +1025,8 @@ impl PlayerWindow {
             "replay": self.model().get_replaying(),
             "line": line.map_or("", |l| l.text.as_str()),
             "now": is_now,
+            "skip": self.model().get_skip().as_str(),
+            "ears": can_be_heard(&self.address.borrow()),
             "audios": tracks(TrackKind::Audio),
             "subtitles": tracks(TrackKind::Subtitle),
         });
@@ -1005,6 +1035,14 @@ impl PlayerWindow {
             status.position,
             if playing { status.speed } else { 0.0 },
         )
+    }
+
+    /// نام یکتای فیلم باز، ساعت صدایش و فایلش؛ `None` یعنی صدایی برای گوشی نیست.
+    pub fn sound_for_phone(&self) -> Option<(String, SoundClock, String)> {
+        let address = self.address.borrow().clone();
+        let player = self.player.as_ref().filter(|_| can_be_heard(&address))?;
+        let film = format!("{}-{}", self.id, self.generation.get());
+        Some((film, player.clock(), address))
     }
 
     pub fn show_phone(&self, on: bool, code: Image, address: &str, more: bool, note: &str) {
@@ -1028,7 +1066,16 @@ impl PlayerWindow {
             .map_or(0.0, |p| p.status().subtitle_delay)
     }
 
-    fn position(&self) -> f64 {
+    pub fn go_to(&self, seconds: f64) {
+        self.end_replay();
+        self.run(|p| p.seek_exactly(seconds));
+    }
+
+    pub fn speed(&self) -> f64 {
+        self.speed.get()
+    }
+
+    pub fn position(&self) -> f64 {
         self.player.as_ref().map_or(0.0, |p| p.status().position)
     }
 
@@ -1053,8 +1100,26 @@ impl PlayerWindow {
         }
     }
 
+    /// آخرین جمله با صدای زبان دیگر فیلم؛ بعد از جمله صدای قبلی برمی‌گردد.
+    fn say_in_other_language(&self) {
+        let home = self.replay.borrow().as_ref().and_then(|r| r.home);
+        let tracks = self.tracks_of(TrackKind::Audio);
+        let own = tracks
+            .iter()
+            .find(|t| home.map_or(t.selected, |id| t.id == id));
+        match own.and_then(|own| other_voice(&tracks, own)) {
+            Some(other) if self.player.as_ref().is_some_and(|p| p.status().one_way) => {
+                // لینکی که وسط پخش عوض نمی‌شود؛ خود choose_track دلیلش را می‌گوید.
+                self.choose_track(TrackKind::Audio, Some(other.id));
+            }
+            Some(other) => self.say_again(Some(other)),
+            None => self.osd("language", "این فیلم صدای زبان دیگری ندارد", None),
+        }
+    }
+
     /// آخرین جمله را دوباره، کندتر و روشن‌تر پخش می‌کند؛ بار دوم یک جمله عقب‌تر.
-    fn say_again(&self) {
+    fn say_again(&self, voice: Option<&Track>) {
+        self.drop_recap();
         let delay = self.subtitle_delay();
         let now = self.position() - delay;
         let film = self.film.borrow();
@@ -1088,10 +1153,25 @@ impl PlayerWindow {
             Some(replay) => replay.peeked,
             None => !shown,
         };
-        self.replay.replace(Some(Replay { start, end, peeked }));
+        // صدای خود بیننده، چه الان پخش شود و چه برای جملهٔ قبلی عوض شده باشد.
+        let away = self.replay.borrow().as_ref().and_then(|r| r.home);
+        let playing = self.tracks_of(TrackKind::Audio);
+        let own = away.or_else(|| playing.iter().find(|t| t.selected).map(|t| t.id));
+        let home = voice.and(own);
+        // دوبله گاهی کمی بعد از زیرنویس تمام می‌شود.
+        let end = if voice.is_some() { end + 0.6 } else { end };
+        self.replay.replace(Some(Replay {
+            start,
+            end,
+            peeked,
+            home,
+        }));
         self.model().set_replaying(true);
         self.build_sound();
         self.run(|p| {
+            if let Some(id) = voice.map(|t| t.id).or(away) {
+                p.peek_audio(id)?;
+            }
             p.set_speed(REPLAY_SPEED * self.speed.get())?;
             p.set_subtitle_size(f64::from(settings().subtitle_size) * 1.35)?;
             if !blind {
@@ -1103,10 +1183,18 @@ impl PlayerWindow {
             p.seek_exactly(start + delay - LEAD_IN)?;
             p.play()
         });
-        self.osd("say", "چی گفت؟", None);
+        match voice {
+            Some(voice) => {
+                let at = playing.iter().position(|t| t.id == voice.id);
+                let label = short_label(voice, at.unwrap_or(0) + 1);
+                self.osd("language", &format!("همین جمله: {label}"), None);
+            }
+            None => self.osd("say", "چی گفت؟", None),
+        }
     }
 
-    fn end_replay(&self) {
+    pub fn end_replay(&self) {
+        self.drop_recap();
         let Some(replay) = self.replay.take() else {
             return;
         };
@@ -1115,6 +1203,9 @@ impl PlayerWindow {
             p.set_speed(self.speed.get())?;
             p.set_subtitle_size(settings().subtitle_size.into())?;
             p.set_second_subtitle(None)?;
+            if let Some(id) = replay.home {
+                p.peek_audio(id)?;
+            }
             if replay.peeked {
                 p.peek_subtitle(None)?;
             }
@@ -1234,9 +1325,9 @@ impl PlayerWindow {
     }
 
     /// ساختن زنجیره با عددهای کنونی؛ پیش از پرش یا باز شدن فیلم شنیده نمی‌شود.
-    fn build_sound(&self) {
+    pub fn build_sound(&self) {
         let sound = self.wanted_sound();
-        if sound.is_plain() && !self.sound_ready.get() {
+        if sound.is_plain() && !settings().clear_speech && !self.sound_ready.get() {
             return;
         }
         self.sound_ready.set(true);
@@ -1420,7 +1511,8 @@ impl PlayerWindow {
         {
             self.tune(|t| *t = Tuning::from_changes(&memory.tuning));
         }
-        let start = memory.and_then(|m| m.resume_at()).unwrap_or(0.0);
+        let start = memory.as_ref().and_then(Memory::resume_at).unwrap_or(0.0);
+        self.offer_recap(start, memory.map_or(0, |m| m.seen), address);
         self.build_sound();
         if is_web(address) {
             self.open_from_web(address, start);
@@ -1451,6 +1543,8 @@ impl PlayerWindow {
         self.film.replace(Film::default());
         self.dialogue_tracks.set((None, None));
         self.forget_sync();
+        self.forget_titles();
+        self.forget_talk();
         self.tracks.borrow_mut().clear();
         self.hits.borrow_mut().clear();
         self.query.borrow_mut().clear();
@@ -1664,8 +1758,9 @@ impl PlayerWindow {
         }
         app::remember(Memory {
             address,
-            position: status.position,
+            position: self.recap.home().unwrap_or(status.position),
             duration: status.duration,
+            seen: today(),
             tuning: self.tuning.borrow().changes(),
         });
     }
@@ -1725,6 +1820,8 @@ impl PlayerWindow {
                 if let Some(this) = weak.upgrade() {
                     this.run(Player::begin);
                     this.study();
+                    let duration = this.player.as_ref().map_or(0.0, |p| p.status().duration);
+                    this.look_for_titles(duration);
                     this.mention_languages();
                 }
             });
@@ -1803,7 +1900,7 @@ impl PlayerWindow {
         self.read_dialogue();
     }
 
-    fn tick(&self) {
+    fn tick(self: &Rc<Self>) {
         let Some(player) = &self.player else { return };
         let status = player.status();
         let model = self.model();
@@ -1814,12 +1911,14 @@ impl PlayerWindow {
             .borrow()
             .as_ref()
             .is_some_and(|r| status.position - status.subtitle_delay > r.end + 0.25);
-        if finished {
+        // جای فیلم تا رسیدن پرش، جای قبلی است و تکرار را زود تمام می‌کرد.
+        if finished && !player.is_jumping() {
             self.end_replay();
         }
         if self.ui.get_controls_shown() || self.hover.get().is_some() {
             self.show_map();
         }
+        self.watch_titles(status.position, status.state == PlaybackState::Playing);
         self.place_subtitles();
         let stage = self.stage();
         let frame = self.film_frame(stage);
@@ -1836,7 +1935,7 @@ impl PlayerWindow {
         }
         if std::env::var_os("MAKA_STATS").is_some() {
             println!(
-                "window={} state={:?} t={:.2} dropped={} top={} speed={:.2} lines={} vol={} muted={} panel={:?} ring={} typing={} osd={:?} full={} ai={} tuning={:?}",
+                "window={} state={:?} t={:.2} dropped={} top={} speed={:.2} lines={} vol={} muted={} panel={:?} ring={} typing={} osd={:?} full={} ai={} tuning={:?} titles={} recap={} skip={:?}",
                 self.id,
                 status.state,
                 status.position,
@@ -1857,6 +1956,9 @@ impl PlayerWindow {
                 self.ui.get_fullscreen(),
                 self.ai.describe(),
                 self.tuning.borrow().changes(),
+                self.titles.describe(),
+                self.recap.describe(),
+                self.model().get_skip(),
             );
         }
     }
@@ -1926,6 +2028,8 @@ impl PlayerWindow {
             debanding,
             sites,
             sync_subtitles,
+            skip_titles,
+            clear_speech,
             ..
         } = settings();
         let model = self.model();
@@ -1937,6 +2041,9 @@ impl PlayerWindow {
         model.set_fine_scaling(fine_scaling);
         model.set_debanding(debanding);
         model.set_sync_subtitles(sync_subtitles);
+        model.set_skip_titles(skip_titles);
+        model.set_clear_speech(clear_speech);
+        self.refresh_talk();
         self.show_keys();
         self.show_sites(sites);
         self.refresh_ai();
@@ -2037,6 +2144,12 @@ impl Source {
 }
 
 /// فیلم‌هایی که هنوز باز شدنی‌اند، تازه‌ترین اول.
+/// صدایی به زبانی جز زبان `own`؛ صدای هم‌زبان معمولاً توضیح کارگردان است.
+fn other_voice<'a>(tracks: &'a [Track], own: &Track) -> Option<&'a Track> {
+    let mut others = tracks.iter().filter(|t| t.id != own.id);
+    others.find(|t| t.language.is_none() || t.language != own.language)
+}
+
 fn recent_films() -> Vec<Memory> {
     app::films()
         .into_iter()

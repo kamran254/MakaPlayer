@@ -84,6 +84,11 @@ impl Film {
         }
     }
 
+    /// دسی‌بل‌ها و فاصلهٔ زمانی آن‌ها
+    pub fn loudness(&self) -> (&[f32], f64) {
+        (&self.loudness, self.step)
+    }
+
     pub fn is_unknown(&self) -> bool {
         self.scenes.is_empty() && self.loudness.is_empty() && self.dialogue.is_empty()
     }

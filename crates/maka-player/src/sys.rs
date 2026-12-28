@@ -162,6 +162,8 @@ api! {
         fn(*mut MpvHandle, u64, *const *const c_char) -> c_int;
     set_property_async = b"mpv_set_property_async\0":
         fn(*mut MpvHandle, u64, *const c_char, c_int, *mut c_void) -> c_int;
+    get_property = b"mpv_get_property\0":
+        fn(*mut MpvHandle, *const c_char, c_int, *mut c_void) -> c_int;
     observe_property = b"mpv_observe_property\0":
         fn(*mut MpvHandle, u64, *const c_char, c_int) -> c_int;
     request_log_messages = b"mpv_request_log_messages\0":

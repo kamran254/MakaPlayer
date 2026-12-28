@@ -33,6 +33,10 @@ impl PlayerWindow {
         self.sync.speech.borrow_mut().extend(chances);
     }
 
+    pub fn with_speech<T>(&self, read: impl FnOnce(&[f32], f64) -> T) -> T {
+        read(&self.sync.speech.borrow(), self.sync.step.get())
+    }
+
     pub fn all_heard(&self) {
         self.sync.heard.set(true);
         self.sync_soon();

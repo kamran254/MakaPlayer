@@ -176,6 +176,13 @@ export component Main inherits Window {
             visible: Player.has-file;
         }
 
+        Rectangle {
+            background: black;
+            opacity: Player.curtain ? 1 : 0;
+            visible: self.opacity > 0;
+            animate opacity { duration: 180ms; easing: ease-in-out; }
+        }
+
         TouchArea {
             mouse-cursor: root.controls-shown ? default : none;
             clicked => { keys.focus(); root.stage-clicked(); }
@@ -350,6 +357,17 @@ export component Main inherits Window {
                     }
                 }
             }
+        }
+
+        if Player.skip != "" && Player.has-file: Button {
+            x: 24px * Theme.k;
+            y: parent.height - (root.controls-shown ? Theme.hud : 40px * Theme.k) - self.height - 12px * Theme.k;
+            animate y { duration: 220ms; easing: ease-out; }
+            height: 50px * Theme.k;
+            text: Player.skip;
+            icon: Player.skip-icon;
+            primary: true;
+            clicked => { Player.run("skip-titles"); }
         }
 
         // کنترل‌ها
