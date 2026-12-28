@@ -120,12 +120,28 @@ pub struct Settings {
     pub phone_key: String,
     /// شبکه‌هایی که بیننده کنترل با گوشی را در آن‌ها روشن کرده است
     pub phone_networks: Vec<String>,
+    /// دکمه‌های نوار پایین، از کنار دکمهٔ پخش
+    pub bar: Vec<String>,
     /// ورودی هر کار، فقط آن‌ها که با حالت اولیه فرق دارند.
     pub keys: BTreeMap<String, Vec<String>>,
 }
 
 /// بازهٔ مجاز [`Settings::subtitle_size`].
 pub const SUBTITLE_SIZES: std::ops::RangeInclusive<u32> = 50..=200;
+
+/// چیدمان اولیهٔ [`Settings::bar`].
+pub const DEFAULT_BAR: [&str; 10] = [
+    "what-was-said",
+    "tracks",
+    "audio",
+    "find",
+    "tune",
+    "enhance",
+    "playlist",
+    "settings",
+    "next-speed",
+    "far-view",
+];
 
 impl Default for Settings {
     fn default() -> Self {
@@ -148,6 +164,7 @@ impl Default for Settings {
             phone: false,
             phone_key: String::new(),
             phone_networks: Vec::new(),
+            bar: DEFAULT_BAR.map(str::to_owned).to_vec(),
             keys: BTreeMap::new(),
         }
     }

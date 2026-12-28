@@ -28,6 +28,7 @@ use slint::{
 
 use crate::ai::{Ai, Card};
 use crate::app::{self, change_settings, settings};
+use crate::bar::Bar;
 use crate::captions::Captions;
 use crate::ears::can_be_heard;
 use crate::film::{Film, MapView, SCENES};
@@ -112,6 +113,7 @@ pub struct PlayerWindow {
     pub titles: Titles,
     pub talk: Talk,
     pub captions: Captions,
+    pub bar: Bar,
     pub recap: Recap,
     analysis: RefCell<Option<Analysis>>,
     /// با باز شدن فیلم بعدی، یافته‌های فیلم قبلی دور ریخته می‌شود.
@@ -187,6 +189,7 @@ impl PlayerWindow {
             titles: Titles::default(),
             talk: Talk::default(),
             captions: Captions::default(),
+            bar: Bar::default(),
             recap: Recap::default(),
             analysis: RefCell::new(None),
             generation: Cell::new(0),
@@ -534,6 +537,7 @@ impl PlayerWindow {
                 (t.look.warm, t.look.saturation) = (0.0, 0.0);
             }),
             Panel::Enhance => this.tune(|t| (t.look.noise, t.look.sharp) = (0.0, 0.0)),
+            Panel::Bar => change_settings(|s| s.bar = Settings::default().bar),
             Panel::Keys => {
                 this.stop_recording();
                 this.model().set_keys_note("کلیدهای اولیه برگشتند.".into());
@@ -572,6 +576,11 @@ impl PlayerWindow {
         });
         on!(on_choose_caption_model, |this, index| this
             .choose_caption_model(index));
+        on!(on_resize_bar, |this, room| this.resize_bar(room));
+        on!(on_toggle_bar_button, |this, row| this
+            .toggle_bar_button(row));
+        on!(on_move_bar_button, |this, from, to| this
+            .move_bar_button(from, to));
         on!(on_save_captions, |this| this.save_captions());
         on!(on_record, |this, action, slot| this
             .start_recording(action, slot));
@@ -1907,6 +1916,7 @@ impl PlayerWindow {
         model.set_subtitles(ModelRc::new(VecModel::from(subtitles)));
         model.set_audios(ModelRc::new(VecModel::from(entries(TrackKind::Audio))));
         self.tracks.replace(tracks);
+        self.show_bar();
         self.read_dialogue();
         self.refresh_captions(false);
         self.show_captions();
@@ -1917,7 +1927,10 @@ impl PlayerWindow {
         let status = player.status();
         let model = self.model();
         model.set_position(status.position as f32);
-        model.set_duration(status.duration as f32);
+        if model.get_duration() != status.duration as f32 {
+            model.set_duration(status.duration as f32);
+            self.show_bar();
+        }
         let finished = self
             .replay
             .borrow()
@@ -2058,6 +2071,7 @@ impl PlayerWindow {
         model.set_skip_titles(skip_titles);
         model.set_clear_speech(clear_speech);
         self.refresh_talk();
+        self.show_bar_setup();
         self.show_keys();
         self.show_sites(sites);
         self.refresh_ai();
