@@ -11,6 +11,7 @@ export struct KeyEntry { title: string, first: string, second: string }
 
 // یک دکمهٔ نوار پایین؛ `text` فقط وقتی جا باشد پر است.
 export struct BarEntry { id: string, icon: string, title: string, text: string }
+export struct ModelOffer { name: string, about: string, size: string, time: string }
 export struct BarSwitch { icon: string, title: string, on: bool }
 
 export struct SoundValues { voice: float, level: float, bass: float }
@@ -83,6 +84,11 @@ export global Player {
     in property <string> caption-button;
     in property <int> caption-model;
     in property <bool> caption-savable;
+    // پرسش پیش از دانلود مدل: حجم، زمان و تأیید
+    in property <bool> offering;
+    in property <[ModelOffer]> offers;
+    in property <string> offer-note;
+    in property <bool> offer-ready;
     // نوشتهٔ دکمهٔ رد کردن تیتراژ؛ خالی یعنی الان تیتراژی نیست.
     in-out property <string> skip;
     in property <string> skip-icon: "next";
@@ -156,6 +162,7 @@ export global Player {
     callback toggle-clear-speech();
     callback choose-caption-model(int);
     callback save-captions();
+    callback answer-offer(bool);
     callback resize-bar(float);
     callback toggle-bar-button(int);
     callback move-bar-button(int, int);

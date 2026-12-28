@@ -186,6 +186,8 @@ impl PlayerWindow {
         let panel = self.ui.get_panel();
         if self.ui.get_ring() {
             self.close_ring();
+        } else if self.model().get_offering() {
+            self.answer_offer(false);
         } else if self.ui.get_more() {
             self.ui.set_more(false);
         } else if panel != Panel::None {

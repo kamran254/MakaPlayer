@@ -1,10 +1,10 @@
 import { Palette } from "std-widgets.slint";
 import { Theme, Fmt, Icons } from "theme.slint";
-import { Panel, Player, PlaylistEntry, TrackEntry, Hit, FilmEntry, KeyEntry, SoundValues, PictureValues, AiState, BarEntry, BarSwitch } from "model.slint";
-import { Icon, Button, Slider, Row, Scroll } from "widgets.slint";
+import { Panel, Player, PlaylistEntry, TrackEntry, Hit, FilmEntry, KeyEntry, SoundValues, PictureValues, AiState, BarEntry, BarSwitch, ModelOffer } from "model.slint";
+import { Icon, Button, Slider, Row, Scroll, Note } from "widgets.slint";
 import { SidePanel } from "panels.slint";
 
-export { Theme, Fmt, Panel, Player, PlaylistEntry, TrackEntry, Hit, FilmEntry, KeyEntry, SoundValues, PictureValues, AiState, BarEntry, BarSwitch }
+export { Theme, Fmt, Panel, Player, PlaylistEntry, TrackEntry, Hit, FilmEntry, KeyEntry, SoundValues, PictureValues, AiState, BarEntry, BarSwitch, ModelOffer }
 
 component Slot inherits VerticalLayout { alignment: center; }
 
@@ -699,5 +699,85 @@ export component Main inherits Window {
         animate x { duration: 200ms; easing: ease-out; }
         show(which) => { root.show-panel(which); }
         close => { root.show-panel(root.panel); }
+    }
+
+    // پیش از دانلود مدل، حجم و زمان گفته می‌شود و تصمیم با بیننده است.
+    if Player.offering: Rectangle {
+        background: #000000a0;
+        TouchArea { }
+        Rectangle {
+            width: min(480px * Theme.k, parent.width - 32px);
+            height: offer.preferred-height;
+            border-radius: 16px * Theme.k;
+            background: Theme.sheet;
+            border-width: 1px;
+            border-color: Theme.line;
+            offer := VerticalLayout {
+                padding: 24px * Theme.k;
+                spacing: 12px * Theme.k;
+                Text {
+                    text: "ساختن زیرنویس از صدا";
+                    color: Theme.ink;
+                    font-size: Theme.large;
+                    font-weight: 700;
+                    horizontal-alignment: right;
+                }
+                Note {
+                    text: "برای شنیدن حرف‌های فیلم، یک بار باید مدلی دانلود شود. بعد از آن اینترنت لازم نیست و صدای فیلم از کامپیوتر شما بیرون نمی‌رود.";
+                }
+                for entry[i] in Player.offers: Rectangle {
+                    property <bool> current: i == Player.caption-model;
+                    height: 74px * Theme.k;
+                    border-radius: Theme.radius;
+                    background: pick.has-hover || self.current ? Theme.hover : Theme.fill;
+                    border-width: self.current ? 2px * Theme.k : 0px;
+                    border-color: Theme.ink;
+                    accessible-role: radio-button;
+                    accessible-label: entry.name + "، " + entry.size + "، " + entry.time;
+                    accessible-checkable: true;
+                    accessible-checked: self.current;
+                    accessible-action-default => { Player.choose-caption-model(i); }
+                    HorizontalLayout {
+                        padding-left: 16px * Theme.k;
+                        padding-right: 16px * Theme.k;
+                        spacing: 14px * Theme.k;
+                        VerticalLayout {
+                            alignment: center;
+                            spacing: 3px * Theme.k;
+                            Text { text: entry.size; color: Theme.ink; font-size: Theme.text; font-weight: 700; }
+                            if entry.time != "": Text { text: entry.time; color: Theme.ink; font-size: Theme.small; }
+                        }
+                        VerticalLayout {
+                            horizontal-stretch: 1;
+                            alignment: center;
+                            spacing: 3px * Theme.k;
+                            Text { text: entry.name; color: Theme.ink; font-size: Theme.text; font-weight: 700; horizontal-alignment: right; }
+                            Note { text: entry.about; }
+                        }
+                    }
+                    pick := TouchArea {
+                        mouse-cursor: pointer;
+                        clicked => { Player.choose-caption-model(i); }
+                    }
+                }
+                Note { text: Player.offer-note + " هر وقت خواستید می‌توانید دانلود را نگه دارید و بعد ادامه دهید."; }
+                Rectangle { height: 2px * Theme.k; }
+                HorizontalLayout {
+                    spacing: 8px * Theme.k;
+                    Button {
+                        horizontal-stretch: 1;
+                        text: "الان نه";
+                        filled: true;
+                        clicked => { Player.answer-offer(false); }
+                    }
+                    Button {
+                        horizontal-stretch: 2;
+                        text: Player.offer-ready ? "شروع" : "دانلود و شروع";
+                        primary: true;
+                        clicked => { Player.answer-offer(true); }
+                    }
+                }
+            }
+        }
     }
 }

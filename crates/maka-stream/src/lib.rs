@@ -6,7 +6,7 @@
 use std::fs::{self, OpenOptions};
 use std::io::{self, Read, Write};
 use std::path::Path;
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 use url::Url;
 
@@ -194,6 +194,48 @@ pub fn resume_download(
             }
         }
     }
+}
+
+/// سرعت دانلود از همان سرور، بایت در ثانیه؛ حداکثر چند مگابایت و چند ثانیه.
+pub fn measure_speed(address: &str) -> io::Result<f64> {
+    const MOST: usize = 6_000_000;
+    const LONGEST: f64 = 4.0;
+    // سرعت در اول هر اتصال هنوز بالا نرفته است.
+    const WARM_UP: usize = 300_000;
+    let agent = ureq::Agent::new_with_config(
+        settings()
+            .timeout_connect(Some(Duration::from_secs(10)))
+            .timeout_recv_response(Some(Duration::from_secs(10)))
+            .timeout_recv_body(Some(Duration::from_secs(15)))
+            .build(),
+    );
+    let mut response = agent
+        .get(address)
+        .header("Range", format!("bytes=0-{}", MOST - 1))
+        .call()
+        .map_err(io::Error::other)?;
+    let mut body = response.body_mut().as_reader();
+    let mut buffer = vec![0; 1 << 16];
+    let begun = Instant::now();
+    let (mut have, mut warm) = (0, None);
+    while have < MOST && begun.elapsed().as_secs_f64() < LONGEST {
+        let n = body.read(&mut buffer)?;
+        if n == 0 {
+            break;
+        }
+        have += n;
+        if warm.is_none() && have >= WARM_UP {
+            warm = Some((Instant::now(), have));
+        }
+    }
+    let (since, before) = match warm {
+        Some((at, before)) if have > before => (at, before),
+        _ => (begun, 0),
+    };
+    if have == 0 {
+        return Err(io::ErrorKind::UnexpectedEof.into());
+    }
+    Ok((have - before) as f64 / since.elapsed().as_secs_f64().max(0.001))
 }
 
 fn fetch_rest(

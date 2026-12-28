@@ -1,20 +1,23 @@
 //! ساختن زیرنویس از روی صدای فیلم، و نشان دادن آن همان‌طور که نوشته می‌شود.
 
 use std::cell::{Cell, RefCell};
+use std::collections::VecDeque;
 use std::fs;
 use std::io;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
+use std::time::{Duration, Instant};
 
 use maka_caption::{Draft, Helper, Model, RATE, Stage, write};
 use maka_player::{TrackKind, hear_voice};
 use maka_settings::default_settings_path;
+use slint::{ModelRc, VecModel};
 
 use crate::app::{self, change_settings, settings};
 use crate::labels::{OWN_SUBTITLE, language_name, persian};
 use crate::web::is_web;
-use crate::window::PlayerWindow;
+use crate::window::{ModelOffer, PlayerWindow};
 
 #[derive(Default)]
 pub struct Captions {
@@ -27,6 +30,8 @@ pub struct Captions {
     stale: Cell<bool>,
     /// بیننده منتظر تمام شدن دانلود مدل است.
     waiting: Cell<bool>,
+    /// پرسش پیش از دانلود باز است.
+    asking: Cell<bool>,
 }
 
 #[derive(Default, Clone)]
@@ -58,6 +63,19 @@ thread_local! {
     static PROBLEM: RefCell<Option<String>> = const { RefCell::new(None) };
 }
 
+/// سرعت اینترنت برای گفتن زمان دانلود
+#[derive(Clone, Copy, PartialEq)]
+enum Speed {
+    Unknown,
+    Measuring,
+    /// بایت در ثانیه
+    Known(f64),
+}
+
+thread_local! {
+    static SPEED: Cell<Speed> = const { Cell::new(Speed::Unknown) };
+}
+
 /// دانلود ادامه پیدا کند.
 static WANTED: AtomicBool = AtomicBool::new(false);
 
@@ -85,8 +103,28 @@ fn draft_file(film: &str) -> Option<PathBuf> {
     Some(folder.join(format!("{name:016x}.json")))
 }
 
-fn megabytes(model: Model) -> String {
-    persian(&format!("{} مگابایت", model.size().div_ceil(1_000_000)))
+fn megabytes(bytes: u64) -> String {
+    persian(&format!("{} مگابایت", bytes.div_ceil(1_000_000)))
+}
+
+/// چیزی که هنوز دانلود نشده است
+fn missing(model: Model) -> u64 {
+    if is_ready(model) {
+        return 0;
+    }
+    let part = fs::metadata(model_file(model).with_extension("part"));
+    model.size().saturating_sub(part.map_or(0, |m| m.len()))
+}
+
+/// زمان تقریبی، رو به بالا تا بیننده کمتر از آنچه گفته‌ایم صبر کند.
+fn waiting_time(bytes: u64, speed: f64) -> String {
+    let minutes = (bytes as f64 / speed.max(1.0) / 60.0).ceil() as u64;
+    persian(&match (minutes / 60, minutes % 60) {
+        (0, 0 | 1) => "کمتر از یک دقیقه".to_owned(),
+        (0, m) => format!("حدود {m} دقیقه"),
+        (h, 0) => format!("حدود {h} ساعت"),
+        (h, m) => format!("حدود {h} ساعت و {m} دقیقه"),
+    })
 }
 
 fn percent(part: f64) -> String {
@@ -99,6 +137,7 @@ impl PlayerWindow {
         self.captions.state.take();
         self.captions.stale.set(false);
         self.captions.waiting.set(false);
+        self.captions.asking.set(false);
         self.show_captions();
     }
 
@@ -148,9 +187,7 @@ impl PlayerWindow {
         } else if self.tracks_of(TrackKind::Audio).is_empty() {
             self.notify("این فیلم صدا ندارد.");
         } else if !is_ready(model()) {
-            self.captions.waiting.set(true);
-            get_model(model());
-            self.osd("subtitle", "اول مدل دانلود می‌شود", None);
+            self.offer_models();
         } else if self.captions.state.borrow().finished && !self.wants_rewrite() {
             self.osd("subtitle", "زیرنویس این فیلم کامل است", None);
         } else {
@@ -300,6 +337,81 @@ impl PlayerWindow {
         });
     }
 
+    /// پیش از دانلود، حجم و زمان گفته و پرسیده می‌شود.
+    fn offer_models(&self) {
+        self.captions.asking.set(true);
+        measure();
+        self.show_captions();
+    }
+
+    pub fn answer_offer(&self, yes: bool) {
+        self.captions.asking.set(false);
+        if yes && is_ready(model()) {
+            self.start_captions();
+        } else if yes {
+            self.captions.waiting.set(true);
+            get_model(model());
+            self.osd("subtitle", "مدل دانلود می‌شود", None);
+        }
+        self.show_captions();
+    }
+
+    fn show_offers(&self) {
+        let ui = self.model();
+        let asking = self.captions.asking.get();
+        ui.set_offering(asking);
+        if !asking {
+            return;
+        }
+        let speed = SPEED.with(Cell::get);
+        let offer = |kind: Model, name: &str, about: &str| {
+            let left = missing(kind);
+            let (size, time) = if left == 0 {
+                ("دانلود شده است".to_owned(), String::new())
+            } else {
+                let more = if left < kind.size() {
+                    " مانده"
+                } else {
+                    ""
+                };
+                let time = match speed {
+                    Speed::Known(speed) => waiting_time(left, speed),
+                    Speed::Measuring => "…".to_owned(),
+                    Speed::Unknown => "زمان نامعلوم".to_owned(),
+                };
+                (format!("{}{more}", megabytes(left)), time)
+            };
+            ModelOffer {
+                name: name.into(),
+                about: about.into(),
+                size: size.into(),
+                time: time.into(),
+            }
+        };
+        let offers = [
+            offer(
+                Model::Quick,
+                "سریع",
+                "روی بیشتر کامپیوترها هم‌زمان با تماشا می‌نویسد.",
+            ),
+            offer(
+                Model::Careful,
+                "دقیق",
+                "اشتباه کمتر، ولی نوشتنش چند برابر طول می‌کشد.",
+            ),
+        ];
+        ui.set_offers(ModelRc::new(VecModel::from(offers.to_vec())));
+        ui.set_offer_note(
+            match speed {
+                Speed::Measuring => "سرعت اینترنت سنجیده می‌شود…",
+                Speed::Known(_) => "زمان با سرعت الان اینترنت شما حساب شده است.",
+                Speed::Unknown => "سرعت اینترنت سنجیده نشد. شاید وصل نیستید.",
+            }
+            .into(),
+        );
+        ui.set_offer_ready(is_ready(model()));
+    }
+
     pub fn choose_caption_model(&self, index: i32) {
         let model = if index == 1 {
             Model::Careful
@@ -351,6 +463,7 @@ impl PlayerWindow {
     }
 
     pub fn show_captions(&self) {
+        self.show_offers();
         let ui = self.model();
         let model = model();
         let state = self.captions.state.borrow().clone();
@@ -366,10 +479,19 @@ impl PlayerWindow {
             ("فقط برای فیلم‌های روی کامپیوتر.".to_owned(), "ساختن زیرنویس")
         } else if let Some(done) = loading.filter(|_| self.captions.waiting.get()) {
             (
-                format!(
-                    "مدل دانلود می‌شود، {}. فقط همین یک بار.",
-                    percent(done.into())
-                ),
+                {
+                    let have = (model.size() as f64 * f64::from(done)) as u64;
+                    let left = model.size().saturating_sub(have);
+                    let time = match SPEED.with(Cell::get) {
+                        Speed::Known(speed) => format!("، {} مانده", waiting_time(left, speed)),
+                        _ => String::new(),
+                    };
+                    persian(&format!(
+                        "دانلود مدل: {} از {}{time}",
+                        have / 1_000_000,
+                        megabytes(model.size())
+                    ))
+                },
                 "توقف دانلود",
             )
         } else if running {
@@ -387,7 +509,7 @@ impl PlayerWindow {
             (
                 format!(
                     "از صدای فیلم، به همان زبان فیلم. یک بار {} دانلود می‌شود و بعد اینترنت لازم نیست.",
-                    megabytes(model)
+                    megabytes(missing(model))
                 ),
                 "دانلود و ساختن زیرنویس",
             )
@@ -445,6 +567,28 @@ fn short_code(language: &str) -> Option<&'static str> {
     known.map(|(code, _)| *code)
 }
 
+fn measure() {
+    if SPEED.with(Cell::get) == Speed::Measuring {
+        return;
+    }
+    SPEED.set(Speed::Measuring);
+    std::thread::spawn(|| {
+        let speed = maka_stream::measure_speed(&Model::Quick.address());
+        let _ = slint::invoke_from_event_loop(move || {
+            if let Err(e) = &speed {
+                eprintln!("captions: {e}");
+            }
+            // دانلود شاید در این میان شروع شده و سرعت دقیق‌تری دارد.
+            if SPEED.with(Cell::get) == Speed::Measuring {
+                SPEED.set(speed.map_or(Speed::Unknown, Speed::Known));
+            }
+            for window in app::windows() {
+                window.show_captions();
+            }
+        });
+    });
+}
+
 fn get_model(model: Model) {
     WANTED.store(true, Ordering::Relaxed);
     if PROGRESS.with(Cell::get).is_some() {
@@ -454,12 +598,25 @@ fn get_model(model: Model) {
     PROBLEM.take();
     std::thread::spawn(move || {
         let shown = Cell::new(0);
+        // سرعت از ده ثانیهٔ آخر حساب می‌شود.
+        let mut recent = VecDeque::new();
         let to = model_file(model);
         let result = fetch(model, &to, |progress| {
-            let permille = (progress * 200.0) as u32;
-            if shown.replace(permille) != permille {
+            let step = (progress * 400.0) as u32;
+            if shown.replace(step) != step {
+                let now = Instant::now();
+                recent.push_back((now, progress));
+                while recent.len() > 3 && now - recent[0].0 > Duration::from_secs(10) {
+                    recent.pop_front();
+                }
+                let seconds = (now - recent[0].0).as_secs_f64();
+                let bytes = f64::from(progress - recent[0].1) * model.size() as f64;
+                let speed = (seconds > 1.0).then_some(bytes / seconds);
                 let _ = slint::invoke_from_event_loop(move || {
                     PROGRESS.set(Some(progress));
+                    if let Some(speed) = speed {
+                        SPEED.set(Speed::Known(speed));
+                    }
                     for window in app::windows() {
                         window.show_captions();
                     }
@@ -498,9 +655,12 @@ fn got_model(got: Model, result: &io::Result<()>) {
         && !stopped
     {
         eprintln!("captions: {e}");
-        PROBLEM.set(Some(
-            "مدل دانلود نشد. اینترنت را بررسی کنید؛ دانلود از همان‌جا ادامه پیدا می‌کند.".into(),
-        ));
+        let full = e.kind() == io::ErrorKind::StorageFull;
+        PROBLEM.set(Some(if full {
+            "جای خالی دیسک برای مدل کافی نیست.".into()
+        } else {
+            "مدل دانلود نشد. اینترنت را بررسی کنید؛ دانلود از همان‌جا ادامه پیدا می‌کند.".into()
+        }));
     }
     for window in app::windows() {
         let waiting = window.captions.waiting.take();
@@ -528,4 +688,19 @@ pub fn serve_if_asked() -> bool {
         std::process::exit(1);
     }
     true
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn waiting_time_is_easy_to_read() {
+        assert_eq!(waiting_time(190_000_000, 10_000_000.0), "کمتر از یک دقیقه");
+        assert_eq!(waiting_time(190_000_000, 1_000_000.0), "حدود ۴ دقیقه");
+        assert_eq!(
+            waiting_time(575_000_000, 100_000.0),
+            "حدود ۱ ساعت و ۳۶ دقیقه"
+        );
+    }
 }

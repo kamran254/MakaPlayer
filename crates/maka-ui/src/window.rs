@@ -581,6 +581,7 @@ impl PlayerWindow {
             .toggle_bar_button(row));
         on!(on_move_bar_button, |this, from, to| this
             .move_bar_button(from, to));
+        on!(on_answer_offer, |this, yes| this.answer_offer(yes));
         on!(on_save_captions, |this| this.save_captions());
         on!(on_record, |this, action, slot| this
             .start_recording(action, slot));
