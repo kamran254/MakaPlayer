@@ -3,6 +3,7 @@
 //! دو نمونهٔ جدا از mpv بی‌صدا و بی‌پنجره کار می‌کنند تا پخش اصلی معطل نماند:
 //! یکی روی فریم‌های کلیدی می‌پرد، دیگری صدا را با کیفیت پایین در فایلی موقت می‌نویسد.
 
+use std::collections::BTreeSet;
 use std::ffi::{CString, c_char, c_int};
 use std::fs::File;
 use std::io::Read;
@@ -52,6 +53,15 @@ pub enum Finding {
     AllHeard,
 }
 
+/// آنچه از یک بار دیگر مانده و دوباره لازم نیست
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct Known {
+    /// شمارهٔ بخش‌هایی که دیده شده‌اند
+    pub frames: BTreeSet<usize>,
+    /// صدا تا آخر شنیده شده است.
+    pub sound: bool,
+}
+
 /// تحلیل در حال اجرا؛ با حذف شدن متوقف می‌شود.
 pub struct Analysis {
     cancel: Arc<AtomicBool>,
@@ -63,6 +73,7 @@ impl Analysis {
     pub fn start(
         file: &Path,
         segments: usize,
+        known: Known,
         found: impl Fn(Finding) + Send + Sync + 'static,
     ) -> Self {
         let cancel = Arc::new(AtomicBool::new(false));
@@ -80,22 +91,28 @@ impl Analysis {
                 .ok()
         };
         let (path, stop, tell) = (file.to_path_buf(), cancel.clone(), found.clone());
-        let frames = spawn(
-            "film-frames",
-            Box::new(move || read_frames(&path, segments, &stop, &*tell)),
-        );
+        let mut order = coarse_to_fine(segments);
+        order.retain(|index| !known.frames.contains(index));
+        let frames = (!order.is_empty()).then(|| {
+            spawn(
+                "film-frames",
+                Box::new(move || read_frames(&path, segments, &order, &stop, &*tell)),
+            )
+        });
         let (path, stop) = (file.to_path_buf(), cancel.clone());
-        let loudness = spawn(
-            "film-loudness",
-            Box::new(move || {
-                let heard = read_sound(&path, &stop, &*found);
-                found(Finding::AllHeard);
-                heard
-            }),
-        );
+        let loudness = (!known.sound).then(|| {
+            spawn(
+                "film-loudness",
+                Box::new(move || {
+                    let heard = read_sound(&path, &stop, &*found);
+                    found(Finding::AllHeard);
+                    heard
+                }),
+            )
+        });
         Self {
             cancel,
-            workers: [frames, loudness].into_iter().flatten().collect(),
+            workers: [frames, loudness].into_iter().flatten().flatten().collect(),
         }
     }
 
@@ -366,6 +383,7 @@ fn frame_reader(options: &[(&str, &str)]) -> Result<Reader, String> {
 fn read_frames(
     file: &Path,
     count: usize,
+    order: &[usize],
     cancel: &AtomicBool,
     found: &dyn Fn(Finding),
 ) -> Result<(), String> {
@@ -378,7 +396,7 @@ fn read_frames(
     if painter.next_frame(size, &mut duration, cancel)?.is_none() || duration <= 0.0 {
         return Ok(());
     }
-    for index in coarse_to_fine(count) {
+    for &index in order {
         let time = (index as f64 + 0.5) / count as f64 * duration;
         reader.command(&["seek", &time.to_string(), "absolute+keyframes"])?;
         let Some(image) = painter.next_frame(size, &mut duration, cancel)? else {

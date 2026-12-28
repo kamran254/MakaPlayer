@@ -608,6 +608,7 @@ export component Main inherits Window {
                     }
                 }
                 Shadowed { text: Fmt.clock(map.at * Player.duration); weight: 700; }
+                if Player.preview-part != "": Shadowed { text: Player.preview-part; size: 14px * Theme.k; weight: 700; }
                 if Player.preview-line != "": Shadowed {
                     text: Player.preview-line;
                     size: 13px * Theme.k;

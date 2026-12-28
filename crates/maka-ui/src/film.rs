@@ -1,6 +1,8 @@
 //! آنچه برنامه از فیلم باز می‌داند: صحنه‌ها، بلندی صدا و جمله‌ها، و نقشه‌ای که از
 //! آن‌ها کشیده می‌شود.
 
+use std::ops::Range;
+
 use maka_player::{Finding, Thumbnail};
 use maka_subtitle::Dialogue;
 use slint::{Rgba8Pixel, SharedPixelBuffer};
@@ -45,6 +47,12 @@ pub struct MapView<'a> {
     pub level: f32,
     pub vivid: f32,
     pub subtitle_delay: f64,
+    /// کم‌رنگ، چون بیشتر بیننده‌ها ردش می‌کنند
+    pub titles: &'a [Range<f64>],
+    /// شروع فصل‌ها
+    pub chapters: &'a [f64],
+    /// جای گفتار، وقتی زیرنویسی نیست
+    pub speech: &'a [Range<f64>],
 }
 
 impl Film {
@@ -87,6 +95,14 @@ impl Film {
     /// دسی‌بل‌ها و فاصلهٔ زمانی آن‌ها
     pub fn loudness(&self) -> (&[f32], f64) {
         (&self.loudness, self.step)
+    }
+
+    /// تصویر صحنه‌های دیده‌شده؛ کپی ارزان است، چون پیکسل‌ها مشترک می‌مانند.
+    pub fn pictures(&self) -> Vec<(usize, SharedPixelBuffer<Rgba8Pixel>)> {
+        let scenes = self.scenes.iter().enumerate();
+        scenes
+            .filter_map(|(i, s)| Some((i, s.as_ref()?.picture.clone())))
+            .collect()
     }
 
     /// چه کسری از صحنه‌ها دیده شده است
@@ -221,6 +237,12 @@ impl Film {
                 None if at <= played => 1.0,
                 None => 0.6,
             };
+            let time = at * view.duration;
+            let alpha = if view.titles.iter().any(|t| t.contains(&time)) {
+                alpha * 0.38
+            } else {
+                alpha
+            };
             let color = self.nearest(at).map_or([150.0; 3], |s| s.color);
             let color = more_vivid(color, view.vivid);
             let tall = tall.min(BASE) * view.scale;
@@ -233,6 +255,38 @@ impl Film {
                 alpha,
                 true,
             );
+        }
+        for part in view.speech {
+            let x = place(part.start).max(0.0) as u32;
+            let w = place(part.end - part.start).max(view.scale) as u32;
+            let alpha = if view.position >= part.start {
+                0.5
+            } else {
+                0.24
+            };
+            let (y, h) = ((BASE + 6.0) * view.scale, 3.0 * view.scale);
+            fill(x, y, w.max(1), h, [255.0; 3], alpha, false);
+        }
+        // فصل‌های خیلی ریز فقط نقشه را خط‌خطی می‌کنند.
+        let close = view
+            .chapters
+            .windows(2)
+            .filter(|c| place(c[1] - c[0]) < 8.0 * view.scale);
+        if close.count() * 4 <= view.chapters.len() {
+            for start in view.chapters.iter().filter(|s| **s > 1.0) {
+                let w = (2.0 * view.scale).round().max(1.0) as u32;
+                let x = (place(*start) as u32).saturating_sub(w / 2);
+                let h = 34.0 * view.scale;
+                fill(
+                    x,
+                    (BASE + 1.0) * view.scale - h,
+                    w,
+                    h,
+                    [255.0; 3],
+                    0.7,
+                    false,
+                );
+            }
         }
         for (i, line) in lines.iter().enumerate() {
             let start = line.start + view.subtitle_delay;

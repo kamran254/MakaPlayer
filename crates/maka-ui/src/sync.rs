@@ -37,6 +37,10 @@ impl PlayerWindow {
         read(&self.sync.speech.borrow(), self.sync.step.get())
     }
 
+    pub fn has_heard_all(&self) -> bool {
+        self.sync.heard.get()
+    }
+
     pub fn all_heard(&self) {
         self.sync.heard.set(true);
         self.sync_soon();

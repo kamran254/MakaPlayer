@@ -1275,6 +1275,12 @@ export component SidePanel {
                         }
                         if entry.note != "": Note { text: entry.note; }
                     }
+                    if Player.has-log: Heading { text: "گزارش خطا"; }
+                    if Player.has-log: Note { text: "خطاهای برنامه فقط روی همین کامپیوتر نوشته می‌شوند. اگر چیزی خراب شد، همین فایل علت را نشان می‌دهد."; }
+                    if Player.has-log: Button {
+                        text: "نشان دادن فایل گزارش";
+                        clicked => { Player.show-log(); }
+                    }
                 }
             }
 

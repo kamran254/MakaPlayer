@@ -137,6 +137,7 @@ impl PlayerWindow {
                     && this.generation.get() == generation
                 {
                     this.titles.parts.replace(parts);
+                    this.redraw_map();
                 }
             });
         });

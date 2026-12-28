@@ -59,6 +59,8 @@ export global Player {
     in property <float> known: 0;
     in property <image> preview;
     in property <string> preview-line;
+    // فصل یا تیتراژ زیر موس
+    in property <string> preview-part;
 
     // فهرست‌ها
     in property <[PlaylistEntry]> playlist;
@@ -245,6 +247,8 @@ export global Player {
     in property <string> status-fix;
     in property <[StatusLine]> status-lines;
     callback follow-advice();
+    in property <bool> has-log;
+    callback show-log();
     callback suggest-for(string);
     callback similar-copied();
     callback choose-tv(int);

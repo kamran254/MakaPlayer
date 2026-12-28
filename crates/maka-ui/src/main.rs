@@ -6,10 +6,12 @@ mod app;
 mod awake;
 mod bar;
 mod captions;
+mod chapters;
 mod ears;
 mod film;
 mod input;
 mod labels;
+mod log;
 mod look;
 mod motion;
 mod options;
@@ -19,6 +21,7 @@ mod seeing;
 mod single;
 mod smooth;
 mod status;
+mod study;
 mod suggest;
 mod sync;
 mod talk;
@@ -71,6 +74,8 @@ fn main() -> Result<(), Box<dyn Error>> {
         Instance::Primary(listener) => Some(listener),
         Instance::Standalone => None,
     };
+
+    log::start();
 
     slint::BackendSelector::new()
         .backend_name("winit".into())

@@ -220,6 +220,12 @@ Section "Uninstall"
   Delete "$APPDATA\MakaPlayer\models\vocab.*.gz"
   Delete "$APPDATA\MakaPlayer\models\*.part"
   RMDir "$APPDATA\MakaPlayer\models"
+  ; شناخت فیلم‌ها که دوباره ساخته می‌شود، و گزارش خطا
+  Delete "$APPDATA\MakaPlayer\studies\*.bin"
+  Delete "$APPDATA\MakaPlayer\studies\*.part"
+  RMDir "$APPDATA\MakaPlayer\studies"
+  Delete "$APPDATA\MakaPlayer\log.txt"
+  Delete "$APPDATA\MakaPlayer\log-previous.txt"
   ; نسخه‌ای از قلم‌های همراه برنامه، برای زیرنویس
   Delete "$APPDATA\MakaPlayer\fonts\Vazirmatn-Medium.ttf"
   Delete "$APPDATA\MakaPlayer\fonts\Lalezar.ttf"

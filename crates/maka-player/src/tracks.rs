@@ -64,6 +64,40 @@ pub(crate) unsafe fn read_tracks(node: &MpvNode) -> Vec<Track> {
         .collect()
 }
 
+/// فصلی که سازندهٔ فایل نوشته است
+#[derive(Debug, Clone, PartialEq)]
+pub struct Chapter {
+    pub start: f64,
+    pub title: Option<String>,
+}
+
+/// خواندن مقدار ویژگی `chapter-list` به ترتیب زمان.
+///
+/// # Safety
+/// مثل [`read_tracks`].
+pub(crate) unsafe fn read_chapters(node: &MpvNode) -> Vec<Chapter> {
+    let mut chapters: Vec<_> = unsafe { items(node) }
+        .filter_map(|(_, chapter)| {
+            let (mut start, mut title) = (None, None);
+            for (key, value) in unsafe { items(chapter) } {
+                match key? {
+                    "time" if value.format == sys::FORMAT_DOUBLE => {
+                        start = Some(unsafe { value.value.double });
+                    }
+                    "title" => title = unsafe { text(value) },
+                    _ => {}
+                }
+            }
+            Some(Chapter {
+                start: start?,
+                title,
+            })
+        })
+        .collect();
+    chapters.sort_by(|a, b| a.start.total_cmp(&b.start));
+    chapters
+}
+
 unsafe fn read_track(node: &MpvNode) -> Option<Track> {
     let mut kind = None;
     let mut track = Track {

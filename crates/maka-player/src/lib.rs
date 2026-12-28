@@ -20,13 +20,15 @@ use std::ptr;
 use std::sync::{Arc, Weak};
 use std::time::{Duration, Instant};
 
-pub use analysis::{Analysis, Finding, Thumbnail, coarse_to_fine, glimpses, hear, hear_voice};
+pub use analysis::{
+    Analysis, Finding, Known, Thumbnail, coarse_to_fine, glimpses, hear, hear_voice,
+};
 pub use convert::{Conversion, Order, Side};
 pub use earphones::{Earphones, SOUND_RATE, Voice};
 use maka_core::PlaybackState;
 pub use reels::{Reels, Scene};
 use sys::Api;
-pub use tracks::{Track, TrackKind};
+pub use tracks::{Chapter, Track, TrackKind};
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum PlayerError {
@@ -170,6 +172,11 @@ const OPTIONS: &[(&str, &str)] = &[
     ("hwdec", "auto-safe"),
     // مقیاس‌گذاری سبک؛ کیفیت بالاتر در فاز «بهبود تصویر» قابل انتخاب می‌شود.
     ("profile", "fast"),
+    // نمای «سبک» این دو را هم خاموش می‌کند: بی اولی آسمان و سایه در فیلم ۱۰ بیتی پله‌پله
+    // می‌شود، و بی دومی روشنی HDR از روی برچسب فایل حدس زده می‌شود، نه از خود تصویر.
+    ("dither", "fruit"),
+    ("dither-depth", "8"),
+    ("hdr-compute-peak", "auto"),
     // زمان نمایش را رابط تعیین می‌کند؛ mpv نباید نخ رابط را معطل کند.
     ("video-timing-offset", "0"),
     ("keep-open", "yes"),
@@ -217,6 +224,7 @@ const OBSERVED: &[(&CStr, c_int)] = &[
     (c"video-format", sys::FORMAT_STRING),
     (c"video-params/pixelformat", sys::FORMAT_STRING),
     (c"track-list", sys::FORMAT_NODE),
+    (c"chapter-list", sys::FORMAT_NODE),
     (c"hwdec-current", sys::FORMAT_STRING),
     (c"video-params/w", sys::FORMAT_STRING),
     (c"video-params/h", sys::FORMAT_STRING),
@@ -326,6 +334,7 @@ struct Model {
     codec: String,
     pixels: String,
     tracks: Vec<Track>,
+    chapters: Vec<Chapter>,
     /// کاربر زیرنویس را خاموش کرده است؛ در فایل بعدی هم خاموش می‌ماند.
     subtitles_off: bool,
     error: Option<String>,
@@ -357,6 +366,7 @@ impl Default for Model {
             pixels: String::new(),
             route: Route::default(),
             tracks: Vec::new(),
+            chapters: Vec::new(),
             subtitles_off: false,
             error: None,
         }
@@ -857,6 +867,10 @@ impl Player {
         }
     }
 
+    pub fn chapters(&self) -> Vec<Chapter> {
+        self.model.borrow().chapters.clone()
+    }
+
     pub fn tracks(&self) -> Vec<Track> {
         self.model.borrow().tracks.clone()
     }
@@ -1020,7 +1034,11 @@ impl Player {
                         }
                         sys::FORMAT_NODE => {
                             let node = unsafe { &*property.data.cast::<sys::MpvNode>() };
-                            model.tracks = unsafe { tracks::read_tracks(node) };
+                            if name == "chapter-list" {
+                                model.chapters = unsafe { tracks::read_chapters(node) };
+                            } else {
+                                model.tracks = unsafe { tracks::read_tracks(node) };
+                            }
                         }
                         _ => {
                             model.flag(&name, None);

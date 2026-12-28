@@ -59,6 +59,8 @@ actions! {
     WriteSubtitle, "write-subtitle", "ساختن زیرنویس از صدای فیلم", ["KeyW"];
     NextAudio, "next-audio", "زبان بعدی صدا", ["KeyB"];
     SkipTitles, "skip-titles", "رد کردن تیتراژ", ["KeyJ"];
+    PreviousChapter, "previous-chapter", "فصل قبلی", ["Ctrl+PageUp"];
+    NextChapter, "next-chapter", "فصل بعدی", ["Ctrl+PageDown"];
     Recap, "recap", "تا این‌جا چه شد؟", ["KeyX"];
     PreviousVideo, "previous-video", "ویدئوی قبلی", ["PageUp"];
     NextVideo, "next-video", "ویدئوی بعدی", ["PageDown"];
