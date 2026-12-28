@@ -56,6 +56,7 @@ actions! {
     ClearSpeech, "clear-speech", "گفت‌وگوی همیشه واضح", ["KeyC"];
     NextSubtitle, "next-subtitle", "زیرنویس بعدی", ["KeyV"];
     SyncSubtitle, "sync-subtitle", "هماهنگ کردن زیرنویس با صدا", ["KeyY"];
+    WriteSubtitle, "write-subtitle", "ساختن زیرنویس از صدای فیلم", ["KeyW"];
     NextAudio, "next-audio", "زبان بعدی صدا", ["KeyB"];
     SkipTitles, "skip-titles", "رد کردن تیتراژ", ["KeyJ"];
     Recap, "recap", "تا این‌جا چه شد؟", ["KeyX"];

@@ -80,6 +80,10 @@ impl PlayerWindow {
         let Some(id) = self.shown_subtitle().filter(|_| self.sync.heard.get()) else {
             return;
         };
+        // زیرنویسی که از همین صدا نوشته شده با آن هماهنگ است.
+        if !asked && self.is_own_subtitle(id) {
+            return;
+        }
         // تأخیری که بیننده داده یا داوری قبلی، خودکار عوض نمی‌شود.
         let untouched = self.sync.judged.get() != Some(id) && self.subtitle_delay() == 0.0;
         if !asked && !(settings().sync_subtitles && untouched && !self.is_replaying()) {

@@ -162,16 +162,28 @@ fn attribute<'a>(line: &'a str, name: &str) -> Option<&'a str> {
 /// گرفتن فایل با ادامه از جای قطع‌شده؛ `progress` از ۰ تا ۱ است.
 ///
 /// فایل تا کامل نشود با پسوند `part` می‌ماند.
-pub fn download(address: &str, to: &Path, mut progress: impl FnMut(f32)) -> io::Result<()> {
+pub fn download(address: &str, to: &Path, progress: impl FnMut(f32)) -> io::Result<()> {
+    // تکهٔ دانلود پیشین شاید از نسخهٔ دیگری باشد.
+    let _ = fs::remove_file(to.with_extension("part"));
+    resume_download(address, to, || true, progress)
+}
+
+/// مثل [`download`] برای فایلی که هیچ‌وقت عوض نمی‌شود؛ حتی بعد از بستن برنامه ادامه پیدا
+/// می‌کند. با `false` از `wanted`، کار نیمه‌تمام می‌ماند.
+pub fn resume_download(
+    address: &str,
+    to: &Path,
+    wanted: impl Fn() -> bool,
+    mut progress: impl FnMut(f32),
+) -> io::Result<()> {
     const TRIES: u32 = 6;
     let part = to.with_extension("part");
-    // تکهٔ دانلود پیشین شاید از نسخهٔ دیگری باشد.
-    let _ = fs::remove_file(&part);
     let mut tries = 0;
     loop {
         let before = fs::metadata(&part).map_or(0, |m| m.len());
-        match fetch_rest(address, &part, before, &mut progress) {
+        match fetch_rest(address, &part, before, &wanted, &mut progress) {
             Ok(()) => return fs::rename(&part, to),
+            Err(e) if !wanted() => return Err(e),
             Err(e) => {
                 let after = fs::metadata(&part).map_or(0, |m| m.len());
                 tries = if after > before { 0 } else { tries + 1 };
@@ -188,6 +200,7 @@ fn fetch_rest(
     address: &str,
     part: &Path,
     from: u64,
+    wanted: &impl Fn() -> bool,
     progress: &mut impl FnMut(f32),
 ) -> io::Result<()> {
     let agent = ureq::Agent::new_with_config(
@@ -222,6 +235,9 @@ fn fetch_rest(
         let n = body.read(&mut buffer)?;
         if n == 0 {
             break;
+        }
+        if !wanted() {
+            return Err(io::ErrorKind::Interrupted.into());
         }
         file.write_all(&buffer[..n])?;
         have += n as u64;

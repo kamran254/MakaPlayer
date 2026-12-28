@@ -1,0 +1,200 @@
+//! برنامهٔ کناری که مدل را نگه می‌دارد؛ همان فایل برنامه با آرگومان [`FLAG`].
+//!
+//! درخواست: تعداد نمونه (u32)، زبان (۸ بایت، خالی یعنی «پیدا کن»)، نمونه‌های ۱۶ بیتی.
+//! پاسخ: یک خط JSON.
+
+use std::io::{self, BufRead, BufReader, Read, Write};
+use std::path::Path;
+use std::process::{Child, ChildStdin, ChildStdout, Command, Stdio};
+
+use serde::{Deserialize, Serialize};
+use whisper_rs::{
+    FullParams, SamplingStrategy, WhisperContext, WhisperContextParameters, WhisperError,
+    get_lang_str,
+};
+
+/// اولین آرگومان برنامه، وقتی باید فقط همین کار را بکند.
+pub const FLAG: &str = "--maka-write-subtitles";
+const LANGUAGE: usize = 8;
+/// بیشتر از پنجرهٔ ۳۰ ثانیه‌ای مدل فرستاده نمی‌شود.
+const MOST: usize = 31 * crate::RATE;
+
+/// یک تکهٔ شنیده‌شده؛ زمان‌ها از اول همان تکه است.
+#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
+pub struct Heard {
+    pub language: String,
+    /// اطمینان از زبان، ۰ تا ۱
+    pub sure: f32,
+    pub lines: Vec<(f64, f64, String)>,
+}
+
+pub struct Helper {
+    child: Child,
+    requests: ChildStdin,
+    answers: BufReader<ChildStdout>,
+}
+
+impl Helper {
+    pub fn start(program: &Path, model: &Path) -> io::Result<Self> {
+        let mut command = Command::new(program);
+        command
+            .arg(FLAG)
+            .arg(model)
+            .stdin(Stdio::piped())
+            .stdout(Stdio::piped())
+            .stderr(Stdio::null());
+        #[cfg(windows)]
+        {
+            use std::os::windows::process::CommandExt;
+            const BELOW_NORMAL_PRIORITY_CLASS: u32 = 0x4000;
+            const CREATE_NO_WINDOW: u32 = 0x0800_0000;
+            command.creation_flags(BELOW_NORMAL_PRIORITY_CLASS | CREATE_NO_WINDOW);
+        }
+        let mut child = command.spawn()?;
+        let pipes = child.stdin.take().zip(child.stdout.take());
+        let (requests, answers) = pipes.ok_or_else(|| io::Error::other("no pipes"))?;
+        Ok(Self {
+            child,
+            requests,
+            answers: BufReader::new(answers),
+        })
+    }
+
+    pub fn hear(&mut self, sound: &[i16], language: Option<&str>) -> io::Result<Heard> {
+        self.requests.write_all(&request(sound, language))?;
+        self.requests.flush()?;
+        let mut answer = String::new();
+        if self.answers.read_line(&mut answer)? == 0 {
+            return Err(io::ErrorKind::UnexpectedEof.into());
+        }
+        Ok(serde_json::from_str(&answer)?)
+    }
+}
+
+impl Drop for Helper {
+    fn drop(&mut self) {
+        let _ = self.child.kill();
+        let _ = self.child.wait();
+    }
+}
+
+fn request(sound: &[i16], language: Option<&str>) -> Vec<u8> {
+    let sound = &sound[..sound.len().min(MOST)];
+    let mut name = [0; LANGUAGE];
+    for (to, from) in name.iter_mut().zip(language.unwrap_or_default().bytes()) {
+        *to = from;
+    }
+    let mut bytes = Vec::with_capacity(4 + LANGUAGE + sound.len() * 2);
+    bytes.extend((sound.len() as u32).to_le_bytes());
+    bytes.extend(name);
+    bytes.extend(sound.iter().flat_map(|s| s.to_le_bytes()));
+    bytes
+}
+
+fn read_request(from: &mut impl Read) -> io::Result<(Vec<f32>, Option<String>)> {
+    let mut count = [0; 4];
+    from.read_exact(&mut count)?;
+    let count = u32::from_le_bytes(count) as usize;
+    if count > MOST {
+        return Err(io::ErrorKind::InvalidData.into());
+    }
+    let mut name = [0; LANGUAGE];
+    from.read_exact(&mut name)?;
+    let mut sound = vec![0; count * 2];
+    from.read_exact(&mut sound)?;
+    let sound = sound.as_chunks::<2>().0.iter();
+    let sound = sound.map(|b| f32::from(i16::from_le_bytes(*b)) / 32768.0);
+    let name: Vec<u8> = name.into_iter().take_while(|b| *b != 0).collect();
+    let name = String::from_utf8(name).map_err(io::Error::other)?;
+    Ok((sound.collect(), (!name.is_empty()).then_some(name)))
+}
+
+/// کار برنامهٔ کناری، تا وقتی برنامهٔ اصلی ورودی را ببندد.
+pub fn serve(model: &Path) -> io::Result<()> {
+    whisper_rs::install_logging_hooks();
+    let path = model.to_str().ok_or(io::ErrorKind::InvalidInput)?;
+    let context = WhisperContext::new_with_params(path, WhisperContextParameters::default())
+        .map_err(io::Error::other)?;
+    let (mut input, mut output) = (io::stdin().lock(), io::stdout().lock());
+    loop {
+        let (sound, language) = match read_request(&mut input) {
+            Ok(request) => request,
+            Err(e) if e.kind() == io::ErrorKind::UnexpectedEof => return Ok(()),
+            Err(e) => return Err(e),
+        };
+        let heard = transcribe(&context, &sound, language).map_err(io::Error::other)?;
+        writeln!(output, "{}", serde_json::to_string(&heard)?)?;
+        output.flush()?;
+    }
+}
+
+/// هسته‌های واقعی، نه رشته‌های مجازی؛ یکی هم برای خود پخش می‌ماند.
+fn threads() -> usize {
+    let all = std::thread::available_parallelism().map_or(4, usize::from);
+    if all <= 4 {
+        (all - 1).max(1)
+    } else {
+        (all / 2).min(8)
+    }
+}
+
+fn transcribe(
+    context: &WhisperContext,
+    sound: &[f32],
+    language: Option<String>,
+) -> Result<Heard, WhisperError> {
+    let threads = threads();
+    let mut state = context.create_state()?;
+    let (language, sure) = match language {
+        Some(language) => (language, 1.0),
+        None => {
+            state.pcm_to_mel(sound, threads)?;
+            let (id, chances) = state.lang_detect(0, threads)?;
+            let sure = usize::try_from(id).ok().and_then(|i| chances.get(i));
+            (
+                get_lang_str(id).unwrap_or("en").to_owned(),
+                sure.copied().unwrap_or(0.0),
+            )
+        }
+    };
+    let mut params = FullParams::new(SamplingStrategy::Greedy { best_of: 1 });
+    params.set_n_threads(threads as i32);
+    params.set_language(Some(&language));
+    params.set_no_context(true);
+    params.set_suppress_nst(true);
+    params.set_print_progress(false);
+    params.set_print_realtime(false);
+    params.set_print_special(false);
+    params.set_print_timestamps(false);
+    state.full(params, sound)?;
+    let lines = state.as_iter().map(|part| {
+        let seconds = |t: i64| t as f64 / 100.0;
+        let text = part.to_str_lossy().map(|t| t.trim().to_owned());
+        (
+            seconds(part.start_timestamp()),
+            seconds(part.end_timestamp()),
+            text.unwrap_or_default(),
+        )
+    });
+    Ok(Heard {
+        lines: lines.collect(),
+        language: language.clone(),
+        sure,
+    })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_request_is_read_back() {
+        let bytes = request(&[0, 16384, -32768], Some("fa"));
+        let (sound, language) = read_request(&mut bytes.as_slice()).unwrap();
+        assert_eq!(sound, [0.0, 0.5, -1.0]);
+        assert_eq!(language.as_deref(), Some("fa"));
+        let bytes = request(&[5], None);
+        assert_eq!(read_request(&mut bytes.as_slice()).unwrap().1, None);
+        assert!(read_request(&mut [255u8; 40].as_slice()).is_err());
+    }
+}

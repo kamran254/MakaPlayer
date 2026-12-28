@@ -1,0 +1,18 @@
+[package]
+name = "maka-caption"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+authors.workspace = true
+repository.workspace = true
+description = "نوشتن زیرنویس از روی صدای فیلم، روی همین کامپیوتر"
+
+[dependencies]
+maka-speech = { path = "../maka-speech" }
+maka-subtitle = { path = "../maka-subtitle" }
+serde.workspace = true
+serde_json = "1"
+whisper-rs = "0.16"
+
+[dev-dependencies]
+tempfile.workspace = true

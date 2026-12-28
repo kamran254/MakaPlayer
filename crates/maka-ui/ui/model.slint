@@ -73,6 +73,12 @@ export global Player {
     in property <bool> sync-subtitles;
     in property <bool> skip-titles;
     in property <bool> clear-speech;
+    // ساختن زیرنویس از صدا
+    in property <bool> caption-possible;
+    in property <string> caption-note;
+    in property <string> caption-button;
+    in property <int> caption-model;
+    in property <bool> caption-savable;
     // نوشتهٔ دکمهٔ رد کردن تیتراژ؛ خالی یعنی الان تیتراژی نیست.
     in-out property <string> skip;
     in property <string> skip-icon: "next";
@@ -135,6 +141,8 @@ export global Player {
     callback toggle-sync-subtitles();
     callback toggle-skip-titles();
     callback toggle-clear-speech();
+    callback choose-caption-model(int);
+    callback save-captions();
     callback toggle-fine-scaling();
     callback toggle-debanding();
     callback toggle-ai();

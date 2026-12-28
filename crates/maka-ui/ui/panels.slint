@@ -675,6 +675,22 @@ export component SidePanel {
                         value: Fmt.number(Player.subtitle-size) + "٪";
                         step(by) => { Player.step-subtitle-size(by); }
                     }
+                    if Player.has-file: Heading { text: "ساختن زیرنویس از صدا"; }
+                    if Player.has-file && Player.caption-possible: Segment {
+                        options: ["سریع", "دقیق"];
+                        current: Player.caption-model;
+                        chosen(i) => { Player.choose-caption-model(i); }
+                    }
+                    if Player.has-file: Note { text: Player.caption-note; }
+                    if Player.has-file && Player.caption-possible && Player.caption-button != "": Button {
+                        text: Player.caption-button;
+                        filled: true;
+                        clicked => { Player.run("write-subtitle"); }
+                    }
+                    if Player.has-file && Player.caption-savable: Button {
+                        text: "ذخیره کنار فیلم";
+                        clicked => { Player.save-captions(); }
+                    }
                     if Player.qualities.length > 1: Heading { text: "کیفیت پخش از وب"; }
                     for entry in Player.qualities: Row {
                         text: entry.label;

@@ -29,6 +29,7 @@ use slint::{
 use crate::ai::{Ai, Card};
 use crate::app::{self, change_settings, settings};
 use crate::ears::can_be_heard;
+use crate::captions::Captions;
 use crate::film::{Film, MapView, SCENES};
 use crate::input::Input;
 use crate::labels::{
@@ -95,7 +96,7 @@ struct Replay {
 pub struct PlayerWindow {
     pub id: WindowId,
     pub ui: Main,
-    player: Option<Player>,
+    pub player: Option<Player>,
     video: RefCell<Option<Video>>,
     pub playlist: RefCell<Playlist>,
     /// فیلمی که پیش از آماده شدن OpenGL خواسته شده است.
@@ -110,6 +111,7 @@ pub struct PlayerWindow {
     pub sync: Sync,
     pub titles: Titles,
     pub talk: Talk,
+    pub captions: Captions,
     pub recap: Recap,
     analysis: RefCell<Option<Analysis>>,
     /// با باز شدن فیلم بعدی، یافته‌های فیلم قبلی دور ریخته می‌شود.
@@ -184,6 +186,7 @@ impl PlayerWindow {
             sync: Sync::default(),
             titles: Titles::default(),
             talk: Talk::default(),
+            captions: Captions::default(),
             recap: Recap::default(),
             analysis: RefCell::new(None),
             generation: Cell::new(0),
@@ -567,6 +570,9 @@ impl PlayerWindow {
             let _ = std::fs::remove_dir_all(frames_folder());
             this.show_films();
         });
+        on!(on_choose_caption_model, |this, index| this
+            .choose_caption_model(index));
+        on!(on_save_captions, |this| this.save_captions());
         on!(on_record, |this, action, slot| this
             .start_recording(action, slot));
 
@@ -725,6 +731,7 @@ impl PlayerWindow {
             Action::NextSubtitle if has_file => self.next_subtitle(),
             Action::NextAudio if has_file => self.next_audio(),
             Action::SyncSubtitle if has_file => self.toggle_sync(),
+            Action::WriteSubtitle if has_file => self.toggle_captions(),
             Action::SkipTitles if has_file => self.skip_title(),
             Action::Recap if has_file => self.toggle_recap(),
             Action::ClearSpeech => self.toggle_talk(),
@@ -750,6 +757,7 @@ impl PlayerWindow {
             | Action::NextLine
             | Action::NextSubtitle
             | Action::SyncSubtitle
+            | Action::WriteSubtitle
             | Action::SkipTitles
             | Action::Recap
             | Action::NextAudio => {}
@@ -1545,6 +1553,7 @@ impl PlayerWindow {
         self.forget_sync();
         self.forget_titles();
         self.forget_talk();
+        self.forget_captions();
         self.tracks.borrow_mut().clear();
         self.hits.borrow_mut().clear();
         self.query.borrow_mut().clear();
@@ -1822,6 +1831,7 @@ impl PlayerWindow {
                     this.study();
                     let duration = this.player.as_ref().map_or(0.0, |p| p.status().duration);
                     this.look_for_titles(duration);
+                    this.recall_captions();
                     this.mention_languages();
                 }
             });
@@ -1898,6 +1908,8 @@ impl PlayerWindow {
         model.set_audios(ModelRc::new(VecModel::from(entries(TrackKind::Audio))));
         self.tracks.replace(tracks);
         self.read_dialogue();
+        self.refresh_captions(false);
+        self.show_captions();
     }
 
     fn tick(self: &Rc<Self>) {
@@ -1919,6 +1931,7 @@ impl PlayerWindow {
             self.show_map();
         }
         self.watch_titles(status.position, status.state == PlaybackState::Playing);
+        self.tell_captions(self.recap.home().unwrap_or(status.position));
         self.place_subtitles();
         let stage = self.stage();
         let frame = self.film_frame(stage);
@@ -1935,7 +1948,7 @@ impl PlayerWindow {
         }
         if std::env::var_os("MAKA_STATS").is_some() {
             println!(
-                "window={} state={:?} t={:.2} dropped={} top={} speed={:.2} lines={} vol={} muted={} panel={:?} ring={} typing={} osd={:?} full={} ai={} tuning={:?} titles={} recap={} skip={:?}",
+                "window={} state={:?} t={:.2} dropped={} top={} speed={:.2} lines={} vol={} muted={} panel={:?} ring={} typing={} osd={:?} full={} ai={} tuning={:?} titles={} recap={} skip={:?} captions={}",
                 self.id,
                 status.state,
                 status.position,
@@ -1959,6 +1972,7 @@ impl PlayerWindow {
                 self.titles.describe(),
                 self.recap.describe(),
                 self.model().get_skip(),
+                self.describe_captions(),
             );
         }
     }

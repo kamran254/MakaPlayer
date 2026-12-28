@@ -98,6 +98,8 @@ pub struct Settings {
     pub skip_titles: bool,
     /// بلندی گفت‌وگو ثابت بماند و سروصدا از آن جلو نزند
     pub clear_speech: bool,
+    /// مدل ساختن زیرنویس از روی صدا: `quick` یا `careful`
+    pub caption_model: String,
     /// بلندی صدا، ۰ تا ۱۰۰؛ برای بار بعد به یاد می‌ماند.
     pub volume: u32,
     /// بزرگ‌نمایی باکیفیت تصویر
@@ -135,6 +137,7 @@ impl Default for Settings {
             sync_subtitles: true,
             skip_titles: false,
             clear_speech: false,
+            caption_model: "quick".into(),
             volume: 90,
             fine_scaling: false,
             debanding: false,
