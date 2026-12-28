@@ -58,6 +58,7 @@ actions! {
     SyncSubtitle, "sync-subtitle", "هماهنگ کردن زیرنویس با صدا", ["KeyY"];
     NextAudio, "next-audio", "زبان بعدی صدا", ["KeyB"];
     SkipTitles, "skip-titles", "رد کردن تیتراژ", ["KeyJ"];
+    Recap, "recap", "تا این‌جا چه شد؟", ["KeyX"];
     PreviousVideo, "previous-video", "ویدئوی قبلی", ["PageUp"];
     NextVideo, "next-video", "ویدئوی بعدی", ["PageDown"];
     Sound, "sound", "منوی صدا", ["KeyS"];

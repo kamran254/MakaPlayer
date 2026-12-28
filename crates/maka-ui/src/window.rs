@@ -36,6 +36,7 @@ use crate::labels::{
     track_label,
 };
 use crate::phone;
+use crate::recap::{Recap, today};
 use crate::sync::Sync;
 use crate::talk::Talk;
 use crate::titles::Titles;
@@ -109,6 +110,7 @@ pub struct PlayerWindow {
     pub sync: Sync,
     pub titles: Titles,
     pub talk: Talk,
+    pub recap: Recap,
     analysis: RefCell<Option<Analysis>>,
     /// با باز شدن فیلم بعدی، یافته‌های فیلم قبلی دور ریخته می‌شود.
     pub generation: Cell<u64>,
@@ -182,6 +184,7 @@ impl PlayerWindow {
             sync: Sync::default(),
             titles: Titles::default(),
             talk: Talk::default(),
+            recap: Recap::default(),
             analysis: RefCell::new(None),
             generation: Cell::new(0),
             reading: RefCell::default(),
@@ -723,6 +726,7 @@ impl PlayerWindow {
             Action::NextAudio if has_file => self.next_audio(),
             Action::SyncSubtitle if has_file => self.toggle_sync(),
             Action::SkipTitles if has_file => self.skip_title(),
+            Action::Recap if has_file => self.toggle_recap(),
             Action::ClearSpeech => self.toggle_talk(),
             Action::PreviousVideo => self.go(|list| list.go_previous().is_some()),
             Action::NextVideo => self.go(|list| list.go_next().is_some()),
@@ -747,6 +751,7 @@ impl PlayerWindow {
             | Action::NextSubtitle
             | Action::SyncSubtitle
             | Action::SkipTitles
+            | Action::Recap
             | Action::NextAudio => {}
         }
     }
@@ -810,6 +815,9 @@ impl PlayerWindow {
         let Some(player) = &self.player else { return };
         let status = player.status();
         if self.is_empty() || status.duration <= 0.0 {
+            return;
+        }
+        if self.step_recap(by > 0.0) {
             return;
         }
         self.end_replay();
@@ -1063,6 +1071,10 @@ impl PlayerWindow {
         self.run(|p| p.seek_exactly(seconds));
     }
 
+    pub fn speed(&self) -> f64 {
+        self.speed.get()
+    }
+
     pub fn position(&self) -> f64 {
         self.player.as_ref().map_or(0.0, |p| p.status().position)
     }
@@ -1107,6 +1119,7 @@ impl PlayerWindow {
 
     /// آخرین جمله را دوباره، کندتر و روشن‌تر پخش می‌کند؛ بار دوم یک جمله عقب‌تر.
     fn say_again(&self, voice: Option<&Track>) {
+        self.drop_recap();
         let delay = self.subtitle_delay();
         let now = self.position() - delay;
         let film = self.film.borrow();
@@ -1180,7 +1193,8 @@ impl PlayerWindow {
         }
     }
 
-    fn end_replay(&self) {
+    pub fn end_replay(&self) {
+        self.drop_recap();
         let Some(replay) = self.replay.take() else {
             return;
         };
@@ -1497,7 +1511,8 @@ impl PlayerWindow {
         {
             self.tune(|t| *t = Tuning::from_changes(&memory.tuning));
         }
-        let start = memory.and_then(|m| m.resume_at()).unwrap_or(0.0);
+        let start = memory.as_ref().and_then(Memory::resume_at).unwrap_or(0.0);
+        self.offer_recap(start, memory.map_or(0, |m| m.seen), address);
         self.build_sound();
         if is_web(address) {
             self.open_from_web(address, start);
@@ -1743,8 +1758,9 @@ impl PlayerWindow {
         }
         app::remember(Memory {
             address,
-            position: status.position,
+            position: self.recap.home().unwrap_or(status.position),
             duration: status.duration,
+            seen: today(),
             tuning: self.tuning.borrow().changes(),
         });
     }
@@ -1918,7 +1934,7 @@ impl PlayerWindow {
         }
         if std::env::var_os("MAKA_STATS").is_some() {
             println!(
-                "window={} state={:?} t={:.2} dropped={} top={} speed={:.2} lines={} vol={} muted={} panel={:?} ring={} typing={} osd={:?} full={} ai={} tuning={:?} titles={}",
+                "window={} state={:?} t={:.2} dropped={} top={} speed={:.2} lines={} vol={} muted={} panel={:?} ring={} typing={} osd={:?} full={} ai={} tuning={:?} titles={} recap={} skip={:?}",
                 self.id,
                 status.state,
                 status.position,
@@ -1940,6 +1956,8 @@ impl PlayerWindow {
                 self.ai.describe(),
                 self.tuning.borrow().changes(),
                 self.titles.describe(),
+                self.recap.describe(),
+                self.model().get_skip(),
             );
         }
     }

@@ -109,6 +109,11 @@ impl PlayerWindow {
         self.model().set_skip("".into());
     }
 
+    pub fn title_ranges(&self) -> Vec<Range<f64>> {
+        let parts = self.titles.parts.borrow();
+        parts.iter().map(|p| p.range.clone()).collect()
+    }
+
     /// گشتن دنبال تیتراژ در پس‌زمینه، اگر فیلم قسمتی از یک پوشه باشد.
     pub fn look_for_titles(&self, duration: f64) {
         let address = self.address.borrow().clone();
@@ -146,8 +151,13 @@ impl PlayerWindow {
     }
 
     pub fn watch_titles(self: &Rc<Self>, now: f64, playing: bool) {
-        let current = self.current_title(now);
-        let label = current.map_or("", |i| self.title_label(i));
+        // وسط خلاصه، دکمه مال برگشت به فیلم است.
+        let current = self.current_title(now).filter(|_| !self.recap.is_running());
+        let title = current.map_or("", |i| self.title_label(i));
+        let recap = title.is_empty();
+        let label = if recap { self.recap_label() } else { title };
+        self.model()
+            .set_skip_icon(if recap { "resume" } else { "next" }.into());
         if self.model().get_skip() != label {
             self.model().set_skip(label.into());
         }
@@ -196,8 +206,13 @@ impl PlayerWindow {
     /// کلید یا دکمهٔ رد کردن؛ کمی بعد از رد شدن، تیتراژ را برمی‌گرداند.
     pub fn skip_title(self: &Rc<Self>) {
         let now = self.position();
-        if let Some(index) = self.current_title(now) {
+        let title = self.current_title(now);
+        if let Some(index) = title.filter(|_| !self.recap.is_running()) {
             self.skip_part(index, now);
+            return;
+        }
+        if !self.recap_label().is_empty() {
+            self.toggle_recap();
             return;
         }
         match self.titles.skipped.take() {

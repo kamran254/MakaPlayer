@@ -55,6 +55,7 @@ Every shortcut can be changed in the shortcuts menu (K), to a key, a mouse butto
 | E | همین جمله به زبان دیگر / Replay the line in the other language |
 | J | رد کردن تیتراژ، و دوباره همان کلید برای برگشت / Skip the titles, press again to go back |
 | C | گفت‌وگوی همیشه واضح / Always-clear dialogue |
+| X | تا این‌جا چه شد؟ / The story so far |
 | H | کنترل با گوشی / Phone remote |
 | O، Ctrl+O | پخش از وب، باز کردن فایل / Play from the web, open a file |
 | Esc | یک قدم به عقب / One step back |
@@ -72,6 +73,12 @@ The player listens for speech in the film. If a text subtitle is early, late, or
 «گفت‌وگوی همیشه واضح» حرف‌های آرام را بلندتر می‌کند و انفجار و موسیقی بلند را پیش از رسیدن پایین می‌آورد. چون فیلم از قبل شنیده شده، صدا یک‌دفعه بالا و پایین نمی‌پرد. برای فیلم‌های روی کامپیوتر کار می‌کند، و صدای گوشی هم همان است.
 
 When the episodes of a series sit in one folder, the player compares their sound, finds the shared opening and closing music, and offers to skip it, on screen and on the phone, or by itself if you turn that on. Always-clear dialogue raises quiet speech and lowers explosions and loud music before they arrive, on the computer and on the phone. Both work for local files, on this computer.
+
+### تا این‌جا چه شد؟ / The story so far
+
+وقتی فیلم نیمه‌کاره‌ای را بعد از چند ساعت ادامه می‌دهید، دکمهٔ «تا این‌جا چه شد؟» روی فیلم می‌آید. برنامه چند لحظهٔ مهم از همان بخشی را که دیده‌اید پشت سر هم نشان می‌دهد، حداکثر حدود یک دقیقه، و به همان‌جا برمی‌گردد. چیزی از ادامهٔ فیلم لو نمی‌رود. لحظه‌ها از روی گفت‌وگو و بلندی صدا انتخاب می‌شوند. کلید جلو تکهٔ بعد را می‌آورد و X هر وقت خواستید آن را شروع یا تمام می‌کند. فقط برای فیلم‌های روی کامپیوتر است.
+
+When you return to a half-watched film after a few hours, the player offers to play a few key moments from the part you have already seen, about a minute at most, then goes back to where you were. Nothing ahead is spoiled. Moments are chosen from the dialogue and the loudness of the sound. Local files only.
 
 ### کنترل با گوشی / Phone remote
 

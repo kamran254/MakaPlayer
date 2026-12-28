@@ -27,7 +27,7 @@ const MOST_LINES: usize = 60;
 const QUIET: usize = 3;
 
 /// کارهایی که از گوشی معنی دارند؛ باز کردن فایل و منوها جزو آن‌ها نیست.
-const ALLOWED: [Action; 17] = [
+const ALLOWED: [Action; 18] = [
     Action::PlayPause,
     Action::Back,
     Action::Forward,
@@ -37,6 +37,7 @@ const ALLOWED: [Action; 17] = [
     Action::WhatWasSaid,
     Action::OtherLanguage,
     Action::SkipTitles,
+    Action::Recap,
     Action::PreviousLine,
     Action::NextLine,
     Action::Fullscreen,

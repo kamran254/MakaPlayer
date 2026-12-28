@@ -23,6 +23,8 @@ pub struct Film {
     pub address: String,
     pub position: f64,
     pub duration: f64,
+    /// آخرین تماشا، ثانیه از ۱۹۷۰؛ صفر یعنی معلوم نیست.
+    pub seen: u64,
     /// تنظیم‌های صدا و تصویر که از حالت عادی خارج شده‌اند.
     pub tuning: BTreeMap<String, f32>,
 }
@@ -100,6 +102,7 @@ mod tests {
             address: address.into(),
             position,
             duration: 1000.0,
+            seen: 0,
             tuning: BTreeMap::from([("voice".into(), 0.5)]),
         }
     }

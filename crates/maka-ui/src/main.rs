@@ -8,6 +8,7 @@ mod film;
 mod input;
 mod labels;
 mod phone;
+mod recap;
 mod single;
 mod sync;
 mod talk;
