@@ -52,6 +52,11 @@ impl PlayerWindow {
         self.show_sync();
     }
 
+    /// زمان زیرنویس چند برابر شده تا با صدا بخواند
+    pub fn subtitle_stretch(&self) -> f64 {
+        self.sync.applied.get().map_or(1.0, |fit| fit.speed)
+    }
+
     /// زیرنویس دیگری انتخاب شده و هماهنگی قبلی به آن ربطی ندارد.
     pub fn subtitle_changed(&self) {
         self.sync.loaded.set(None);

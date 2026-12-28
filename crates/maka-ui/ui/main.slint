@@ -1,10 +1,10 @@
 import { Palette } from "std-widgets.slint";
 import { Theme, Fmt, Icons } from "theme.slint";
-import { Panel, Player, PlaylistEntry, TrackEntry, Hit, FilmEntry, KeyEntry, SoundValues, PictureValues, AiState, BarEntry, BarSwitch, ModelOffer } from "model.slint";
+import { Panel, Player, PlaylistEntry, TrackEntry, Hit, FilmEntry, KeyEntry, SoundValues, PictureValues, AiState, BarEntry, BarSwitch, ModelOffer, TvEntry } from "model.slint";
 import { Icon, Button, Slider, Row, Scroll, Note } from "widgets.slint";
 import { SidePanel } from "panels.slint";
 
-export { Theme, Fmt, Panel, Player, PlaylistEntry, TrackEntry, Hit, FilmEntry, KeyEntry, SoundValues, PictureValues, AiState, BarEntry, BarSwitch, ModelOffer }
+export { Theme, Fmt, Panel, Player, PlaylistEntry, TrackEntry, Hit, FilmEntry, KeyEntry, SoundValues, PictureValues, AiState, BarEntry, BarSwitch, ModelOffer, TvEntry }
 
 component Slot inherits VerticalLayout { alignment: center; }
 
@@ -171,6 +171,7 @@ export component Main inherits Window {
             : id == "playlist" ? root.panel == Panel.playlist
             : id == "settings" ? root.panel == Panel.settings || root.panel == Panel.keys || root.panel == Panel.bar
             : id == "phone" ? root.panel == Panel.phone
+            : id == "tv" ? root.panel == Panel.tv || Player.tv-name != ""
             : id == "web" ? root.panel == Panel.open
             : id == "what-was-said" ? Player.replaying
             : id == "clear-speech" ? Player.clear-speech
@@ -209,6 +210,37 @@ export component Main inherits Window {
             opacity: Player.curtain ? 1 : 0;
             visible: self.opacity > 0;
             animate opacity { duration: 180ms; easing: ease-in-out; }
+        }
+
+        // فیلم روی تلویزیون است؛ نور این صفحه نباید در اتاق تاریک مزاحم شود.
+        if Player.tv-name != "" && Player.has-file: Rectangle {
+            background: #060607ee;
+            VerticalLayout {
+                x: 32px;
+                y: max(20px, (parent.height - Theme.hud - self.height) / 2);
+                width: parent.width - 64px;
+                height: self.preferred-height;
+                spacing: 10px * Theme.k;
+                HorizontalLayout {
+                    alignment: center;
+                    Icon { name: "cast"; size: 54px * Theme.k; colorize: #ffffffb0; }
+                }
+                Text {
+                    text: Player.tv-name;
+                    color: Theme.ink;
+                    font-size: 30px * Theme.k;
+                    font-weight: 700;
+                    horizontal-alignment: center;
+                    overflow: elide;
+                }
+                Text {
+                    text: Player.tv-state;
+                    color: Theme.muted;
+                    font-size: Theme.large;
+                    horizontal-alignment: center;
+                    wrap: word-wrap;
+                }
+            }
         }
 
         TouchArea {

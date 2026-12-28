@@ -3,6 +3,7 @@
 
 mod ai;
 mod app;
+mod awake;
 mod bar;
 mod captions;
 mod ears;
@@ -18,6 +19,7 @@ mod talk;
 mod titles;
 mod translate;
 mod tuning;
+mod tv;
 mod video;
 mod web;
 mod window;

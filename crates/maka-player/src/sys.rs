@@ -5,6 +5,7 @@
 //! ساختارها و عددها از `mpv/client.h` و `mpv/render_gl.h` نسخهٔ ۲ آمده‌اند.
 
 use std::ffi::{c_char, c_int, c_ulong, c_void};
+use std::mem::ManuallyDrop;
 use std::path::PathBuf;
 
 use libloading::Library;
@@ -133,7 +134,9 @@ macro_rules! api {
         pub struct Api {
             $(pub $field: unsafe extern "C" fn($($arg),*) $(-> $ret)?,)*
             // اشاره‌گرهای بالا فقط تا وقتی کتابخانه باز است معتبرند.
-            _library: Library,
+            // نخ‌های داخلی libmpv گاهی کمی بعد از بستن پخش‌کننده تمام می‌شوند؛ اگر کتابخانه
+            // زیر پایشان از حافظه برداشته شود، برنامه از کار می‌افتد. پس تا آخر می‌ماند.
+            _library: ManuallyDrop<Library>,
         }
 
         impl Api {
@@ -142,7 +145,7 @@ macro_rules! api {
                 unsafe {
                     Ok(Self {
                         $($field: *library.get($symbol)?,)*
-                        _library: library,
+                        _library: ManuallyDrop::new(library),
                     })
                 }
             }

@@ -28,6 +28,7 @@ use slint::{
 
 use crate::ai::{Ai, Card};
 use crate::app::{self, change_settings, settings};
+use crate::awake;
 use crate::bar::Bar;
 use crate::captions::Captions;
 use crate::ears::can_be_heard;
@@ -45,6 +46,7 @@ use crate::talk::Talk;
 use crate::titles::Titles;
 use crate::translate::Translation;
 use crate::tuning::{Tuning, curve, mood_name};
+use crate::tv::{self, OnTv};
 use crate::video::{Video, View};
 use crate::web::{self, Web, is_web, playback_error};
 
@@ -118,6 +120,7 @@ pub struct PlayerWindow {
     pub translation: Translation,
     pub bar: Bar,
     pub recap: Recap,
+    pub tv: OnTv,
     analysis: RefCell<Option<Analysis>>,
     /// با باز شدن فیلم بعدی، یافته‌های فیلم قبلی دور ریخته می‌شود.
     pub generation: Cell<u64>,
@@ -196,6 +199,7 @@ impl PlayerWindow {
             translation: Translation::default(),
             bar: Bar::default(),
             recap: Recap::default(),
+            tv: OnTv::default(),
             analysis: RefCell::new(None),
             generation: Cell::new(0),
             reading: RefCell::default(),
@@ -649,6 +653,11 @@ impl PlayerWindow {
         model.on_toggle_phone(phone::toggle);
         model.on_next_phone_address(phone::next_address);
         model.on_new_phone_code(phone::new_code);
+        on!(on_choose_tv, |this, i| tv::choose(&this, i));
+        model.on_leave_tv(|| tv::leave(true));
+        model.on_look_for_tvs(tv::search);
+        model.on_toggle_tv_burn(tv::toggle_burn);
+        model.on_toggle_tv_convert(tv::toggle_convert);
         model.on_refresh_sites(web::get_sites);
         on!(on_choose_quality, |this, i| this.choose_quality(i));
     }
@@ -664,6 +673,7 @@ impl PlayerWindow {
             // آزاد شود، نه وسط رویداد خودش.
             let closed = app::forget(id);
             Timer::single_shot(Duration::ZERO, move || {
+                tv::window_closed(id);
                 drop(closed);
                 app::quit_after_last_window();
             });
@@ -727,6 +737,20 @@ impl PlayerWindow {
             }
             Action::Louder => self.step_volume(5.0),
             Action::Quieter => self.step_volume(-5.0),
+            Action::Mute if self.tv.is_on() => {
+                let muted = !self.model().get_muted();
+                tv::set_muted(muted);
+                let (icon, text) = if muted {
+                    ("muted", "تلویزیون بی‌صدا شد")
+                } else {
+                    ("volume", "صدای تلویزیون وصل شد")
+                };
+                self.osd(icon, text, None);
+            }
+            // این دو با صدا و پرش‌های پیاپی خود کامپیوتر کار می‌کنند.
+            Action::OtherLanguage | Action::Recap if self.tv.is_on() => {
+                self.notify("این کار وقتی فیلم روی تلویزیون است انجام نمی‌شود.");
+            }
             Action::Mute => {
                 self.run(|p| p.set_muted(!p.status().muted));
                 let muted = !self.model().get_muted();
@@ -772,6 +796,13 @@ impl PlayerWindow {
             Action::Settings => self.show_panel(Panel::Settings),
             Action::Keys => self.show_panel(Panel::Keys),
             Action::Phone => self.show_panel(Panel::Phone),
+            Action::Tv => {
+                self.show_panel(Panel::Tv);
+                if self.ui.get_panel() == Panel::Tv && !self.tv.is_on() {
+                    tv::search();
+                }
+                tv::show();
+            }
             Action::Ring => self.open_ring(),
             Action::PlayPause
             | Action::FromStart
@@ -861,13 +892,27 @@ impl PlayerWindow {
 
     fn step_volume(&self, by: f64) {
         let Some(player) = &self.player else { return };
-        let volume = (player.status().volume + by).clamp(0.0, 100.0).round();
+        let (now, by) = match self.tv.volume() {
+            // بلندی تلویزیون پله‌های درشت‌تری دارد.
+            Some((volume, _)) => (f64::from(volume), by.signum() * 2.0),
+            None => (player.status().volume, by),
+        };
+        let volume = (now + by).clamp(0.0, 100.0).round();
         self.set_volume(volume);
         let icon = if volume < 40.0 { "quiet" } else { "volume" };
         self.osd(icon, &persian(&format!("{volume}٪")), Some(volume / 100.0));
     }
 
     pub fn set_volume(&self, volume: f64) {
+        if self.tv.is_on() {
+            if self.tv.volume().is_some() {
+                tv::set_volume(volume);
+                self.model().set_volume(volume as f32);
+            } else {
+                self.notify("صدا را با کنترل خود تلویزیون کم و زیاد کنید.");
+            }
+            return;
+        }
         self.run(|p| {
             p.set_volume(volume)?;
             p.set_muted(false)
@@ -886,6 +931,10 @@ impl PlayerWindow {
     }
 
     fn set_speed(&self, speed: f64) {
+        if self.tv.is_on() {
+            self.notify("سرعت پخش روی تلویزیون عوض نمی‌شود.");
+            return;
+        }
         self.speed.set(speed);
         self.model().set_speed(speed as f32);
         if self.replay.borrow().is_none() {
@@ -1028,9 +1077,12 @@ impl PlayerWindow {
 
     /// وضعیت برای گوشی، جای پخش، و ثانیه‌هایی از فیلم که در هر ثانیه جلو می‌رود
     pub fn state_for_phone(&self) -> (Value, f64, f64) {
-        let Some(status) = self.player.as_ref().map(Player::status) else {
+        let Some(mut status) = self.player.as_ref().map(Player::status) else {
             return (json!({ "film": false }), 0.0, 0.0);
         };
+        if let Some((volume, muted)) = self.tv.volume() {
+            (status.volume, status.muted) = (f64::from(volume), muted);
+        }
         let playing = status.state == PlaybackState::Playing && !status.buffering;
         let now = status.position - status.subtitle_delay;
         let name = self.ui.get_window_title();
@@ -1060,6 +1112,7 @@ impl PlayerWindow {
             "now": is_now,
             "skip": self.model().get_skip().as_str(),
             "full": self.ui.get_fullscreen(),
+            "tv": self.model().get_tv_name().as_str(),
             "list": [playlist.current_index(), playlist.items().len()],
             "ears": can_be_heard(&self.address.borrow()),
             "audios": tracks(TrackKind::Audio),
@@ -1548,6 +1601,13 @@ impl PlayerWindow {
         }
     }
 
+    /// `false` یعنی فیلم دیگری در فهرست نیست.
+    pub fn play_next(&self) -> bool {
+        let more = self.playlist.borrow().has_next();
+        self.go(|list| list.go_next().is_some());
+        more
+    }
+
     fn play(&self, file: &Path) {
         self.show_playlist();
         if self.video.borrow().is_none() {
@@ -1901,7 +1961,10 @@ impl PlayerWindow {
         let ended = player.status().state == PlaybackState::Ended;
         if ended && !self.was_ended.replace(ended) {
             self.end_replay();
-            self.go(|list| list.go_next().is_some());
+            // آخر فیلم را خود تلویزیون می‌گوید؛ چند ثانیه از آن بریده نشود.
+            if !self.tv.is_on() {
+                self.play_next();
+            }
         } else {
             self.was_ended.set(ended);
         }
@@ -1910,7 +1973,10 @@ impl PlayerWindow {
     /// هماهنگ کردن رابط با وضعیت پخش. ویژگی‌های بدون تغییر باعث بازترسیم نمی‌شوند.
     fn refresh(&self) {
         let Some(player) = &self.player else { return };
-        let status = player.status();
+        let mut status = player.status();
+        if let Some((volume, muted)) = self.tv.volume() {
+            (status.volume, status.muted) = (f64::from(volume), muted);
+        }
         let model = self.model();
         let playing = status.state == PlaybackState::Playing;
         if playing && !model.get_playing() {
@@ -1981,6 +2047,7 @@ impl PlayerWindow {
         let model = self.model();
         model.set_position(status.position as f32);
         self.look_for_fonts();
+        awake::keep();
         if model.get_duration() != status.duration as f32 {
             model.set_duration(status.duration as f32);
             self.show_bar();
