@@ -196,9 +196,8 @@ pub fn resume_download(
     }
 }
 
-/// سرعت دانلود از همان سرور، بایت در ثانیه؛ حداکثر چند مگابایت و چند ثانیه.
-pub fn measure_speed(address: &str) -> io::Result<f64> {
-    const MOST: usize = 6_000_000;
+/// سرعت دانلود از همان سرور، بایت در ثانیه؛ با دانلود حداکثر `most` بایت و چند ثانیه.
+pub fn measure_speed(address: &str, most: usize) -> io::Result<f64> {
     const LONGEST: f64 = 4.0;
     // سرعت در اول هر اتصال هنوز بالا نرفته است.
     const WARM_UP: usize = 300_000;
@@ -211,14 +210,14 @@ pub fn measure_speed(address: &str) -> io::Result<f64> {
     );
     let mut response = agent
         .get(address)
-        .header("Range", format!("bytes=0-{}", MOST - 1))
+        .header("Range", format!("bytes=0-{}", most - 1))
         .call()
         .map_err(io::Error::other)?;
     let mut body = response.body_mut().as_reader();
     let mut buffer = vec![0; 1 << 16];
     let begun = Instant::now();
     let (mut have, mut warm) = (0, None);
-    while have < MOST && begun.elapsed().as_secs_f64() < LONGEST {
+    while have < most && begun.elapsed().as_secs_f64() < LONGEST {
         let n = body.read(&mut buffer)?;
         if n == 0 {
             break;

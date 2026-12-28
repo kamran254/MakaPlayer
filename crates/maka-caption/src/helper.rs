@@ -1,6 +1,6 @@
 //! برنامهٔ کناری که مدل را نگه می‌دارد؛ همان فایل برنامه با آرگومان [`FLAG`].
 //!
-//! درخواست: تعداد نمونه (u32)، زبان (۸ بایت، خالی یعنی «پیدا کن»)، نمونه‌های ۱۶ بیتی.
+//! درخواست: تعداد نمونه (u32)، زبان محتمل فیلم (۸ بایت، شاید خالی)، نمونه‌های ۱۶ بیتی.
 //! پاسخ: یک خط JSON.
 
 use std::io::{self, BufRead, BufReader, Read, Write};
@@ -21,6 +21,9 @@ pub const FLAG: &str = "--maka-write-subtitles";
 const LANGUAGE: usize = 8;
 /// بیشتر از پنجرهٔ ۳۰ ثانیه‌ای مدل فرستاده نمی‌شود.
 const MOST: usize = 31 * crate::RATE;
+
+/// با کمتر از این، زبان شنیده‌شده شاید فقط یک آه یا اسم باشد.
+pub const SURE: f32 = 0.7;
 
 /// یک تکهٔ شنیده‌شده؛ زمان‌ها از اول همان تکه است.
 #[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
@@ -158,6 +161,11 @@ fn threads() -> usize {
     }
 }
 
+/// زبان شنیده‌شده، مگر این‌که مدل مطمئن نباشد و زبان محتمل فیلم معلوم باشد.
+fn pick_language<'a>(found: &'a str, sure: f32, likely: Option<&'a str>) -> &'a str {
+    likely.filter(|_| sure < SURE).unwrap_or(found)
+}
+
 fn transcribe(
     context: &WhisperContext,
     sound: &[f32],
@@ -165,18 +173,13 @@ fn transcribe(
 ) -> Result<Heard, WhisperError> {
     let threads = threads();
     let mut state = context.create_state()?;
-    let (language, sure) = match language {
-        Some(language) => (language, 1.0),
-        None => {
-            state.pcm_to_mel(sound, threads)?;
-            let (id, chances) = state.lang_detect(0, threads)?;
-            let sure = usize::try_from(id).ok().and_then(|i| chances.get(i));
-            (
-                get_lang_str(id).unwrap_or("en").to_owned(),
-                sure.copied().unwrap_or(0.0),
-            )
-        }
-    };
+    // هر تکه جدا شناخته می‌شود: با زبان اشتباه، مدل حرف انگلیسی را با خط فارسی می‌نویسد.
+    state.pcm_to_mel(sound, threads)?;
+    let (id, chances) = state.lang_detect(0, threads)?;
+    let sure = usize::try_from(id).ok().and_then(|i| chances.get(i));
+    let sure = sure.copied().unwrap_or(0.0);
+    let found = get_lang_str(id).unwrap_or("en");
+    let language = pick_language(found, sure, language.as_deref()).to_owned();
     let mut params = FullParams::new(SamplingStrategy::Greedy { best_of: 1 });
     params.set_n_threads(threads as i32);
     params.set_language(Some(&language));
@@ -250,6 +253,13 @@ fn style(language: &str) -> Option<&'static str> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_clear_voice_beats_the_label_of_the_film() {
+        assert_eq!(pick_language("en", 0.98, Some("fa")), "en");
+        assert_eq!(pick_language("cy", 0.3, Some("fa")), "fa");
+        assert_eq!(pick_language("cy", 0.3, None), "cy");
+    }
 
     #[test]
     fn a_request_is_read_back() {

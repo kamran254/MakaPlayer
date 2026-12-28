@@ -95,6 +95,14 @@ impl Handle {
     }
 }
 
+/// آنچه متن زیرنویس را از تصویر جدا می‌کند.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Edge {
+    Outline,
+    Shadow,
+    Box,
+}
+
 /// کدهای زبان فارسی در فایل‌های ویدئو.
 const PERSIAN: &str = "fa,fas,per,pes";
 
@@ -622,11 +630,38 @@ impl Player {
         self.set_number("sub-scale", percent.clamp(10.0, 1000.0) / 100.0)
     }
 
-    /// قلم زیرنویس‌هایی که خودشان قلم ندارند، از پوشه‌ای که فایل آن را دارد.
-    pub fn set_subtitle_font(&self, family: &str, folder: &Path) -> Result<(), PlayerError> {
+    /// پوشهٔ قلم‌هایی که روی کامپیوتر نصب نیستند.
+    pub fn set_font_folder(&self, folder: &Path) -> Result<(), PlayerError> {
         let folder = folder.to_str().ok_or(PlayerError::InvalidPath)?;
-        self.set_text("sub-fonts-dir", folder)?;
+        self.set_text("sub-fonts-dir", folder)
+    }
+
+    /// قلم زیرنویس‌هایی که خودشان قلم ندارند.
+    pub fn set_subtitle_font(&self, family: &str) -> Result<(), PlayerError> {
         self.set_text("sub-font", family)
+    }
+
+    /// رنگ متن و آنچه آن را از تصویر جدا می‌کند. رنگ به شکل `#rrggbb` است.
+    pub fn set_subtitle_look(&self, color: &str, edge: Edge) -> Result<(), PlayerError> {
+        self.set_text("sub-color", color)?;
+        let (style, border, shadow, back) = match edge {
+            Edge::Outline => ("outline-and-shadow", 2.2, 1.0, "#80000000"),
+            Edge::Shadow => ("outline-and-shadow", 0.6, 3.0, "#D9000000"),
+            Edge::Box => ("background-box", 0.0, 6.0, "#B8000000"),
+        };
+        self.set_number("sub-border-size", border)?;
+        self.set_number("sub-shadow-offset", shadow)?;
+        self.set_text("sub-shadow-color", back)?;
+        // libmpv قدیمی این گزینه را ندارد و با رنگ پشت متن کادر می‌کشد.
+        self.set_text("sub-border-style", style).or_else(|_| {
+            let back = if edge == Edge::Box { back } else { "#00000000" };
+            self.set_text("sub-back-color", back)
+        })
+    }
+
+    /// با `true` زیرنویس‌هایی که قلم و رنگ خودشان را دارند هم با ظاهر انتخابی دیده می‌شوند.
+    pub fn restyle_subtitles(&self, on: bool) -> Result<(), PlayerError> {
+        self.set_text("sub-ass-override", if on { "force" } else { "scale" })
     }
 
     pub fn set_subtitle_delay(&self, seconds: f64) -> Result<(), PlayerError> {

@@ -8,7 +8,10 @@ use maka_player::{Track, TrackKind};
 /// نام یک ترک در پنل؛ `number` جای آن بین ترک‌های هم‌نوع است.
 pub fn track_label(track: &Track, number: usize) -> String {
     let language = track.language.as_deref().map(language_name);
-    let own = track.title.as_deref() == Some(OWN_SUBTITLE);
+    let own = track
+        .title
+        .as_deref()
+        .is_some_and(|t| t == OWN_SUBTITLE || t == TRANSLATED_SUBTITLE);
     let file = track
         .external_file
         .as_deref()
@@ -28,6 +31,9 @@ pub fn track_label(track: &Track, number: usize) -> String {
 
 /// عنوان زیرنویسی که خود برنامه از صدای فیلم ساخته است.
 pub const OWN_SUBTITLE: &str = "ساخته‌شده از صدا";
+
+/// عنوان ترجمه‌ای که خود برنامه ساخته است.
+pub const TRANSLATED_SUBTITLE: &str = "ترجمه‌شده";
 
 /// نام کوتاه ترک برای نوار پایین؛ عنوان‌های بلند در پنل دیده می‌شوند.
 pub fn short_label(track: &Track, number: usize) -> String {

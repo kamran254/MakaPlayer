@@ -62,8 +62,19 @@ impl PlayerWindow {
         self.show_sync();
     }
 
+    /// همان زیرنویس با متن دیگر: اصل و ترجمهٔ آن. هماهنگی و تأخیر می‌مانند.
+    pub fn subtitle_renewed(&self, id: Option<i64>) {
+        self.sync.loaded.set(None);
+        if self.sync.judged.get().is_some() {
+            self.sync.judged.set(id);
+        }
+    }
+
     pub fn subtitle_loaded(&self, id: Option<i64>) {
         self.sync.loaded.set(id);
+        if let Some(fit) = self.sync.applied.get() {
+            self.stretch_lines(fit.speed);
+        }
         self.sync_soon();
     }
 
@@ -81,7 +92,7 @@ impl PlayerWindow {
             return;
         };
         // زیرنویسی که از همین صدا نوشته شده با آن هماهنگ است.
-        if !asked && self.is_own_subtitle(id) {
+        if !asked && (self.is_own_subtitle(id) || self.is_sound_translation(id)) {
             return;
         }
         // تأخیری که بیننده داده یا داوری قبلی، خودکار عوض نمی‌شود.

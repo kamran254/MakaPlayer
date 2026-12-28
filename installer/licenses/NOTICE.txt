@@ -41,3 +41,25 @@ Speech recognition, built into MakaPlayer.exe
   a subtitle, one is downloaded from
     https://huggingface.co/ggerganov/whisper.cpp
   They are converted from OpenAI Whisper, https://github.com/openai/whisper (MIT).
+
+Subtitle translation
+  The translation models are not part of this package. When the viewer asks for
+  a translation, the models of Firefox Translations are downloaded, unmodified,
+  from Mozilla's storage. They are made by Mozilla and licensed under the Mozilla
+  Public License 2.0, https://www.mozilla.org/MPL/2.0/
+    https://github.com/mozilla/translations
+  The program that runs them is our own and is part of Maka Player (MIT).
+
+Fonts, built into MakaPlayer.exe
+  Vazirmatn            https://github.com/rastikerdar/vazirmatn
+                                                 OFL 1.1 (Vazirmatn-OFL.txt)
+  Lalezar              https://github.com/BornaIz/Lalezar
+                                                 OFL 1.1 (Lalezar-OFL.txt)
+  Markazi Text         https://github.com/BornaIz/markazitext
+                                                 OFL 1.1 (MarkaziText-OFL.txt)
+  Noto Naskh Arabic    https://github.com/notofonts/arabic
+                                                 OFL 1.1 (NotoNaskhArabic-OFL.txt)
+  Noto Nastaliq Urdu   https://github.com/notofonts/nastaliq
+                                                 OFL 1.1 (NotoNastaliqUrdu-OFL.txt)
+  The last four are modified: one weight, and only the letters of Latin and
+  Arabic scripts.
