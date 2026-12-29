@@ -160,6 +160,31 @@ fn attribute<'a>(line: &'a str, name: &str) -> Option<&'a str> {
     }
 }
 
+/// یک فایل کوچک، حداکثر `most` بایت. `about` نشانی خود برنامه است، برای سایتی که از برنامه‌ها
+/// معرفی می‌خواهد.
+pub fn fetch(address: &str, most: u64, about: &str) -> io::Result<Vec<u8>> {
+    let agent = ureq::Agent::new_with_config(
+        settings()
+            .timeout_global(Some(Duration::from_secs(30)))
+            .user_agent(format!(
+                "MakaPlayer/{} ({about})",
+                env!("CARGO_PKG_VERSION")
+            ))
+            .build(),
+    );
+    let answer = match agent.get(address).call() {
+        // «کمی آرام‌تر»؛ یک بار دیگر با کمی صبر
+        Err(ureq::Error::StatusCode(429)) => {
+            std::thread::sleep(Duration::from_secs(2));
+            agent.get(address).call()
+        }
+        answer => answer,
+    };
+    let mut response = answer.map_err(io::Error::other)?;
+    let body = response.body_mut().with_config().limit(most);
+    body.read_to_vec().map_err(io::Error::other)
+}
+
 /// گرفتن فایل با ادامه از جای قطع‌شده؛ `progress` از ۰ تا ۱ است.
 ///
 /// فایل تا کامل نشود با پسوند `part` می‌ماند.
@@ -215,6 +240,15 @@ fn digest(file: &Path) -> io::Result<String> {
     Ok(bytes.as_ref().iter().map(|b| format!("{b:02x}")).collect())
 }
 
+/// سرور جواب داده که این فایل را نمی‌دهد؛ مثلاً در بعضی کشورها بسته است.
+pub fn is_refused(error: &io::Error) -> bool {
+    let inner = error.get_ref().and_then(|e| e.downcast_ref());
+    matches!(
+        inner,
+        Some(ureq::Error::StatusCode(401 | 403 | 404 | 410 | 451))
+    )
+}
+
 fn keep_trying(
     address: &str,
     piece: Option<(u64, u64)>,
@@ -233,6 +267,8 @@ fn keep_trying(
         match fetch_rest(address, piece, &part, before, wanted, &mut progress) {
             Ok(()) => return fs::rename(&part, to),
             Err(e) if !wanted() => return Err(e),
+            // نبودن فایل یا بسته بودن سرور با تکرار درست نمی‌شود.
+            Err(e) if is_refused(&e) => return Err(e),
             Err(e) => {
                 let after = fs::metadata(&part).map_or(0, |m| m.len());
                 tries = if after > before { 0 } else { tries + 1 };

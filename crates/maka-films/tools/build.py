@@ -27,8 +27,11 @@ ENDPOINT = "https://query.wikidata.org/sparql"
 FILMS = "Q11424 Q202866 Q24862 Q506240 Q29168811 Q18011172 Q17517379 Q20650540 Q226730"
 SERIES = "Q5398426 Q1259759 Q63952888 Q117467246 Q526877 Q21191270"
 ANIMATED = set("Q202866 Q117467246 Q63952888 Q29168811 Q20650540".split())
-# چند زبان ویکی‌پدیا مقاله دارند؛ فیلم کمتر شناخته‌شده به کار پیشنهاد نمی‌آید.
-KNOWN = 12
+# چند زبان ویکی‌پدیا مقاله دارند. فیلم تازه هنوز مقالهٔ کمی دارد ولی بیشتر دیده می‌شود؛ این‌ها
+# فقط باید شناخته شوند و پیشنهاد نمی‌شوند (نگاه کنید به worthy).
+KNOWN = 6
+FRESH, SINCE = 3, 2018
+FAMOUS = 12
 PROPERTIES = "P136 P57 P170 P444 P577 P580 P921 P179 P495 P31 P166 P1476".split()
 
 GENRES = [
@@ -95,12 +98,17 @@ def gather(work):
         kinds = {}
         for kind, types in (("f", FILMS), ("s", SERIES)):
             for one in types.split():
-                rows = ask(
-                    f"SELECT ?f WHERE {{ ?f wdt:P31 wd:{one}; wikibase:sitelinks ?n. "
-                    f"FILTER(?n >= {KNOWN}) }}"
+                old = f"FILTER(?n >= {KNOWN})"
+                new = (
+                    f"wdt:P577|wdt:P580 ?d FILTER(?n >= {FRESH} && ?n < {KNOWN} "
+                    f'&& ?d >= "{SINCE}-01-01T00:00:00Z"^^xsd:dateTime)'
                 )
-                for row in rows:
-                    kinds.setdefault(item(row[0]), kind)
+                for some in (f". {old}", f"; {new}"):
+                    for row in ask(
+                        f"SELECT DISTINCT ?f WHERE {{ ?f wdt:P31 wd:{one}; "
+                        f"wikibase:sitelinks ?n{some} }}"
+                    ):
+                        kinds.setdefault(item(row[0]), kind)
         return kinds.items()
 
     kinds = dict(saved(work / "ids.tsv", listed))
@@ -200,7 +208,7 @@ def understand(kinds, facts, words):
             "id": key, "name": name, "persian": labels.get("fa", ""), "year": min(years),
             "kind": kinds[key], "known": known, "marks": len(marks),
             "good": (sum(marks) + 0.62 * 2) / (len(marks) + 2)
-            + min(len(fact["P166"]), 6) * 0.012 + 0.03 * math.log(known / KNOWN + 1),
+            + min(len(fact["P166"]), 6) * 0.012 + 0.03 * math.log(known / FAMOUS + 1),
             "traits": genres | topics, "genres": genres & set(GENRES),
             "makers": {item(v) for p in ("P57", "P170") for v in fact[p]} - {None},
             "saga": {item(v) for v in fact["P179"]} - {None},

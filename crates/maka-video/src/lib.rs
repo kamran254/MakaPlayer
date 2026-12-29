@@ -118,6 +118,9 @@ void main() {
         float s = max(c.r, max(c.g, c.b)) - min(c.r, min(c.g, c.b));
         c = mix(vec3(y), c, 1.0 + sat + vivid * pow(max(1.0 - s, 0.0), 3.0) * 0.9);
     }
+    // کمتر از یک پله نویز، تا اصلاح نور آسمان و سایه را پله‌پله نکند.
+    float grain = fract(52.9829189 * fract(dot(floor(gl_FragCoord.xy), vec2(0.06711056, 0.00583715))));
+    c += (grain - 0.5) / 255.0;
     gl_FragColor = vec4(clamp(c, 0.0, 1.0), 1.0);
 }";
 

@@ -6,10 +6,12 @@ mod app;
 mod awake;
 mod bar;
 mod captions;
+mod chapters;
 mod ears;
 mod film;
 mod input;
 mod labels;
+mod log;
 mod look;
 mod motion;
 mod options;
@@ -19,6 +21,7 @@ mod seeing;
 mod single;
 mod smooth;
 mod status;
+mod study;
 mod suggest;
 mod sync;
 mod talk;
@@ -29,6 +32,7 @@ mod tuning;
 mod tv;
 mod video;
 mod web;
+mod who;
 mod window;
 
 /// در لپ‌تاپ‌های دو کارته، راه‌انداز NVIDIA و AMD با دیدن این نام‌ها در فایل برنامه، آن را
@@ -71,6 +75,8 @@ fn main() -> Result<(), Box<dyn Error>> {
         Instance::Primary(listener) => Some(listener),
         Instance::Standalone => None,
     };
+
+    log::start();
 
     slint::BackendSelector::new()
         .backend_name("winit".into())

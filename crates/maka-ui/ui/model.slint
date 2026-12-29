@@ -1,6 +1,6 @@
 // داده‌ها و فرمان‌هایی که بین برنامه و رابط رد و بدل می‌شود.
 
-export enum Panel { none, sound, picture, enhance, find, tracks, audio, playlist, open, settings, keys, phone, bar, look, tv, suggest, general, automatic, status }
+export enum Panel { none, sound, picture, enhance, find, tracks, audio, playlist, open, settings, keys, phone, bar, look, tv, suggest, general, automatic, status, who }
 
 export struct PlaylistEntry { name: string, current: bool }
 // `family` خالی یعنی عنوان گروه.
@@ -27,7 +27,10 @@ export struct PictureValues {
 export struct OptionEntry { heading: string, icon: string, title: string, note: string, panel: Panel }
 // `heading` فقط برای اولین خط هر گروه پر است.
 export struct StatusLine { heading: string, name: string, value: string, note: string }
-export struct SimilarEntry { name: string, about: string }
+// جای چهره نسبت به خود فیلم است.
+export struct FaceEntry { x: float, y: float, width: float, height: float, name: string, note: string, known: bool, chosen: bool }
+export struct CastEntry { name: string, note: string, latin: string, picture: image, selected: bool }
+export struct SimilarEntry { name: string, about: string, exact: string }
 export struct TvEntry { name: string, maker: string, selected: bool }
 
 export struct AiState {
@@ -59,6 +62,8 @@ export global Player {
     in property <float> known: 0;
     in property <image> preview;
     in property <string> preview-line;
+    // فصل یا تیتراژ زیر موس
+    in property <string> preview-part;
 
     // فهرست‌ها
     in property <[PlaylistEntry]> playlist;
@@ -111,7 +116,7 @@ export global Player {
     in property <bool> caption-savable;
     // پرسش پیش از دانلود مدل: حجم، زمان و تأیید
     in property <bool> offering;
-    // ۰ ساختن زیرنویس، ۱ ترجمه، ۲ شناختن صحنه‌ها
+    // ۰ ساختن زیرنویس، ۱ ترجمه، ۲ شناختن صحنه‌ها، ۳ شناختن چهره‌ها
     in property <int> offer-kind;
     in property <int> translate-to;
     in property <string> translate-note;
@@ -166,6 +171,8 @@ export global Player {
     in property <string> similar-title;
     in property <string> similar-note;
     in property <[SimilarEntry]> similar;
+    /// ردیف‌ها نام‌های نزدیک‌اند و باید یکی انتخاب شود.
+    in property <bool> similar-choosing;
     in property <[TvEntry]> tvs;
     in property <bool> tv-searching;
     in property <string> tv-note;
@@ -197,6 +204,22 @@ export global Player {
     callback describe-scene(string);
     callback choose-scene(int);
     callback press-scene-button();
+    // این کی بود؟
+    in property <bool> who;
+    in property <[FaceEntry]> faces;
+    in property <string> who-note;
+    // نام فیلم معلوم نیست و باید پرسیده شود.
+    in property <bool> who-ask;
+    in property <string> cast-title;
+    in property <[CastEntry]> cast;
+    in property <bool> choosing-face;
+    callback choose-face(int);
+    callback choose-actor(int);
+    callback name-film(string);
+    callback ask-film();
+    callback leave-faces();
+    callback name-copied(string);
+    callback search-actor(string);
     callback choose-subtitle(int);
     callback choose-audio(int);
     callback add-subtitle();
@@ -245,8 +268,11 @@ export global Player {
     in property <string> status-fix;
     in property <[StatusLine]> status-lines;
     callback follow-advice();
+    in property <bool> has-log;
+    callback show-log();
     callback suggest-for(string);
     callback similar-copied();
+    callback choose-similar(string);
     callback choose-tv(int);
     callback leave-tv();
     callback look-for-tvs();

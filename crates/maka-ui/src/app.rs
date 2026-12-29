@@ -58,6 +58,7 @@ pub fn shut_down() {
         println!("shut_down: {open} open");
     }
     drop(app);
+    crate::study::finish_writing();
 }
 
 pub fn settings() -> Settings {

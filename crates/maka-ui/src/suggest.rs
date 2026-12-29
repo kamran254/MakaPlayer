@@ -1,6 +1,7 @@
 //! «پیشنهاد فیلم»: نام چند فیلم خوب، هم‌ژانر و هم‌سبک با فیلم در حال پخش.
 
 use std::cell::{Cell, OnceCell};
+use std::fs;
 use std::path::Path;
 use std::sync::Arc;
 
@@ -10,6 +11,7 @@ use slint::{ModelRc, VecModel};
 use crate::app;
 use crate::labels::persian;
 use crate::web::is_web;
+use crate::who::name_file;
 use crate::window::{Panel, PlayerWindow, SimilarEntry};
 
 thread_local! {
@@ -18,7 +20,7 @@ thread_local! {
 }
 
 /// باز کردن فهرست چند ده هزار فیلم کمی طول می‌کشد و نباید رابط را نگه دارد.
-fn films() -> Option<Arc<Films>> {
+pub fn films() -> Option<Arc<Films>> {
     let ready = FILMS.with(|films| films.get().cloned());
     if ready.is_none() && !LOADING.replace(true) {
         std::thread::spawn(|| {
@@ -27,12 +29,15 @@ fn films() -> Option<Arc<Films>> {
                 FILMS.with(|ready| ready.set(films).ok());
                 for window in app::windows() {
                     window.suggest();
+                    window.films_ready();
                 }
             });
         });
     }
     ready
 }
+
+const FROM_BEFORE: &str = "تا آن وقت، این‌ها به فیلمی که پیش از این دیده‌اید شبیه‌اند.";
 
 impl PlayerWindow {
     /// پر کردن منو برای فیلم در حال پخش، اگر باز باشد
@@ -49,15 +54,36 @@ impl PlayerWindow {
             self.show_similar("", "یک فیلم باز کنید یا نام فیلمی را بالا بنویسید.", &[]);
             return;
         }
-        let film = if is_web(&address) {
-            let title = self.shown_name().unwrap_or_default();
-            films.recognize([title.as_str()])
+        match self.film_number(&films) {
+            Some(film) => self.show_found(&films, film),
+            None => {
+                let name = if is_web(&address) {
+                    self.shown_name().unwrap_or_default()
+                } else {
+                    let stem = Path::new(&address).file_stem();
+                    stem.unwrap_or_default().to_string_lossy().into_owned()
+                };
+                self.show_near(
+                    &films,
+                    &name,
+                    "این فیلم را از نام فایلش نشناختم. نامش را بالا، به انگلیسی یا فارسی، بنویسید.",
+                );
+            }
+        }
+    }
+
+    /// فیلم در حال پخش در فهرست، اگر از نامش پیدا باشد
+    pub fn film_number(&self, films: &Films) -> Option<usize> {
+        let address = self.address.borrow();
+        let written = name_file(&address).and_then(|f| fs::read_to_string(f).ok());
+        if let Some(number) = written.and_then(|name| films.search(&name)) {
+            return Some(number);
+        }
+        if is_web(&address) {
+            films.recognize([self.shown_name().unwrap_or_default().as_str()])
         } else {
-            films.of_file(Path::new(&address))
-        };
-        self.show_found(&films, film, || {
-            "این فیلم را از نام فایلش نشناختم. نامش را بالا، به انگلیسی یا فارسی، بنویسید.".into()
-        });
+            films.of_file(Path::new(&*address))
+        }
     }
 
     /// پیشنهاد برای نامی که بیننده نوشته است
@@ -67,30 +93,100 @@ impl PlayerWindow {
             return;
         }
         if let Some(films) = films() {
-            self.show_found(&films, films.search(words), || {
-                "فیلمی با این نام در فهرست نیست. نام اصلی یا انگلیسی‌اش را امتحان کنید.".into()
-            });
+            match films.search(words) {
+                Some(film) => self.show_found(&films, film),
+                None => self.show_near(
+                    &films,
+                    words,
+                    "فیلمی با این نام در فهرست نیست. نام اصلی یا انگلیسی‌اش را امتحان کنید.",
+                ),
+            }
         }
     }
 
-    fn show_found(&self, films: &Films, film: Option<usize>, lost: impl FnOnce() -> String) {
-        let Some(film) = film else {
-            self.show_similar("", &lost(), &[]);
+    /// نام‌های نزدیک، تا بیننده یکی را بزند
+    fn show_near(&self, films: &Films, name: &str, lost: &str) {
+        let near = films.near(name);
+        if near.is_empty() {
+            match self.seen_before(films) {
+                Some(film) => self.show_like(films, film, lost, FROM_BEFORE),
+                None => self.show_similar("", lost, &[]),
+            }
+            return;
+        }
+        let like: Vec<_> = near
+            .into_iter()
+            .map(|film| Suggestion {
+                film: films.get(film),
+                same_maker: false,
+            })
+            .collect();
+        self.show_similar(
+            "کدام فیلم است؟",
+            "همین نام را پیدا نکردم. یکی از این‌ها را بزنید تا فیلم‌های شبیهش را بیاورم.",
+            &like,
+        );
+        self.model().set_similar_choosing(true);
+    }
+
+    /// بیننده گفت فیلم کدام است.
+    pub fn choose_similar(&self, name: &str) {
+        let Some(films) = films() else { return };
+        let Some(film) = films.search(name) else {
             return;
         };
+        // وقتی فیلم در حال پخش ناشناس بود، برای بار بعد هم یادش می‌ماند.
+        if self.film_number(&films).is_none() {
+            self.keep_film_name(name);
+        }
+        self.show_found(&films, film);
+    }
+
+    fn show_found(&self, films: &Films, film: usize) {
         let like = films.like(film);
+        if like.is_empty()
+            && let Some(before) = self.seen_before(films)
+        {
+            let lost = format!("ژانر {} در فهرست نوشته نشده است.", titled(&films.get(film)));
+            return self.show_like(
+                films,
+                before,
+                &lost,
+                "این‌ها به فیلمی که پیش از این دیده‌اید شبیه‌اند.",
+            );
+        }
         let own = films.get(film);
         let title = format!("شبیه {}", titled(&own));
         let note = if like.is_empty() {
             "ژانر این فیلم در فهرست نوشته نشده و پیشنهادی برایش ندارم."
+        } else if own.genres.is_empty() && !like.iter().any(|one| one.same_maker) {
+            "ژانر این فیلم در فهرست نوشته نشده، پس این پیشنهادها دقیق نیستند."
         } else {
             ""
         };
         self.show_similar(&title, note, &like);
     }
 
+    /// پیشنهادها از روی فیلم دیگری که بیننده دیده است؛ متن باید این را روشن بگوید.
+    fn show_like(&self, films: &Films, film: usize, lost: &str, why: &str) {
+        let title = format!("شبیه فیلم قبلی شما، {}", titled(&films.get(film)));
+        self.show_similar(&title, &format!("{lost} {why}"), &films.like(film));
+    }
+
+    /// آخرین فیلم شناخته‌شده‌ای که بیننده پیش از این دیده است
+    fn seen_before(&self, films: &Films) -> Option<usize> {
+        let address = self.address.borrow().clone();
+        let mut seen = app::films();
+        seen.retain(|f| f.address != address && !is_web(&f.address));
+        seen.sort_by_key(|f| std::cmp::Reverse(f.seen));
+        seen.iter()
+            .filter_map(|f| films.of_file(Path::new(&f.address)))
+            .find(|film| !films.like(*film).is_empty())
+    }
+
     fn show_similar(&self, title: &str, note: &str, like: &[Suggestion]) {
         let model = self.model();
+        model.set_similar_choosing(false);
         let entries: Vec<_> = like.iter().map(entry).collect();
         model.set_similar_title(title.into());
         model.set_similar_note(note.into());
@@ -104,7 +200,10 @@ impl PlayerWindow {
 }
 
 /// نام لاتین وسط جملهٔ فارسی جابه‌جا نشود.
-fn titled(film: &Film) -> String {
+pub fn titled(film: &Film) -> String {
+    if film.year == 0 {
+        return format!("\u{2068}{}\u{2069}", film.name);
+    }
     let year = persian(&film.year.to_string());
     format!("\u{2068}{}\u{2069} ({year})", film.name)
 }
@@ -117,20 +216,16 @@ fn entry(one: &Suggestion) -> SimilarEntry {
     if !own_name.is_empty() && own_name != film.name {
         about.push(own_name.to_owned());
     }
-    about.push(persian(&film.year.to_string()));
-    about.push(
-        film.genres
-            .iter()
-            .take(3)
-            .copied()
-            .collect::<Vec<_>>()
-            .join("، "),
-    );
+    if film.year > 0 {
+        about.push(persian(&film.year.to_string()));
+    }
+    about.extend(film.genres.iter().take(3).map(|g| g.to_string()));
     if one.same_maker {
         about.push("از همین سازنده".into());
     }
     SimilarEntry {
         name: film.name.as_str().into(),
         about: about.join("، ").into(),
+        exact: format!("{} ({})", film.name, film.year).into(),
     }
 }

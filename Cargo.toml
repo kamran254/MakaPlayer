@@ -3,10 +3,10 @@ resolver = "3"
 members = ["crates/*"]
 
 [workspace.package]
-version = "0.14.0"
+version = "0.15.0"
 edition = "2024"
 license = "MIT"
-authors = ["Kamran"]
+authors = ["KamranBahiraee"]
 repository = "https://github.com/kamran254/MakaPlayer"
 
 [workspace.dependencies]
@@ -25,4 +25,7 @@ opt-level = 3
 opt-level = 3
 
 [profile.dev.package.maka-scene]
+opt-level = 3
+
+[profile.dev.package.maka-face]
 opt-level = 3

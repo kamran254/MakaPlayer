@@ -11,7 +11,7 @@ fn main() {
     let start = Instant::now();
     let counts = Arc::new(Mutex::new((0usize, 0usize, 0.0, 0.0)));
     let seen = counts.clone();
-    let analysis = Analysis::start(&file, 300, move |finding| {
+    let analysis = Analysis::start(&file, 300, Default::default(), move |finding| {
         let mut seen = seen.lock().unwrap();
         let now = start.elapsed().as_secs_f64();
         match finding {

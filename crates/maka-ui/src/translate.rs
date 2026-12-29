@@ -405,7 +405,7 @@ impl PlayerWindow {
                 t.asking.replace(Some(route.clone()));
                 let largest = pieces(&route, &models());
                 if let Some(piece) = largest.iter().max_by_key(|p| p.size) {
-                    measure(&piece.address, 1_500_000);
+                    measure(&piece.addresses[0], 1_500_000);
                 }
             }
             News::Loaded(route, engine) => {
@@ -669,13 +669,28 @@ pub fn fetch(
             continue;
         }
         let had = piece.size - left;
-        maka_stream::resume_download(&piece.address, &piece.file, wanted, |part| {
-            let have = (piece.size as f64 * f64::from(part)) as u64;
-            progress(before + have.saturating_sub(had));
-        })?;
-        if fs::metadata(&piece.file)?.len() != piece.size {
-            fs::remove_file(&piece.file)?;
-            return Err(io::Error::other("unexpected size"));
+        let mut first = None;
+        let mut done = false;
+        for address in &piece.addresses {
+            let whole = (0, piece.size);
+            let (sha256, to) = (piece.sha256, &piece.file);
+            let result = maka_stream::download_piece(address, whole, sha256, to, wanted, |part| {
+                let have = (piece.size as f64 * f64::from(part)) as u64;
+                progress(before + have.saturating_sub(had));
+            });
+            let Err(e) = result else {
+                done = true;
+                break;
+            };
+            if !wanted() || e.kind() == io::ErrorKind::StorageFull {
+                return Err(e);
+            }
+            eprintln!("translate: {address}: {e}");
+            // نشانی دوم در بعضی کشورها همیشه بسته است؛ دلیل اصلی را نشانی اول می‌گوید.
+            first.get_or_insert(e);
+        }
+        if !done {
+            return Err(first.unwrap_or_else(|| io::ErrorKind::NotFound.into()));
         }
         before += left;
     }
@@ -689,6 +704,8 @@ fn downloaded(result: &io::Result<()>) {
         eprintln!("translate: {e}");
         if e.kind() == io::ErrorKind::StorageFull {
             "جای خالی دیسک برای مدل ترجمه کافی نیست."
+        } else if maka_stream::is_refused(e) {
+            "سرور مدل به این شبکه اجازهٔ دانلود نمی‌دهد. با شبکهٔ دیگری امتحان کنید."
         } else {
             "مدل ترجمه دانلود نشد. اینترنت را بررسی کنید و زبان را دوباره انتخاب کنید."
         }

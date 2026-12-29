@@ -59,6 +59,8 @@ actions! {
     WriteSubtitle, "write-subtitle", "ساختن زیرنویس از صدای فیلم", ["KeyW"];
     NextAudio, "next-audio", "زبان بعدی صدا", ["KeyB"];
     SkipTitles, "skip-titles", "رد کردن تیتراژ", ["KeyJ"];
+    PreviousChapter, "previous-chapter", "فصل قبلی", ["Ctrl+PageUp"];
+    NextChapter, "next-chapter", "فصل بعدی", ["Ctrl+PageDown"];
     Recap, "recap", "تا این‌جا چه شد؟", ["KeyX"];
     PreviousVideo, "previous-video", "ویدئوی قبلی", ["PageUp"];
     NextVideo, "next-video", "ویدئوی بعدی", ["PageDown"];
@@ -71,6 +73,7 @@ actions! {
     Tracks, "tracks", "منوی زیرنویس و زبان", ["KeyT"];
     Find, "find", "پیدا کردن با جمله", ["KeyF", "Slash"];
     FindScene, "find-scene", "پیدا کردن صحنه با توصیف", ["Shift+KeyF"];
+    WhoIsThis, "who-is-this", "این کی بود؟", ["Ctrl+Click", "Shift+KeyW"];
     Playlist, "playlist", "فهرست پخش", ["KeyL"];
     OpenFile, "open-file", "باز کردن فایل", ["Ctrl+KeyO"];
     Web, "web", "باز کردن از وب", ["KeyO"];

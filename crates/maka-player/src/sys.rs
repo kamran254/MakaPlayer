@@ -27,6 +27,7 @@ pub const FORMAT_DOUBLE: c_int = 5;
 pub const FORMAT_NODE: c_int = 6;
 pub const FORMAT_NODE_ARRAY: c_int = 7;
 pub const FORMAT_NODE_MAP: c_int = 8;
+pub const FORMAT_BYTE_ARRAY: c_int = 9;
 
 /// مقدار یک گره؛ `format` می‌گوید کدام عضو معتبر است.
 #[repr(C)]
@@ -36,6 +37,13 @@ pub union MpvNodeValue {
     pub int64: i64,
     pub double: f64,
     pub list: *const MpvNodeList,
+    pub bytes: *const MpvByteArray,
+}
+
+#[repr(C)]
+pub struct MpvByteArray {
+    pub data: *const c_void,
+    pub size: usize,
 }
 
 #[repr(C)]
