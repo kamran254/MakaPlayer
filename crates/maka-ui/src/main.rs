@@ -7,6 +7,7 @@ mod awake;
 mod bar;
 mod captions;
 mod chapters;
+mod dub;
 mod ears;
 mod film;
 mod input;

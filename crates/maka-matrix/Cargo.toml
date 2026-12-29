@@ -1,0 +1,8 @@
+[package]
+name = "maka-matrix"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+authors.workspace = true
+repository.workspace = true
+description = "ضرب ماتریس‌های کوچک‌شده روی پردازنده، برای مدل‌های همین برنامه"

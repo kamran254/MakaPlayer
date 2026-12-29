@@ -8,6 +8,7 @@
 mod analysis;
 mod convert;
 mod earphones;
+mod overdub;
 mod reels;
 mod sys;
 mod tracks;
@@ -26,6 +27,7 @@ pub use analysis::{
 pub use convert::{Conversion, Order, Side};
 pub use earphones::{Earphones, SOUND_RATE, Voice};
 use maka_core::PlaybackState;
+pub use overdub::Overdub;
 pub use reels::{Reels, Scene};
 use sys::Api;
 pub use tracks::{Chapter, Track, TrackKind};
@@ -1141,8 +1143,28 @@ impl SoundClock {
         };
         let known = read(c"core-idle", sys::FORMAT_FLAG, (&raw mut idle).cast())
             && read(c"speed", sys::FORMAT_DOUBLE, (&raw mut speed).cast())
-            && read(c"audio-pts", sys::FORMAT_DOUBLE, (&raw mut at).cast());
+            // فیلم بی‌صدا فقط جای تصویر را دارد.
+            && (read(c"audio-pts", sys::FORMAT_DOUBLE, (&raw mut at).cast())
+                || read(c"time-pos", sys::FORMAT_DOUBLE, (&raw mut at).cast()));
         (known && at.is_finite()).then_some((at, if idle == 0 { speed } else { 0.0 }))
+    }
+
+    /// بلندی صدا به درصد؛ صدای قطع‌شده صفر است.
+    pub(crate) fn loudness(&self) -> f64 {
+        let Some(handle) = self.0.upgrade() else {
+            return 0.0;
+        };
+        let (mut volume, mut muted) = (0.0f64, 0 as c_int);
+        let read = |name: &CStr, format, value: *mut c_void| unsafe {
+            (handle.api.get_property)(handle.raw, name.as_ptr(), format, value)
+        };
+        read(c"volume", sys::FORMAT_DOUBLE, (&raw mut volume).cast());
+        read(c"mute", sys::FORMAT_FLAG, (&raw mut muted).cast());
+        if muted == 0 { volume } else { 0.0 }
+    }
+
+    pub(crate) fn is_closed(&self) -> bool {
+        self.0.strong_count() == 0
     }
 }
 

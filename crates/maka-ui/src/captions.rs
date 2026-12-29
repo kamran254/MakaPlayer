@@ -224,7 +224,7 @@ impl PlayerWindow {
     }
 
     /// صدایی از خود فایل که الان پخش می‌شود
-    fn voice(&self) -> Option<(i64, Option<String>)> {
+    pub fn voice(&self) -> Option<(i64, Option<String>)> {
         let voices = self.tracks_of(TrackKind::Audio);
         let own = voices.iter().filter(|t| t.external_file.is_none());
         let own = own.clone().find(|t| t.selected).or(own.clone().next())?;
@@ -380,6 +380,9 @@ impl PlayerWindow {
         if self.is_offering_faces() {
             return self.answer_face_offer(yes);
         }
+        if self.is_offering_dub() {
+            return self.answer_dub_offer(yes);
+        }
         if self.is_offering_scenes() {
             return self.answer_scene_offer(yes);
         }
@@ -404,6 +407,7 @@ impl PlayerWindow {
             if !self.is_offering_translation()
                 && !self.is_offering_scenes()
                 && !self.is_offering_faces()
+                && !self.is_offering_dub()
             {
                 ui.set_offering(false);
             }
@@ -646,6 +650,7 @@ pub fn measure(address: &str, most: usize) {
                 window.show_captions();
                 window.show_translation();
                 window.show_seeing();
+                window.show_dub();
                 window.show_face_offer();
             }
         });

@@ -32,6 +32,7 @@ use crate::awake;
 use crate::bar::Bar;
 use crate::captions::Captions;
 use crate::chapters::spoken;
+use crate::dub::Dub;
 use crate::ears::can_be_heard;
 use crate::film::{Film, MapView};
 use crate::input::Input;
@@ -119,6 +120,7 @@ pub struct PlayerWindow {
     #[cfg(windows)]
     pub taskbar: crate::taskbar::Taskbar,
     pub seeing: Seeing,
+    pub dub: Dub,
     pub lookup: Lookup,
     pub who: Who,
     pub playlist: RefCell<Playlist>,
@@ -213,6 +215,7 @@ impl PlayerWindow {
             #[cfg(windows)]
             taskbar: crate::taskbar::Taskbar::default(),
             seeing: Seeing::default(),
+            dub: Dub::default(),
             lookup: Lookup::default(),
             who: Who::default(),
             playlist: RefCell::default(),
@@ -677,6 +680,10 @@ impl PlayerWindow {
         on!(on_save_captions, |this| this.save_captions());
         on!(on_choose_translation, |this, index| this
             .choose_translation(index));
+        on!(on_choose_dub_voice, |this, index| this
+            .choose_dub_voice(index));
+        on!(on_choose_dub_original, |this, index| this
+            .choose_dub_original(index));
         on!(on_save_translation, |this| this.save_translation());
         on!(on_record, |this, action, slot| this
             .start_recording(action, slot));
@@ -895,6 +902,7 @@ impl PlayerWindow {
             Action::NextChapter if has_file => self.step_chapter(true),
             Action::Recap if has_file => self.toggle_recap(),
             Action::ClearSpeech => self.toggle_talk(),
+            Action::Dub => self.toggle_dub(),
             Action::PreviousVideo => self.go(|list| list.go_previous().is_some()),
             Action::NextVideo => self.go(|list| list.go_next().is_some()),
             Action::OpenFile => self.ask_for_files(),
@@ -1567,7 +1575,11 @@ impl PlayerWindow {
     /// ساختن زنجیره با عددهای کنونی؛ پیش از پرش یا باز شدن فیلم شنیده نمی‌شود.
     pub fn build_sound(&self) {
         let sound = self.wanted_sound();
-        if sound.is_plain() && !settings().clear_speech && !self.sound_ready.get() {
+        if sound.is_plain()
+            && !settings().clear_speech
+            && !self.is_dubbing()
+            && !self.sound_ready.get()
+        {
             return;
         }
         self.sound_ready.set(true);
@@ -1797,6 +1809,7 @@ impl PlayerWindow {
         self.forget_sync();
         self.forget_titles();
         self.forget_talk();
+        self.forget_dub();
         self.forget_captions();
         self.tracks.borrow_mut().clear();
         self.hits.borrow_mut().clear();
@@ -2214,7 +2227,7 @@ impl PlayerWindow {
         }
         if std::env::var_os("MAKA_STATS").is_some() {
             println!(
-                "window={} state={:?} t={:.2} dropped={} top={} speed={:.2} lines={} vol={} muted={} panel={:?} ring={} typing={} osd={:?} full={} ai={} tuning={:?} titles={} recap={} skip={:?} captions={} translate={} smooth={} scenes={} who={}",
+                "window={} state={:?} t={:.2} dropped={} top={} speed={:.2} lines={} vol={} muted={} panel={:?} ring={} typing={} osd={:?} full={} ai={} tuning={:?} titles={} recap={} skip={:?} captions={} translate={} smooth={} scenes={} who={} dub={}",
                 self.id,
                 status.state,
                 status.position,
@@ -2243,6 +2256,7 @@ impl PlayerWindow {
                 self.describe_smoothing(),
                 self.describe_seeing(),
                 self.describe_faces(),
+                self.describe_dub(),
             );
         }
     }
@@ -2328,6 +2342,7 @@ impl PlayerWindow {
         model.set_skip_titles(skip_titles);
         model.set_clear_speech(clear_speech);
         self.refresh_talk();
+        self.show_dub();
         self.show_look();
         self.show_bar_setup();
         self.show_refresh();

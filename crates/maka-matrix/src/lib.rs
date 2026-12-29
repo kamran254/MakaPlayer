@@ -86,6 +86,22 @@ impl Matrix {
         })
     }
 
+    /// دو ماتریس که جمع جواب‌هایشان خیلی دقیق‌تر است: دومی جاماندهٔ گرد کردن اولی را دارد.
+    pub fn pair_from_floats(weights: &[f32], bias: Vec<f32>) -> Option<[Self; 2]> {
+        let outputs = bias.len();
+        let first = Self::from_floats(weights, bias)?;
+        let kept = first
+            .values
+            .as_chunks::<BLOCK>()
+            .0
+            .iter()
+            .zip(&first.scales);
+        let kept = kept.flat_map(|(block, scale)| block.map(|v| f32::from(v) * scale));
+        let rest: Vec<f32> = weights.iter().zip(kept).map(|(w, k)| w - k).collect();
+        let second = Self::from_floats(&rest, vec![0.0; outputs])?;
+        Some([first, second])
+    }
+
     pub fn inputs(&self) -> usize {
         self.inputs
     }
@@ -227,6 +243,18 @@ mod tests {
             let real = real + bias[o];
             assert!((plain - real).abs() < 0.01, "{plain} {real}");
             assert!((fast - real).abs() < 0.01, "{fast} {real}");
+        }
+    }
+
+    #[test]
+    fn two_matrices_are_closer_to_the_real_answer_than_one() {
+        let weights: Vec<f32> = (0..64 * 3).map(|i| (i as f32 * 1.3).sin()).collect();
+        let x: Vec<f32> = (0..64).map(|i| (i as f32 * 0.7).cos()).collect();
+        let [first, second] = Matrix::pair_from_floats(&weights, vec![0.5; 3]).unwrap();
+        let (one, more) = (first.apply(&x), second.apply(&x));
+        for (n, row) in weights.as_chunks::<64>().0.iter().enumerate() {
+            let real = row.iter().zip(&x).map(|(a, b)| a * b).sum::<f32>() + 0.5;
+            assert!((one[n] + more[n] - real).abs() < 1e-3);
         }
     }
 

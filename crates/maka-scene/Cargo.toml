@@ -8,6 +8,7 @@ repository.workspace = true
 description = "پیدا کردن صحنهٔ فیلم از روی توصیف، روی همین کامپیوتر، با مدل SigLIP 2"
 
 [dependencies]
+maka-matrix = { path = "../maka-matrix" }
 miniz_oxide = "0.8"
 
 [dev-dependencies]

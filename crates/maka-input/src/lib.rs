@@ -73,6 +73,7 @@ actions! {
     Tracks, "tracks", "منوی زیرنویس و زبان", ["KeyT"];
     Find, "find", "پیدا کردن با جمله", ["KeyF", "Slash"];
     FindScene, "find-scene", "پیدا کردن صحنه با توصیف", ["Shift+KeyF"];
+    Dub, "dub", "دوبلهٔ فارسی", ["Shift+KeyD"];
     WhoIsThis, "who-is-this", "این کی بود؟", ["Ctrl+Click", "Shift+KeyW"];
     Playlist, "playlist", "فهرست پخش", ["KeyL"];
     OpenFile, "open-file", "باز کردن فایل", ["Ctrl+KeyO"];

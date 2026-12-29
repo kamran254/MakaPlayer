@@ -267,6 +267,10 @@ impl PlayerWindow {
         family.contains(&old) && family.contains(&new)
     }
 
+    pub fn is_translating_to_persian(&self) -> bool {
+        self.translation.target.get() == Some("fa")
+    }
+
     /// انتخاب در منو: ۰ بدون ترجمه، ۱ فارسی، ۲ انگلیسی
     pub fn choose_translation(&self, index: i32) {
         let index = usize::try_from(index).unwrap_or(0);

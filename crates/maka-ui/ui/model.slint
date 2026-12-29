@@ -1,6 +1,6 @@
 // داده‌ها و فرمان‌هایی که بین برنامه و رابط رد و بدل می‌شود.
 
-export enum Panel { none, sound, picture, enhance, find, tracks, audio, playlist, open, settings, keys, phone, bar, look, tv, suggest, general, automatic, status, who }
+export enum Panel { none, sound, picture, enhance, find, tracks, audio, playlist, open, settings, keys, phone, bar, look, tv, suggest, general, automatic, status, who, dub }
 
 export struct PlaylistEntry { name: string, current: bool }
 // `family` خالی یعنی عنوان گروه.
@@ -116,7 +116,7 @@ export global Player {
     in property <bool> caption-savable;
     // پرسش پیش از دانلود مدل: حجم، زمان و تأیید
     in property <bool> offering;
-    // ۰ ساختن زیرنویس، ۱ ترجمه، ۲ شناختن صحنه‌ها، ۳ شناختن چهره‌ها
+    // ۰ ساختن زیرنویس، ۱ ترجمه، ۲ شناختن صحنه‌ها، ۳ شناختن چهره‌ها، ۴ دوبله
     in property <int> offer-kind;
     in property <int> translate-to;
     in property <string> translate-note;
@@ -124,6 +124,11 @@ export global Player {
     in property <[ModelOffer]> offers;
     in property <string> offer-note;
     in property <bool> offer-ready;
+    // دوبلهٔ فارسی
+    in property <bool> dub;
+    in property <string> dub-note;
+    in property <int> dub-voice;
+    in property <int> dub-original: 1;
     // نوشتهٔ دکمهٔ رد کردن تیتراژ؛ خالی یعنی الان تیتراژی نیست.
     in-out property <string> skip;
     in property <string> skip-icon: "next";
@@ -249,6 +254,8 @@ export global Player {
     callback answer-offer(bool);
     callback choose-translation(int);
     callback save-translation();
+    callback choose-dub-voice(int);
+    callback choose-dub-original(int);
     callback resize-bar(float);
     callback toggle-bar-button(int);
     callback move-bar-button(int, int);

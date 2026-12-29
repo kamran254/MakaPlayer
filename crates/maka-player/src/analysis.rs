@@ -210,7 +210,19 @@ impl Reader {
         })
     }
 
-    fn number(&self, name: &std::ffi::CStr) -> Option<f64> {
+    /// نشانی‌های `protocol://` را خود برنامه می‌خواند. `data` باید تا بسته شدن این خواننده بماند.
+    pub(crate) fn serve(
+        &self,
+        protocol: &std::ffi::CStr,
+        open: sys::OpenStream,
+        data: *const std::ffi::c_void,
+    ) -> Result<(), String> {
+        self.check(unsafe {
+            (self.api.stream_cb_add_ro)(self.raw, protocol.as_ptr(), data.cast_mut(), open)
+        })
+    }
+
+    pub(crate) fn number(&self, name: &std::ffi::CStr) -> Option<f64> {
         let mut value = 0.0f64;
         let code = unsafe {
             let place = (&raw mut value).cast();
