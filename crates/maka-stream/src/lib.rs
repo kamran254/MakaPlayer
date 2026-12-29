@@ -170,19 +170,41 @@ pub fn fetch(address: &str, most: u64, about: &str) -> io::Result<Vec<u8>> {
                 "MakaPlayer/{} ({about})",
                 env!("CARGO_PKG_VERSION")
             ))
+            .http_status_as_error(false)
             .build(),
     );
-    let answer = match agent.get(address).call() {
-        // «کمی آرام‌تر»؛ یک بار دیگر با کمی صبر
-        Err(ureq::Error::StatusCode(429)) => {
-            std::thread::sleep(Duration::from_secs(2));
-            agent.get(address).call()
-        }
-        answer => answer,
-    };
-    let mut response = answer.map_err(io::Error::other)?;
+    let ask = || agent.get(address).call().map_err(io::Error::other);
+    let mut response = ask()?;
+    // «کمی آرام‌تر»؛ سایت خودش می‌گوید چند ثانیه.
+    if response.status() == 429
+        && let Some(wait) = wait_asked(response.headers().get("retry-after"))
+    {
+        std::thread::sleep(wait);
+        response = ask()?;
+    }
+    if response.status() == 429 {
+        return Err(io::Error::new(
+            io::ErrorKind::QuotaExceeded,
+            "too many requests",
+        ));
+    }
+    if !response.status().is_success() {
+        return Err(io::Error::other(format!("status {}", response.status())));
+    }
     let body = response.body_mut().with_config().limit(most);
     body.read_to_vec().map_err(io::Error::other)
+}
+
+/// صبری که سایت خواسته، اگر آن‌قدر کوتاه باشد که بشود همان‌جا منتظر ماند
+fn wait_asked(header: Option<&ureq::http::HeaderValue>) -> Option<Duration> {
+    let Some(header) = header else {
+        return Some(Duration::from_secs(2));
+    };
+    // گاهی «11.000» است.
+    let seconds: f64 = header.to_str().ok()?.trim().parse().ok()?;
+    (0.0..=10.0)
+        .contains(&seconds)
+        .then(|| Duration::from_secs_f64(seconds))
 }
 
 /// گرفتن فایل با ادامه از جای قطع‌شده؛ `progress` از ۰ تا ۱ است.
@@ -399,6 +421,16 @@ https://other.example/4k.m3u8
 #EXT-X-STREAM-INF:BANDWIDTH=5000000,RESOLUTION=1920x1080
 /hd/a.m3u8?x=1
 ";
+
+    #[test]
+    fn a_site_is_waited_for_only_when_it_asks_for_a_short_while() {
+        let asked = |text| wait_asked(Some(&ureq::http::HeaderValue::from_static(text)));
+        assert_eq!(asked("1.500"), Some(Duration::from_millis(1500)));
+        assert_eq!(asked("1000"), None);
+        assert_eq!(asked("-1"), None);
+        assert_eq!(asked("NaN"), None);
+        assert_eq!(wait_asked(None), Some(Duration::from_secs(2)));
+    }
 
     #[test]
     fn master_lists_real_qualities_best_first() {

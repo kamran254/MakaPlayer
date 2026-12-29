@@ -268,6 +268,25 @@ component OptionRow {
     }
 }
 
+// تازه کردن فهرست فیلم‌ها؛ در پیشنهاد فیلم و در کارهای خودکار
+component FilmList inherits VerticalLayout {
+    spacing: 8px * Theme.k;
+    Heading { text: "فهرست فیلم‌ها"; }
+    Note { text: Player.films-note; }
+    Button {
+        text: "گرفتن فیلم‌های تازه";
+        filled: true;
+        enabled: !Player.films-busy;
+        clicked => { Player.refresh-films(); }
+    }
+    Switch {
+        text: "ماهی یک بار، خودکار";
+        note: "فقط فهرست فیلم‌های تازه از ویکی‌داده گرفته می‌شود؛ از فیلم‌های شما چیزی فرستاده نمی‌شود.";
+        checked: Player.films-monthly;
+        toggled => { Player.toggle-films-monthly(); }
+    }
+}
+
 component Body inherits Scroll {
     in property <length> inner;
     content: root.inner;
@@ -1329,6 +1348,7 @@ export component SidePanel {
                         filled: true;
                         clicked => { Player.refresh-sites(); }
                     }
+                    FilmList { }
                     Heading { text: "یادِ فیلم‌ها"; }
                     Note { text: "جای تماشا و تنظیم صدا و تصویر هر فیلم فقط روی همین کامپیوتر می‌ماند."; }
                     Button {
@@ -1472,6 +1492,11 @@ export component SidePanel {
                         if Player.similar.length > 0 && !Player.similar-choosing: HorizontalLayout {
                             padding: 10px * Theme.k;
                             Note { text: "با کلیک، نام فیلم کپی می‌شود. فهرست همراه خود برنامه است و بی‌اجازهٔ شما چیزی به اینترنت فرستاده نمی‌شود."; }
+                        }
+                        HorizontalLayout {
+                            padding: 7px * Theme.k;
+                            padding-top: 22px * Theme.k;
+                            FilmList { }
                         }
                     }
                 }

@@ -1,6 +1,7 @@
 //! پیدا کردن فیلمی که در فهرست همراه برنامه نیست، در ویکی‌داده.
 //!
-//! فقط وقتی بیننده دکمه‌اش را بزند، و فقط نام فیلم فرستاده می‌شود. آنچه پیدا شود روی همین
+//! فقط وقتی بیننده دکمه‌اش را بزند، و فقط نام فیلم فرستاده می‌شود. برای تازه کردن فهرست
+//! (`refresh.rs`) فقط تاریخ و شمارهٔ فیلم‌های تازه پرسیده می‌شود، نه چیزی از بیننده. آنچه پیدا شود روی همین
 //! کامپیوتر می‌ماند و پیشنهادها هم همین‌جا ساخته می‌شوند.
 
 use std::collections::HashMap;
@@ -10,16 +11,20 @@ use std::time::Duration;
 use maka_films::{Found, Person, guess};
 use serde_json::Value;
 
-use crate::who::escaped;
+use crate::who::{HOME, escaped};
 
 const PLACE: &str = "https://query.wikidata.org/sparql?format=json&query=";
 /// فیلم، انیمیشن، فیلم کوتاه، تلویزیونی، …
 const FILMS: &str = "Q11424 Q202866 Q24862 Q506240 Q29168811 Q18011172 Q17517379 Q20650540 Q226730";
 const SERIES: &str = "Q5398426 Q1259759 Q63952888 Q117467246 Q526877 Q21191270";
 const IRAN: &str = "Q794";
-/// جواب‌ها چند ده کیلوبایت‌اند.
-const LARGEST: u64 = 4_000_000;
+/// جواب‌ها کمتر از یک مگابایت‌اند.
+const LARGEST: u64 = 8_000_000;
 const MOST: usize = 8;
+/// بازیگرها و فیلم‌های دیگر سازنده، برای هر فیلم
+const MOST_FACTS: usize = 24;
+/// فیلم تازه در چند زبان ویکی‌پدیا مقاله داشته باشد؛ مثل `FRESH` در `build.py`
+const KNOWN: u8 = 3;
 
 /// فیلمی که شاید منظور بیننده باشد
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -35,9 +40,12 @@ type Row = HashMap<String, String>;
 
 fn ask(query: &str) -> io::Result<Vec<Row>> {
     let address = format!("{PLACE}{}", escaped(query));
-    let once = || rows(&maka_stream::fetch(&address, LARGEST, "film lookup")?);
+    let once = || rows(&maka_stream::fetch(&address, LARGEST, HOME)?);
     // سرور شلوغ گاهی یک بار جواب نمی‌دهد.
     once().or_else(|e| {
+        if e.kind() == io::ErrorKind::QuotaExceeded {
+            return Err(e);
+        }
         eprintln!("lookup: {e}");
         std::thread::sleep(Duration::from_secs(2));
         once()
@@ -202,33 +210,103 @@ pub fn certain<'a>(title: &str, found: &'a [Candidate]) -> Option<&'a Candidate>
     same.next().is_none().then_some(first)
 }
 
-fn facts_query(id: &str) -> String {
+/// ژانر، کشور و بازیگران
+fn facts_query(ids: &str) -> String {
     format!(
-        "SELECT ?k ?o ?en ?mul ?fa ?x ?n WHERE {{
-        {{ wd:{id} wdt:P136 ?o. BIND(\"genre\" AS ?k) }}
-        UNION {{ wd:{id} wdt:P495 ?o. BIND(\"land\" AS ?k) }}
-        UNION {{ SELECT DISTINCT ?k ?o ?x ?n WHERE {{
-          wd:{id} wdt:P161 ?o. ?o wikibase:sitelinks ?n.
-          OPTIONAL {{ ?o wdt:P18 ?x }} BIND(\"actor\" AS ?k) }} ORDER BY DESC(?n) LIMIT 24 }}
-        UNION {{ SELECT ?k ?o (MIN(YEAR(?d)) AS ?x) ?n WHERE {{
-          wd:{id} wdt:P57|wdt:P170 ?m. ?o wdt:P57|wdt:P170 ?m; wikibase:sitelinks ?n;
-          wdt:P577|wdt:P580 ?d. FILTER(?n >= 6 && ?o != wd:{id}) BIND(\"same\" AS ?k) }}
-          GROUP BY ?k ?o ?n ORDER BY DESC(?n) LIMIT 20 }}
+        "SELECT ?f ?k ?o ?en ?mul ?fa ?x ?n WHERE {{
+        VALUES ?f {{ {ids} }}
+        {{ ?f wdt:P136 ?o. BIND(\"genre\" AS ?k) }}
+        UNION {{ ?f wdt:P495 ?o. BIND(\"land\" AS ?k) }}
+        UNION {{ ?f wdt:P161 ?o. ?o wikibase:sitelinks ?n.
+          OPTIONAL {{ ?o wdt:P18 ?x }} BIND(\"actor\" AS ?k) }}
         {} }}",
         labels("?o")
     )
 }
 
-/// ژانر، سازنده و بازیگران فیلم
-pub fn facts(film: &Candidate) -> io::Result<Found> {
-    if !film
-        .id
-        .strip_prefix('Q')
-        .is_some_and(|n| !n.is_empty() && n.bytes().all(|b| b.is_ascii_digit()))
-    {
+/// فیلم‌های دیگر سازنده‌ها؛ جدا از [`facts_query`]، چون با هم چند برابر طول می‌کشند.
+fn same_query(ids: &str) -> String {
+    format!(
+        "SELECT ?f (\"same\" AS ?k) ?o ?en ?mul ?fa ?x ?n WHERE {{
+        {{ SELECT ?f ?o ?n (MIN(YEAR(?d)) AS ?x) WHERE {{
+          hint:Query hint:optimizer \"None\". VALUES ?f {{ {ids} }}
+          ?f wdt:P57|wdt:P170 ?m. ?o wdt:P57|wdt:P170 ?m. FILTER(?o != ?f)
+          ?o wikibase:sitelinks ?n. FILTER(?n >= 6)
+          ?o wdt:P577|wdt:P580 ?d. }} GROUP BY ?f ?o ?n }}
+        {} }}",
+        labels("?o")
+    )
+}
+
+fn is_id(id: &str) -> bool {
+    let digits = id.strip_prefix('Q').unwrap_or("");
+    !digits.is_empty() && digits.bytes().all(|b| b.is_ascii_digit())
+}
+
+/// ژانر، سازنده و بازیگران چند فیلم، به همان ترتیب
+pub fn facts(films: &[Candidate]) -> io::Result<Vec<Found>> {
+    if films.is_empty() || !films.iter().all(|f| is_id(&f.id)) {
         return Err(io::ErrorKind::InvalidInput.into());
     }
-    Ok(understood(film, &ask(&facts_query(&film.id))?))
+    let ids: Vec<_> = films.iter().map(|f| format!("wd:{}", f.id)).collect();
+    let ids = ids.join(" ");
+    let mut of: HashMap<String, Vec<Row>> = HashMap::new();
+    let mut rows = ask(&facts_query(&ids))?;
+    rows.extend(ask(&same_query(&ids))?);
+    for row in rows {
+        of.entry(last(cell(&row, "f")).to_owned())
+            .or_default()
+            .push(row);
+    }
+    let read = |film| understood(film, of.get(&film.id).map_or(&[], Vec::as_slice));
+    Ok(films.iter().map(read).collect())
+}
+
+fn fresh_query(since: &str, series: bool) -> String {
+    let (kinds, date) = if series {
+        (SERIES, "P580")
+    } else {
+        (FILMS, "P577")
+    };
+    let kinds: Vec<_> = kinds.split(' ').map(|k| format!("wd:{k}")).collect();
+    // اول تاریخ، بعد نوع: با ترتیب دلخواه سرور، همین پرسش به جای چند ثانیه تمام نمی‌شود.
+    format!(
+        "SELECT ?f ?en ?mul ?fa ?n ?year WHERE {{
+        {{ SELECT ?f ?n (MIN(YEAR(?e)) AS ?year) WHERE {{
+          hint:Query hint:optimizer \"None\".
+          ?f wdt:{date} ?d. hint:Prior hint:rangeSafe true.
+          FILTER(?d >= \"{since}T00:00:00Z\"^^xsd:dateTime) FILTER(?d <= NOW())
+          ?f wikibase:sitelinks ?n. FILTER(?n >= {KNOWN})
+          ?f wdt:P31 ?t. VALUES ?t {{ {} }}
+          ?f wdt:{date} ?e. }} GROUP BY ?f ?n }}
+        {} }} ORDER BY DESC(?n)",
+        kinds.join(" "),
+        labels("?f"),
+    )
+}
+
+/// فیلم‌ها و سریال‌هایی که از `since` (مثل `2026-01-01`) به بعد آمده‌اند، معروف‌ترین اول
+pub fn fresh(since: &str) -> io::Result<Vec<Candidate>> {
+    let first: u16 = since.get(..4).and_then(|y| y.parse().ok()).unwrap_or(0);
+    let mut all = Vec::new();
+    for series in [false, true] {
+        all.extend(released(&ask(&fresh_query(since, series))?, first, series));
+    }
+    Ok(all)
+}
+
+/// نمایش دوبارهٔ فیلم‌های قدیمی هم تاریخ تازه دارد؛ سال اول فیلم مهم است.
+fn released(rows: &[Row], first: u16, series: bool) -> Vec<Candidate> {
+    let films = rows.iter().map(|row| Candidate {
+        id: last(cell(row, "f")).to_owned(),
+        name: name(row).to_owned(),
+        persian: cell(row, "fa").to_owned(),
+        year: number(row, "year"),
+        series,
+    });
+    films
+        .filter(|f| f.year >= first && !f.name.is_empty() && is_id(&f.id))
+        .collect()
 }
 
 fn understood(film: &Candidate, rows: &[Row]) -> Found {
@@ -243,6 +321,7 @@ fn understood(film: &Candidate, rows: &[Row]) -> Found {
             seen.push(id);
             new
         });
+        some.truncate(MOST_FACTS);
         some
     };
     let person = |row: &Row| {
@@ -378,12 +457,23 @@ mod tests {
         assert_eq!(found.cast[0].picture.as_deref(), Some("B (b).jpg"));
         assert_eq!(found.cast[1].name, "A");
         assert!(rows(b"{}").is_err());
-        assert!(
-            facts(&Candidate {
-                id: "Q1 }".into(),
-                ..film
-            })
-            .is_err()
-        );
+        let bad = Candidate {
+            id: "Q1 }".into(),
+            ..film
+        };
+        assert!(facts(&[bad]).is_err());
+    }
+
+    #[test]
+    fn old_films_shown_again_are_not_new() {
+        let one = |id, year| row(&[("f", id), ("en", "A"), ("year", year)]);
+        let rows = [
+            one("x/Q1", "2026"),
+            one("x/Q2", "1999"),
+            row(&[("f", "x/Q3")]),
+        ];
+        let found = released(&rows, 2026, false);
+        assert_eq!(found.len(), 1);
+        assert_eq!(found[0].id, "Q1");
     }
 }

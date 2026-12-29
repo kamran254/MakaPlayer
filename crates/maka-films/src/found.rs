@@ -115,6 +115,35 @@ struct Shelf {
     rare: [f32; GENRES.len()],
 }
 
+/// آنچه بین چند فیلم مشترک است و ساختنش وقت می‌برد
+pub(crate) struct Library {
+    /// برای ایرانی یا خارجی، و فیلم یا سریال
+    shelves: HashMap<(bool, bool), Shelf>,
+    appearances: HashMap<String, Vec<usize>>,
+}
+
+impl Library {
+    pub(crate) fn new(appearances: HashMap<String, Vec<usize>>) -> Self {
+        Self {
+            shelves: HashMap::new(),
+            appearances,
+        }
+    }
+
+    /// فیلم‌هایی که این بازیگرها هم در آن‌اند، با تعدادشان
+    fn shared_cast(&self, people: &[Person]) -> HashMap<usize, usize> {
+        let mut shared = HashMap::new();
+        for film in people
+            .iter()
+            .filter_map(|p| self.appearances.get(&p.name))
+            .flatten()
+        {
+            *shared.entry(*film).or_default() += 1;
+        }
+        shared
+    }
+}
+
 impl Films {
     fn shelf(&self, found: &Found) -> Shelf {
         let mut good = HashSet::new();
@@ -152,14 +181,16 @@ impl Films {
     }
 
     /// فیلم‌های خوب شبیه `found`، شبیه‌ترین اول، و این که از همان سازنده‌اند یا نه
-    pub(crate) fn resembling(&self, found: &Found) -> Vec<(usize, bool)> {
-        let shelf = self.shelf(found);
+    pub(crate) fn resembling(&self, found: &Found, library: &mut Library) -> Vec<(usize, bool)> {
+        let kind = (found.iranian, found.series);
+        let shared = library.shared_cast(&found.cast);
+        let shelf = library.shelves.entry(kind);
+        let shelf = shelf.or_insert_with(|| self.shelf(found));
         let makers: Vec<usize> = found
             .same_maker
             .iter()
             .filter_map(|(title, year)| self.listed(title, *year))
             .collect();
-        let shared = self.shared_cast(&found.cast);
         let relatives = self.relatives(&found.name);
 
         // فیلم‌های نزدیک به این یکی؛ آنچه برنامه برایشان می‌داند به این هم می‌خورد.

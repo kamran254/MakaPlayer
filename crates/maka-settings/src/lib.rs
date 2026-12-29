@@ -143,6 +143,10 @@ pub struct Settings {
     pub bar: Vec<String>,
     /// چیدمان نوار از کدام دوره است؛ دکمهٔ تازه فقط یک بار به چیدمان قدیمی اضافه می‌شود.
     pub bar_version: u32,
+    /// فهرست فیلم‌ها ماهی یک بار خودش از ویکی‌داده تازه شود
+    pub films_monthly: bool,
+    /// آخرین بار که تازه شد، به ثانیه
+    pub films_checked: u64,
     /// ورودی هر کار، فقط آن‌ها که با حالت اولیه فرق دارند.
     pub keys: BTreeMap<String, Vec<String>>,
 }
@@ -227,6 +231,8 @@ impl Default for Settings {
             tv_convert: false,
             bar: DEFAULT_BAR.map(str::to_owned).to_vec(),
             bar_version: BAR_VERSION,
+            films_monthly: false,
+            films_checked: 0,
             keys: BTreeMap::new(),
         }
     }
@@ -290,6 +296,11 @@ impl Settings {
         if let Some(value) = table.get("translate_to").and_then(|v| v.as_str()) {
             settings.translate_to = value.to_owned();
         }
+        if let Some(value) = table.get("films_checked").and_then(|v| v.as_integer())
+            && let Ok(value) = u64::try_from(value)
+        {
+            settings.films_checked = value;
+        }
         if let Some(value) = table.get("caption_model").and_then(|v| v.as_str()) {
             settings.caption_model = value.to_owned();
         }
@@ -333,6 +344,7 @@ impl Settings {
             ("phone", &mut settings.phone),
             ("tv_burn", &mut settings.tv_burn),
             ("tv_convert", &mut settings.tv_convert),
+            ("films_monthly", &mut settings.films_monthly),
         ] {
             if let Some(value) = table.get(name).and_then(|v| v.as_bool()) {
                 *field = value;
@@ -488,7 +500,7 @@ mod tests {
                     ("bar_version", v) => v,
                     ("keys", _) => toml::toml! { find = ["KeyB"] }.into(),
                     (_, toml::Value::Boolean(b)) => (!b).into(),
-                    (_, toml::Value::Integer(n)) => (n - 1).into(),
+                    (_, toml::Value::Integer(n)) => (n - 1).abs().into(),
                     (_, toml::Value::String(_)) => "other".into(),
                     (_, toml::Value::Array(_)) => vec!["one", "two"].into(),
                     (_, v) => v,
