@@ -6,7 +6,7 @@
 mod found;
 mod name;
 
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 use std::ops::Range;
 use std::path::Path;
 use std::sync::{PoisonError, RwLock, RwLockReadGuard};
@@ -14,6 +14,7 @@ use std::sync::{PoisonError, RwLock, RwLockReadGuard};
 use serde::{Deserialize, Serialize};
 
 pub use found::Found;
+use found::Library;
 pub use name::{Guess, guess};
 
 static DATA: &[u8] = include_bytes!("../data/films.txt.z");
@@ -213,14 +214,36 @@ impl Films {
     /// فیلمی از اینترنت به فهرست اضافه می‌شود. پیشنهادهایش همین‌جا ساخته می‌شود و کمی طول
     /// می‌کشد.
     pub fn learn(&self, found: Found) -> usize {
-        // همین فیلم، با نامی دیگر، شاید از اول در فهرست باشد.
-        if let Some(film) = self.listed(&found.name, found.year)
-            && !self.next_is_empty(film)
-        {
-            return film;
-        }
-        let next = self.resembling(&found);
-        self.add(More { found, next })
+        self.learn_all(vec![found])[0]
+    }
+
+    /// چند فیلم با هم؛ آنچه برای سنجیدن شباهت لازم است فقط یک بار آماده می‌شود.
+    pub fn learn_all(&self, films: Vec<Found>) -> Vec<usize> {
+        let people = films.iter().flat_map(|f| &f.cast).map(|p| p.name.as_str());
+        let mut library = Library::new(self.appearances(&people.collect()));
+        let learn = |found: Found| {
+            // همین فیلم، با نامی دیگر، شاید از اول در فهرست باشد.
+            if let Some(film) = self.listed(&found.name, found.year)
+                && !self.next_is_empty(film)
+            {
+                return film;
+            }
+            let next = self.resembling(&found, &mut library);
+            self.add(More { found, next })
+        };
+        films.into_iter().map(learn).collect()
+    }
+
+    /// این فیلم را با پیشنهادهایش می‌شناسیم؛ `id` شمارهٔ ویکی‌داده است.
+    pub fn knows(&self, id: &str, names: &[&str], year: u16) -> bool {
+        let found = self
+            .more()
+            .iter()
+            .any(|m| m.found.id == id && !m.next.is_empty());
+        found
+            || names
+                .iter()
+                .any(|n| !n.is_empty() && self.listed(n, year).is_some())
     }
 
     fn add(&self, one: More) -> usize {
@@ -249,12 +272,12 @@ impl Films {
     /// خواندن آنچه [`Films::save`] داده است؛ با فهرست تازه، پیشنهادها از نو ساخته می‌شوند.
     pub fn restore(&self, data: &[u8]) {
         let saved: Saved = serde_json::from_slice(data).unwrap_or_default();
-        for one in saved.films {
-            if saved.list == DATA.len() {
+        if saved.list == DATA.len() {
+            for one in saved.films {
                 self.add(one);
-            } else {
-                self.learn(one.found);
             }
+        } else {
+            self.learn_all(saved.films.into_iter().map(|one| one.found).collect());
         }
     }
 
@@ -297,23 +320,22 @@ impl Films {
             .unwrap_or_else(|| listed_cast(film))
     }
 
-    /// فیلم‌هایی که این بازیگرها هم در آن‌اند، با تعدادشان
-    fn shared_cast(&self, people: &[Person]) -> HashMap<usize, usize> {
-        if people.is_empty() {
-            return HashMap::new();
+    /// فیلم‌های هر کدام از این بازیگرها
+    fn appearances(&self, wanted: &HashSet<&str>) -> HashMap<String, Vec<usize>> {
+        let mut of: HashMap<String, Vec<usize>> = HashMap::new();
+        if wanted.is_empty() {
+            return of;
         }
         with_cast(|[films, names, _]| {
-            let wanted = |name: &str| people.iter().any(|p| p.name == name);
-            let known = names.enumerate().filter(|(_, name)| wanted(name));
-            let known: Vec<usize> = known.map(|(number, _)| number).collect();
-            films
-                .enumerate()
-                .filter_map(|(film, line)| {
-                    let both = numbers(line).filter(|n| known.contains(n)).count();
-                    (both > 0).then_some((film, both))
-                })
-                .collect()
-        })
+            let known = names.enumerate().filter(|(_, name)| wanted.contains(name));
+            let known: HashMap<usize, &str> = known.collect();
+            for (film, line) in films.enumerate() {
+                for name in numbers(line).filter_map(|n| known.get(&n)) {
+                    of.entry((*name).to_owned()).or_default().push(film);
+                }
+            }
+        });
+        of
     }
 
     fn column(&self, film: usize, column: usize) -> &str {
@@ -575,7 +597,10 @@ mod tests {
         for title in ["goodfellas", "interstellar", "shane", "dunkirk", "smile"] {
             let film = films.search(title).unwrap();
             let next: Vec<_> = films.next(film).collect();
-            let made = films.resembling(&as_found(&films, film));
+            let one = as_found(&films, film);
+            let people = one.cast.iter().map(|p| p.name.as_str()).collect();
+            let mut library = Library::new(films.appearances(&people));
+            let made = films.resembling(&one, &mut library);
             assert_eq!(made.len(), 10, "{title}");
             all += made.len();
             hits += made

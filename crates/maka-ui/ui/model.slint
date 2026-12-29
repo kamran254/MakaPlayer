@@ -175,6 +175,10 @@ export global Player {
     in property <bool> similar-choosing;
     /// نامی که می‌شود در اینترنت دنبالش گشت
     in property <string> similar-online;
+    // تازه کردن فهرست فیلم‌ها
+    in property <string> films-note;
+    in property <bool> films-busy;
+    in property <bool> films-monthly;
     in property <[TvEntry]> tvs;
     in property <bool> tv-searching;
     in property <string> tv-note;
@@ -274,6 +278,8 @@ export global Player {
     callback show-log();
     callback suggest-for(string);
     callback similar-copied();
+    callback refresh-films();
+    callback toggle-films-monthly();
     callback choose-similar(string);
     callback look-online();
     callback choose-tv(int);

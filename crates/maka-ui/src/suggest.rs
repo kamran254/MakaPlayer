@@ -4,7 +4,7 @@ use std::cell::{Cell, OnceCell, RefCell};
 use std::fs;
 use std::io;
 use std::path::{Path, PathBuf};
-use std::sync::Arc;
+use std::sync::{Arc, Mutex, PoisonError};
 
 use maka_films::{Film, Films, Suggestion, guess};
 use maka_settings::default_settings_path;
@@ -13,6 +13,7 @@ use slint::{ModelRc, VecModel};
 use crate::app;
 use crate::labels::persian;
 use crate::lookup::{self, Candidate};
+use crate::refresh;
 use crate::web::is_web;
 use crate::who::name_file;
 use crate::window::{Panel, PlayerWindow, SimilarEntry};
@@ -37,6 +38,16 @@ fn found_file() -> PathBuf {
     default_settings_path().with_file_name("films.json")
 }
 
+/// نوشتن آن‌ها؛ فایل نیمه‌کاره جای فایل درست را نمی‌گیرد.
+pub fn keep_found(films: &Films) -> io::Result<()> {
+    static ONE: Mutex<()> = Mutex::new(());
+    let _one = ONE.lock().unwrap_or_else(PoisonError::into_inner);
+    let file = found_file();
+    let part = file.with_extension("part");
+    fs::write(&part, films.save())?;
+    fs::rename(&part, &file)
+}
+
 /// باز کردن فهرست چند ده هزار فیلم کمی طول می‌کشد و نباید رابط را نگه دارد.
 pub fn films() -> Option<Arc<Films>> {
     let ready = FILMS.with(|films| films.get().cloned());
@@ -53,6 +64,7 @@ pub fn films() -> Option<Arc<Films>> {
                     window.suggest();
                     window.films_ready();
                 }
+                refresh::films_ready();
             });
         });
     }
@@ -215,7 +227,11 @@ impl PlayerWindow {
     fn lookup_failed(&self, error: &io::Error) {
         eprintln!("lookup: {error}");
         let words = self.lookup.words.borrow().clone();
-        let note = "ویکی‌داده جواب نداد. اینترنت را بررسی کنید و دوباره بزنید.";
+        let note = if error.kind() == io::ErrorKind::QuotaExceeded {
+            "ویکی‌داده فعلاً پرسش بیشتری نمی‌پذیرد. چند دقیقهٔ دیگر دوباره بزنید."
+        } else {
+            "ویکی‌داده جواب نداد. اینترنت را بررسی کنید و دوباره بزنید."
+        };
         self.show_similar("", note, &[]);
         self.offer_lookup(&words);
     }
@@ -227,12 +243,9 @@ impl PlayerWindow {
         let turn = self.lookup.turn.get();
         let window = self.id;
         std::thread::spawn(move || {
-            let result = lookup::facts(&film).map(|found| {
-                let number = films.learn(found);
-                let file = found_file();
-                let part = file.with_extension("part");
-                let saved = fs::write(&part, films.save()).and_then(|()| fs::rename(&part, &file));
-                if let Err(e) = saved {
+            let result = lookup::facts(&[film]).map(|mut found| {
+                let number = films.learn(found.remove(0));
+                if let Err(e) = keep_found(&films) {
                     eprintln!("lookup: {e}");
                 }
                 number

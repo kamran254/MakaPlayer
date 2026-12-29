@@ -18,6 +18,7 @@ mod motion;
 mod options;
 mod phone;
 mod recap;
+mod refresh;
 mod seeing;
 mod single;
 mod smooth;
@@ -92,6 +93,7 @@ fn main() -> Result<(), Box<dyn Error>> {
     app::init(SettingsStore::open(settings), history);
     app::open_from_os(&files)?;
     phone::refresh();
+    refresh::plan();
     if let Some(listener) = listener {
         single::listen(listener, |files, done| {
             let _ = slint::invoke_from_event_loop(move || {

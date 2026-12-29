@@ -42,6 +42,7 @@ use crate::labels::{
 use crate::look;
 use crate::phone;
 use crate::recap::{Recap, today};
+use crate::refresh;
 use crate::seeing::{Seeing, sights_folder};
 use crate::smooth::Smoothing;
 use crate::status::Health;
@@ -757,6 +758,8 @@ impl PlayerWindow {
         on!(on_choose_similar, |this, name| this.choose_similar(&name));
         on!(on_look_online, |this| this.look_online());
         on!(on_similar_copied, |this| this.similar_copied());
+        model.on_refresh_films(refresh::start);
+        on!(on_toggle_films_monthly, |this| this.toggle_films_monthly());
         on!(on_choose_tv, |this, i| tv::choose(&this, i));
         model.on_leave_tv(|| tv::leave(true));
         model.on_look_for_tvs(tv::search);
@@ -2327,6 +2330,7 @@ impl PlayerWindow {
         self.refresh_talk();
         self.show_look();
         self.show_bar_setup();
+        self.show_refresh();
         self.show_keys();
         self.show_sites(sites);
         self.show_smoothing();

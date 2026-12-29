@@ -76,9 +76,9 @@ G or the gear opens every setting in one searchable list; the arrow at the top o
 
 ### پیشنهاد فیلم / Similar films
 
-کلید Q نام چند فیلم خوب را نشان می‌دهد که هم‌ژانر و هم‌سبک فیلم در حال پخش‌اند. فیلم از نام فایل شناخته می‌شود؛ اگر نشد، نامش را فارسی یا انگلیسی بنویسید. فهرست (حدود ۹۰ هزار فیلم و سریال از ویکی‌داده، با فیلم‌های ایرانی، CC0) همراه برنامه است. اگر فیلم در آن نبود، دکمهٔ «جست‌وجو در اینترنت» آن را در ویکی‌داده پیدا می‌کند: فقط با کلیک شما و فقط نام فیلم فرستاده می‌شود. ژانر، سازنده و بازیگرانش روی کامپیوتر می‌ماند و پیشنهادها همان‌جا حساب می‌شوند.
+کلید Q نام چند فیلم خوب را نشان می‌دهد که هم‌ژانر و هم‌سبک فیلم در حال پخش‌اند. فیلم از نام فایل شناخته می‌شود؛ اگر نشد، نامش را فارسی یا انگلیسی بنویسید. فهرست (حدود ۹۰ هزار فیلم و سریال از ویکی‌داده، با فیلم‌های ایرانی، CC0) همراه برنامه است. اگر فیلم در آن نبود، دکمهٔ «جست‌وجو در اینترنت» آن را در ویکی‌داده پیدا می‌کند: فقط با کلیک شما و فقط نام فیلم فرستاده می‌شود. ژانر، سازنده و بازیگرانش روی کامپیوتر می‌ماند و پیشنهادها همان‌جا حساب می‌شوند. «گرفتن فیلم‌های تازه» فهرست را با فیلم‌ها و سریال‌های بعد از ساخت برنامه کامل می‌کند؛ می‌شود آن را ماهی یک بار خودکار کرد (در شروع خاموش است) و از فیلم‌های شما چیزی فرستاده نمی‌شود.
 
-Q lists good films of the same genre and style as the one playing. The film is recognised from its file name against a bundled list of about 90,000 titles from Wikidata (CC0), Iranian films included. If the film is missing, “search online” looks it up on Wikidata: only when you click, and only the film's name is sent. What it finds is kept on this computer, where the suggestions are computed.
+Q lists good films of the same genre and style as the one playing. The film is recognised from its file name against a bundled list of about 90,000 titles from Wikidata (CC0), Iranian films included. If the film is missing, “search online” looks it up on Wikidata: only when you click, and only the film's name is sent. What it finds is kept on this computer, where the suggestions are computed. “Get new films” adds films and series released since the bundled list was made; it can also run once a month (off by default), and sends nothing about your films.
 
 پیشنهاد فیلم‌های فهرست پیشاپیش حساب شده‌اند: از شباهت داستان‌ها، حال‌وهوا، ژانر، سازنده و رفت‌وآمد خواننده‌های ویکی‌پدیا بین فیلم‌ها. هیچ متنی از ویکی‌پدیا در برنامه نیست.
 

@@ -19,7 +19,7 @@ struct Page {
     inside: &'static [&'static str],
 }
 
-const PAGES: [Page; 14] = [
+const PAGES: [Page; 15] = [
     Page {
         group: "صدا و تصویر",
         icon: "volume",
@@ -166,8 +166,17 @@ const PAGES: [Page; 14] = [
             "هماهنگ شدن خودکار زیرنویس با صدا",
             "رد شدن خودکار از تیتراژ: سریال",
             "یوتیوب و سایت‌های مشابه: افزونه وب",
+            "تازه کردن خودکار فهرست فیلم‌ها: بروزرسانی آپدیت ویکی‌داده",
             "پاک کردن یاد فیلم‌ها: تاریخچه حافظه",
         ],
+    },
+    Page {
+        group: "برنامه",
+        icon: "popcorn",
+        title: "پیشنهاد فیلم",
+        note: "فیلم‌های هم‌سبک، و تازه کردن فهرست فیلم‌ها",
+        panel: Panel::Suggest,
+        inside: &["تازه کردن فهرست فیلم‌ها: بروزرسانی آپدیت جدید"],
     },
     Page {
         group: "برنامه",
@@ -234,6 +243,7 @@ impl PlayerWindow {
         match panel {
             // این منو با باز شدنش دنبال تلویزیون هم می‌گردد.
             Panel::Tv => self.act(Action::Tv),
+            Panel::Suggest => self.act(Action::Suggest),
             Panel::Find => {
                 self.search_scenes(true);
                 self.show_panel(panel);
