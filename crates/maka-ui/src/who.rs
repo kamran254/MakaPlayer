@@ -50,7 +50,7 @@ const TOGETHER: usize = 3;
 const PRINT: usize = 128;
 
 /// ویکی‌مدیا از هر برنامه نشانی تماس می‌خواهد.
-const HOME: &str = "https://github.com/kamran254/makaplayer";
+pub const HOME: &str = "https://github.com/kamran254/makaplayer";
 
 type Pixels = SharedPixelBuffer<Rgba8Pixel>;
 

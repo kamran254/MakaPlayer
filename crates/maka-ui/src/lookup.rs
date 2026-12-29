@@ -11,7 +11,7 @@ use std::time::Duration;
 use maka_films::{Found, Person, guess};
 use serde_json::Value;
 
-use crate::who::escaped;
+use crate::who::{HOME, escaped};
 
 const PLACE: &str = "https://query.wikidata.org/sparql?format=json&query=";
 /// فیلم، انیمیشن، فیلم کوتاه، تلویزیونی، …
@@ -40,7 +40,7 @@ type Row = HashMap<String, String>;
 
 fn ask(query: &str) -> io::Result<Vec<Row>> {
     let address = format!("{PLACE}{}", escaped(query));
-    let once = || rows(&maka_stream::fetch(&address, LARGEST, "film lookup")?);
+    let once = || rows(&maka_stream::fetch(&address, LARGEST, HOME)?);
     // سرور شلوغ گاهی یک بار جواب نمی‌دهد.
     once().or_else(|e| {
         if e.kind() == io::ErrorKind::QuotaExceeded {

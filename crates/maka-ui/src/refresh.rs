@@ -24,6 +24,10 @@ const SINCE: &str = "2025-12-01";
 const AT_ONCE: usize = 50;
 /// میان دو پرسش
 const BREATH: Duration = Duration::from_secs(3);
+/// ویکی‌داده معمولاً هزار ثانیه صبر می‌خواهد.
+const LATER: Duration = Duration::from_secs(1020);
+/// اگر بعد از چند نوبت هم تمام نشد، دیگر اصرار نمی‌کنیم.
+const TURNS: u8 = 6;
 const DAY: u64 = 24 * 3600;
 const MONTH: u64 = 30 * DAY;
 /// کار خودکار مزاحم شروع پخش نشود.
@@ -45,6 +49,7 @@ enum State {
 
 thread_local! {
     static STATE: Cell<State> = const { Cell::new(State::Idle) };
+    static TURN: Cell<u8> = const { Cell::new(0) };
 }
 
 fn is_running() -> bool {
@@ -70,7 +75,7 @@ fn told(state: State, checked: u64, now: u64) -> String {
         State::Added(0) => "فهرست تازه است و فیلم دیگری نبود.".into(),
         State::Added(count) => persian(&format!("{count} فیلم و سریال تازه اضافه شد.")),
         State::Later => {
-            "ویکی‌داده فعلاً پرسش بیشتری نمی‌پذیرد. یک ربع دیگر دوباره بزنید؛ آنچه گرفته شد ماند."
+            "ویکی‌داده فعلاً پرسش بیشتری نمی‌پذیرد. آنچه گرفته شد ماند و اگر برنامه باز باشد، حدود یک ربع دیگر خودش ادامه می‌دهد."
                 .into()
         }
         State::Failed => {
@@ -86,9 +91,13 @@ fn told(state: State, checked: u64, now: u64) -> String {
 
 /// دکمه زده شد، یا وقت کار ماهانه رسیده است.
 pub fn start() {
-    if is_running() {
-        return;
+    if !is_running() {
+        TURN.set(0);
+        begin();
     }
+}
+
+fn begin() {
     match films() {
         Some(films) => run(films),
         None => show(State::Opening),
@@ -127,13 +136,19 @@ fn run(films: Arc<Films>) {
         let _ = slint::invoke_from_event_loop(move || {
             match result {
                 Ok(count) => {
+                    TURN.set(0);
                     change_settings(|s| s.films_checked = today());
                     show(State::Added(count));
                 }
                 Err(e) => {
                     eprintln!("film list: {e}");
                     let later = e.kind() == io::ErrorKind::QuotaExceeded;
-                    show(if later { State::Later } else { State::Failed });
+                    let again = later && TURN.get() < TURNS;
+                    show(if again { State::Later } else { State::Failed });
+                    if again {
+                        TURN.set(TURN.get() + 1);
+                        slint::Timer::single_shot(LATER, go_on);
+                    }
                 }
             }
             for window in app::windows() {
@@ -141,6 +156,13 @@ fn run(films: Arc<Films>) {
             }
         });
     });
+}
+
+/// ادامهٔ کار نیمه‌تمام، مگر این که بیننده در این میان خودش دوباره زده باشد
+fn go_on() {
+    if STATE.get() == State::Later {
+        begin();
+    }
 }
 
 fn refresh(films: &Films, progress: impl Fn(usize, usize)) -> io::Result<usize> {
