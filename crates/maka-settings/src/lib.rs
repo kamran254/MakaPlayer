@@ -141,6 +141,8 @@ pub struct Settings {
     pub tv_convert: bool,
     /// دکمه‌های نوار پایین، از کنار دکمهٔ پخش
     pub bar: Vec<String>,
+    /// چیدمان نوار از کدام دوره است؛ دکمهٔ تازه فقط یک بار به چیدمان قدیمی اضافه می‌شود.
+    pub bar_version: u32,
     /// ورودی هر کار، فقط آن‌ها که با حالت اولیه فرق دارند.
     pub keys: BTreeMap<String, Vec<String>>,
 }
@@ -174,12 +176,16 @@ fn is_color(text: &str) -> bool {
 /// بازهٔ مجاز [`Settings::subtitle_size`].
 pub const SUBTITLE_SIZES: std::ops::RangeInclusive<u32> = 50..=200;
 
+/// نسخهٔ چیدمان: ۱ «پیدا کردن صحنه با توصیف» را نداشت.
+const BAR_VERSION: u32 = 2;
+
 /// چیدمان اولیهٔ [`Settings::bar`].
-pub const DEFAULT_BAR: [&str; 10] = [
+pub const DEFAULT_BAR: [&str; 11] = [
     "what-was-said",
     "tracks",
     "audio",
     "find",
+    "find-scene",
     "tune",
     "enhance",
     "playlist",
@@ -220,6 +226,7 @@ impl Default for Settings {
             tv_burn: false,
             tv_convert: false,
             bar: DEFAULT_BAR.map(str::to_owned).to_vec(),
+            bar_version: BAR_VERSION,
             keys: BTreeMap::new(),
         }
     }
@@ -282,6 +289,20 @@ impl Settings {
         }
         if let Some(value) = table.get("translate_to").and_then(|v| v.as_str()) {
             settings.translate_to = value.to_owned();
+        }
+        if let Some(value) = table.get("caption_model").and_then(|v| v.as_str()) {
+            settings.caption_model = value.to_owned();
+        }
+        if let Some(values) = table.get("bar").and_then(|v| v.as_array()) {
+            let ids = values.iter().filter_map(|v| v.as_str());
+            settings.bar = ids.map(str::to_owned).collect();
+            let version = table.get("bar_version").and_then(|v| v.as_integer());
+            if version.is_none_or(|v| v < 2)
+                && !settings.bar.iter().any(|id| id == "find-scene")
+                && let Some(find) = settings.bar.iter().position(|id| id == "find")
+            {
+                settings.bar.insert(find + 1, "find-scene".to_owned());
+            }
         }
         if let Some(value) = table.get("ai_level").and_then(|v| v.as_str()) {
             settings.ai_level = value.to_owned();
@@ -448,6 +469,49 @@ mod tests {
                 flag
             );
         }
+    }
+
+    /// هر تنظیمی که ذخیره می‌شود باید دوباره خوانده هم بشود.
+    #[test]
+    fn every_saved_field_is_read_back() {
+        let saved = Settings::default().to_toml();
+        let changed: toml::Table = saved
+            .parse::<toml::Table>()
+            .unwrap()
+            .into_iter()
+            .map(|(name, value)| {
+                let value = match (name.as_str(), value) {
+                    ("always_on_top", _) => "always".into(),
+                    ("open_mode", _) => "new-window".into(),
+                    ("subtitle_edge", _) => "box".into(),
+                    ("subtitle_color", _) => "#ffd400".into(),
+                    ("bar_version", v) => v,
+                    ("keys", _) => toml::toml! { find = ["KeyB"] }.into(),
+                    (_, toml::Value::Boolean(b)) => (!b).into(),
+                    (_, toml::Value::Integer(n)) => (n - 1).into(),
+                    (_, toml::Value::String(_)) => "other".into(),
+                    (_, toml::Value::Array(_)) => vec!["one", "two"].into(),
+                    (_, v) => v,
+                };
+                (name, value)
+            })
+            .collect();
+        let read = Settings::from_toml(&changed.to_string());
+        let read: toml::Table = read.to_toml().parse().unwrap();
+        assert_eq!(read, changed);
+    }
+
+    #[test]
+    fn an_old_bar_gets_the_new_button_only_once() {
+        let old = Settings::from_toml("bar = [\"tracks\", \"find\", \"tune\"]");
+        assert_eq!(old.bar, ["tracks", "find", "find-scene", "tune"]);
+        let removed = Settings {
+            bar: vec!["find".into(), "tune".into()],
+            ..Settings::default()
+        };
+        assert_eq!(Settings::from_toml(&removed.to_toml()), removed);
+        let empty = Settings::from_toml("bar = []");
+        assert!(empty.bar.is_empty());
     }
 
     #[test]

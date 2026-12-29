@@ -3,12 +3,17 @@
 //! فهرست فیلم‌ها از ویکی‌داده (CC0) با `tools/build.py` ساخته و همراه برنامه می‌آید؛ پس نام
 //! هیچ فیلمی به جایی فرستاده نمی‌شود.
 
+mod found;
 mod name;
 
 use std::collections::HashMap;
 use std::ops::Range;
 use std::path::Path;
+use std::sync::{PoisonError, RwLock, RwLockReadGuard};
 
+use serde::{Deserialize, Serialize};
+
+pub use found::Found;
 pub use name::{Guess, guess};
 
 static DATA: &[u8] = include_bytes!("../data/films.txt.z");
@@ -61,7 +66,7 @@ pub struct Suggestion {
 }
 
 /// یکی از بازیگران یک فیلم
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Person {
     pub name: String,
     pub persian: String,
@@ -69,35 +74,40 @@ pub struct Person {
     pub picture: Option<String>,
 }
 
-/// بازیگران فیلم شمارهٔ `film` در [`Films`]، معروف‌ترین اول. فهرست بزرگ هر بار باز و بسته
-/// می‌شود تا در حافظه نماند.
-pub fn cast(film: usize) -> Vec<Person> {
+/// بخش‌های فهرست بازیگران: سطر فیلم‌ها، نام‌ها، و نام فارسی و تصویر. فهرست بزرگ هر بار باز و
+/// بسته می‌شود تا در حافظه نماند.
+fn with_cast<T>(read: impl FnOnce([std::str::Split<'_, char>; 3]) -> T) -> T {
     let data = miniz_oxide::inflate::decompress_to_vec_zlib(CAST).unwrap_or_default();
     let text = String::from_utf8(data).unwrap_or_default();
     let mut parts = text.split("\n#\n");
-    let mut part = || parts.next().unwrap_or("").split('\n');
-    let (mut films, names, others) = (part(), part(), part());
-    let Some(line) = films.nth(film) else {
-        return Vec::new();
-    };
-    let numbers = line.split(' ').map(|n| usize::from_str_radix(n, 36));
-    let wanted: Vec<usize> = numbers.filter_map(Result::ok).collect();
-    let mut found: Vec<_> = names
-        .zip(others)
-        .enumerate()
-        .filter_map(|(number, (name, other))| {
-            let place = wanted.iter().position(|w| *w == number)?;
-            let (persian, picture) = other.split_once('\t').unwrap_or((other, ""));
-            let person = Person {
-                name: name.to_owned(),
-                persian: persian.to_owned(),
-                picture: (!picture.is_empty()).then(|| picture.to_owned()),
-            };
-            Some((place, person))
-        })
-        .collect();
-    found.sort_by_key(|(place, _)| *place);
-    found.into_iter().map(|(_, person)| person).collect()
+    read([(); 3].map(|()| parts.next().unwrap_or("").split('\n')))
+}
+
+fn numbers(line: &str) -> impl Iterator<Item = usize> + '_ {
+    line.split(' ')
+        .filter_map(|n| usize::from_str_radix(n, 36).ok())
+}
+
+fn listed_cast(film: usize) -> Vec<Person> {
+    with_cast(|[mut films, names, others]| {
+        let wanted: Vec<usize> = films.nth(film).into_iter().flat_map(numbers).collect();
+        let mut found: Vec<_> = names
+            .zip(others)
+            .enumerate()
+            .filter_map(|(number, (name, other))| {
+                let place = wanted.iter().position(|w| *w == number)?;
+                let (persian, picture) = other.split_once('\t').unwrap_or((other, ""));
+                let person = Person {
+                    name: name.to_owned(),
+                    persian: persian.to_owned(),
+                    picture: (!picture.is_empty()).then(|| picture.to_owned()),
+                };
+                Some((place, person))
+            })
+            .collect();
+        found.sort_by_key(|(place, _)| *place);
+        found.into_iter().map(|(_, person)| person).collect()
+    })
 }
 
 /// همخوان‌های نام با نشانهٔ خطش: `~` لاتین و `^` فارسی
@@ -114,6 +124,22 @@ pub struct Films {
     names: HashMap<String, Vec<u32>>,
     /// همان، با نام‌های ساده‌تر؛ وقتی خود نام پیدا نشود
     loose: HashMap<String, Vec<u32>>,
+    /// فیلم‌هایی که بیننده در اینترنت پیدا کرده است؛ شماره‌شان بعد از فهرست می‌آید.
+    more: RwLock<Vec<More>>,
+}
+
+#[derive(Clone, Serialize, Deserialize)]
+struct More {
+    found: Found,
+    next: Vec<(usize, bool)>,
+}
+
+/// آنچه از فیلم‌های پیداشده روی دیسک می‌ماند.
+#[derive(Default, Serialize, Deserialize)]
+struct Saved {
+    /// شمارهٔ پیشنهادها فقط با همان فهرست معنی دارد.
+    list: usize,
+    films: Vec<More>,
 }
 
 /// نام فیلم بدون «(فیلم ۱۴۰۱)»
@@ -171,7 +197,123 @@ impl Films {
             lines,
             names,
             loose,
+            more: RwLock::default(),
         }
+    }
+
+    fn more(&self) -> RwLockReadGuard<'_, Vec<More>> {
+        self.more.read().unwrap_or_else(PoisonError::into_inner)
+    }
+
+    fn with_more<T>(&self, film: usize, read: impl FnOnce(&More) -> T) -> Option<T> {
+        let place = film.checked_sub(self.lines.len())?;
+        self.more().get(place).map(read)
+    }
+
+    /// فیلمی از اینترنت به فهرست اضافه می‌شود. پیشنهادهایش همین‌جا ساخته می‌شود و کمی طول
+    /// می‌کشد.
+    pub fn learn(&self, found: Found) -> usize {
+        // همین فیلم، با نامی دیگر، شاید از اول در فهرست باشد.
+        if let Some(film) = self.listed(&found.name, found.year)
+            && !self.next_is_empty(film)
+        {
+            return film;
+        }
+        let next = self.resembling(&found);
+        self.add(More { found, next })
+    }
+
+    fn add(&self, one: More) -> usize {
+        let mut more = self.more.write().unwrap_or_else(PoisonError::into_inner);
+        let place = more.iter().position(|m| m.found.id == one.found.id);
+        let place = match place {
+            Some(place) => {
+                more[place] = one;
+                place
+            }
+            None => {
+                more.push(one);
+                more.len() - 1
+            }
+        };
+        self.lines.len() + place
+    }
+
+    /// فیلم‌های پیداشده، برای نوشتن در فایل
+    pub fn save(&self) -> Vec<u8> {
+        let films = self.more().clone();
+        let list = DATA.len();
+        serde_json::to_vec(&Saved { list, films }).unwrap_or_default()
+    }
+
+    /// خواندن آنچه [`Films::save`] داده است؛ با فهرست تازه، پیشنهادها از نو ساخته می‌شوند.
+    pub fn restore(&self, data: &[u8]) {
+        let saved: Saved = serde_json::from_slice(data).unwrap_or_default();
+        for one in saved.films {
+            if saved.list == DATA.len() {
+                self.add(one);
+            } else {
+                self.learn(one.found);
+            }
+        }
+    }
+
+    /// نوشته‌ای که [`Films::search`] با آن دقیقاً همین فیلم را پیدا می‌کند.
+    pub fn tag(&self, film: usize) -> String {
+        self.with_more(film, |m| m.found.id.clone())
+            .unwrap_or_else(|| {
+                let film = self.film(film);
+                format!("{} ({})", film.name, film.year)
+            })
+    }
+
+    /// بیننده این فیلم را در اینترنت پیدا کرده است.
+    pub fn is_from_web(&self, film: usize) -> bool {
+        film >= self.lines.len()
+    }
+
+    fn next_is_empty(&self, film: usize) -> bool {
+        self.next(film).next().is_none()
+    }
+
+    /// فیلمی که قبلاً در اینترنت پیدا شده است
+    fn learned(&self, guess: &Guess) -> Option<usize> {
+        let title = name::key(&guess.title);
+        let more = self.more();
+        let place = more.iter().position(|m| {
+            let year = m.found.year;
+            let names = [&m.found.name, bare(&m.found.persian)];
+            let dated = guess
+                .year
+                .is_none_or(|y| year == 0 || y.abs_diff(year) <= 1);
+            names.iter().any(|n| name::key(n) == title) && (dated || guess.series)
+        });
+        place.map(|place| self.lines.len() + place)
+    }
+
+    /// بازیگران فیلم، معروف‌ترین اول
+    pub fn cast(&self, film: usize) -> Vec<Person> {
+        self.with_more(film, |m| m.found.cast.clone())
+            .unwrap_or_else(|| listed_cast(film))
+    }
+
+    /// فیلم‌هایی که این بازیگرها هم در آن‌اند، با تعدادشان
+    fn shared_cast(&self, people: &[Person]) -> HashMap<usize, usize> {
+        if people.is_empty() {
+            return HashMap::new();
+        }
+        with_cast(|[films, names, _]| {
+            let wanted = |name: &str| people.iter().any(|p| p.name == name);
+            let known = names.enumerate().filter(|(_, name)| wanted(name));
+            let known: Vec<usize> = known.map(|(number, _)| number).collect();
+            films
+                .enumerate()
+                .filter_map(|(film, line)| {
+                    let both = numbers(line).filter(|n| known.contains(n)).count();
+                    (both > 0).then_some((film, both))
+                })
+                .collect()
+        })
     }
 
     fn column(&self, film: usize, column: usize) -> &str {
@@ -180,6 +322,9 @@ impl Films {
     }
 
     fn film(&self, number: usize) -> Film {
+        if let Some(film) = self.with_more(number, |m| m.film()) {
+            return film;
+        }
         let genres = self.column(number, 3).bytes();
         Film {
             name: self.column(number, 0).to_owned(),
@@ -251,6 +396,9 @@ impl Films {
         names.into_iter().filter_map(guess).find_map(|own| {
             let short = own.without_leading();
             let all = || [Some(&own), short.as_ref()].into_iter().flatten();
+            if let Some(film) = all().find_map(|g| self.learned(g)) {
+                return Some(film);
+            }
             all()
                 .flat_map(|g| g.clone().shorter())
                 .find_map(|g| self.find(&g))
@@ -354,6 +502,10 @@ impl Films {
 
     /// فیلمی که بیننده نامش را نوشته است
     pub fn search(&self, words: &str) -> Option<usize> {
+        let more = self.more().iter().position(|m| m.found.id == words);
+        if let Some(place) = more {
+            return Some(self.lines.len() + place);
+        }
         // بین فیلم و سریال هم‌نام، آن که معروف‌تر است؛ ترتیب فهرست همین است.
         let known = self.names.get(&name::key(words)).and_then(|k| k.first());
         known
@@ -366,15 +518,34 @@ impl Films {
     }
 
     pub fn like(&self, film: usize) -> Vec<Suggestion> {
-        let next = self.column(film, 6).split(' ');
-        next.filter_map(|one| {
+        let more = self.with_more(film, |m| m.next.clone());
+        let next = more.unwrap_or_else(|| self.next(film).collect());
+        let next = next.into_iter().map(|(number, same_maker)| Suggestion {
+            film: self.film(number),
+            same_maker,
+        });
+        next.collect()
+    }
+
+    /// پیشنهادهای نوشته‌شده در فهرست، و این که از همان سازنده‌اند یا نه
+    fn next(&self, film: usize) -> impl Iterator<Item = (usize, bool)> + '_ {
+        self.column(film, 6).split(' ').filter_map(|one| {
             let number = one.trim_end_matches('*').parse().ok()?;
-            Some(Suggestion {
-                film: self.film(number),
-                same_maker: one.ends_with('*'),
-            })
+            Some((number, one.ends_with('*')))
         })
-        .collect()
+    }
+}
+
+impl More {
+    fn film(&self) -> Film {
+        let own = &self.found;
+        Film {
+            name: own.name.clone(),
+            persian: own.persian.clone(),
+            year: own.year,
+            series: own.series,
+            genres: own.styles().into_iter().map(|g| GENRES[g]).collect(),
+        }
     }
 }
 
@@ -382,16 +553,77 @@ impl Films {
 mod tests {
     use super::*;
 
+    /// همان فیلم فهرست، ولی انگار از اینترنت آمده باشد
+    fn as_found(films: &Films, film: usize) -> Found {
+        let one = films.get(film);
+        let genres = films.styles(film).map(|g| found::ENGLISH[g].to_owned());
+        Found {
+            id: "Q1".into(),
+            year: one.year,
+            series: one.series,
+            genres: genres.collect(),
+            cast: films.cast(film),
+            name: one.name,
+            ..Found::default()
+        }
+    }
+
+    #[test]
+    fn films_from_the_web_get_suggestions_like_the_listed_ones() {
+        let films = Films::load();
+        let (mut hits, mut all) = (0, 0);
+        for title in ["goodfellas", "interstellar", "shane", "dunkirk", "smile"] {
+            let film = films.search(title).unwrap();
+            let next: Vec<_> = films.next(film).collect();
+            let made = films.resembling(&as_found(&films, film));
+            assert_eq!(made.len(), 10, "{title}");
+            all += made.len();
+            hits += made
+                .iter()
+                .filter(|m| next.iter().any(|n| n.0 == m.0))
+                .count();
+        }
+        // تصادفی، از هر هزار تا دوتا یکی می‌شد.
+        assert!(hits * 4 >= all, "{hits}/{all}");
+    }
+
+    #[test]
+    fn a_film_from_the_web_is_known_from_then_on() {
+        let films = Films::load();
+        let file = Path::new("Zxqvw.Kplorm.2031.1080p.mkv");
+        assert_eq!(films.of_file(file), None);
+        let found = Found {
+            id: "Q999999999".into(),
+            name: "Zxqvw Kplorm".into(),
+            year: 2031,
+            genres: vec!["slasher film".into(), "comedy horror".into()],
+            ..Found::default()
+        };
+        let film = films.learn(found);
+        assert_eq!(films.of_file(file), Some(film));
+        assert_eq!(films.get(film).genres, ["کمدی", "ترسناک"]);
+        assert_eq!(films.like(film).len(), 10);
+        let again = Films::load();
+        again.restore(&films.save());
+        let film = again.search("Q999999999").unwrap();
+        assert_eq!(again.tag(film), "Q999999999");
+        assert_eq!(again.like(film), films.like(film));
+        again.restore(b"broken");
+        // فیلمی که در فهرست هست دوباره ساخته نمی‌شود.
+        let matrix = films.search("The Matrix").unwrap();
+        assert_eq!(films.learn(as_found(&films, matrix)), matrix);
+    }
+
     #[test]
     fn actors_of_a_film_are_known() {
         let films = Films::load();
         let film = films.recognize(["The.Matrix.1999.1080p"]).unwrap();
-        let cast = cast(film);
+        let cast = films.cast(film);
         let keanu = cast.iter().find(|p| p.name == "Keanu Reeves").unwrap();
         assert_eq!(keanu.persian, "کیانو ریوز");
         assert!(keanu.picture.is_some());
         assert!(cast.iter().any(|p| p.name == "Carrie-Anne Moss"));
-        assert!(super::cast(usize::MAX).is_empty());
+        assert!(films.cast(usize::MAX).is_empty());
     }
 
     #[test]

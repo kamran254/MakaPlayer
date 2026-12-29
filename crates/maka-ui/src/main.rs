@@ -13,6 +13,7 @@ mod input;
 mod labels;
 mod log;
 mod look;
+mod lookup;
 mod motion;
 mod options;
 mod phone;

@@ -19,7 +19,7 @@ struct Page {
     inside: &'static [&'static str],
 }
 
-const PAGES: [Page; 13] = [
+const PAGES: [Page; 14] = [
     Page {
         group: "صدا و تصویر",
         icon: "volume",
@@ -63,6 +63,14 @@ const PAGES: [Page; 13] = [
             "بزرگ‌نمایی باکیفیت: کیفیت",
             "صاف کردن پله‌های رنگ: نوار باند",
         ],
+    },
+    Page {
+        group: "صدا و تصویر",
+        icon: "scene",
+        title: "پیدا کردن صحنه با توصیف",
+        note: "بنویسید «ماشین قرمز زیر باران» تا فیلم همان‌جا برود",
+        panel: Panel::Find,
+        inside: &["پیدا کردن صحنه با توصیف: جست‌وجو جستجو تصویر عکس"],
     },
     Page {
         group: "زیرنویس و زبان",
@@ -226,6 +234,10 @@ impl PlayerWindow {
         match panel {
             // این منو با باز شدنش دنبال تلویزیون هم می‌گردد.
             Panel::Tv => self.act(Action::Tv),
+            Panel::Find => {
+                self.search_scenes(true);
+                self.show_panel(panel);
+            }
             panel => self.show_panel(panel),
         }
     }

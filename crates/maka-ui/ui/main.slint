@@ -166,7 +166,8 @@ export component Main inherits Window {
     pure function is-active(id: string) -> bool {
         return id == "tracks" ? root.panel == Panel.tracks || root.panel == Panel.look
             : id == "audio" ? root.panel == Panel.audio
-            : id == "find" ? root.panel == Panel.find
+            : id == "find" ? root.panel == Panel.find && !Player.scene-search
+            : id == "find-scene" ? root.panel == Panel.find && Player.scene-search
             : id == "tune" ? root.panel == Panel.sound || root.panel == Panel.picture
             : id == "enhance" ? root.panel == Panel.enhance
             : id == "playlist" ? root.panel == Panel.playlist
