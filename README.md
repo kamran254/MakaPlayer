@@ -57,6 +57,7 @@ Every shortcut can be changed in the shortcuts menu (K), to a key, a mouse butto
 | T، L، G، K | زیرنویس و زبان، فهرست، تنظیمات، میان‌برها / Tracks, playlist, settings, shortcuts |
 | E | همین جمله به زبان دیگر / Replay the line in the other language |
 | J | رد کردن تیتراژ، و دوباره همان کلید برای برگشت / Skip the titles, press again to go back |
+| Shift + D | دوبلهٔ فارسی بدون اینترنت / Persian dubbing, offline |
 | C | گفت‌وگوی همیشه واضح / Always-clear dialogue |
 | X | تا این‌جا چه شد؟ / The story so far |
 | W | ساختن زیرنویس از صدای فیلم، یا توقف آن / Write a subtitle from the sound, or stop |

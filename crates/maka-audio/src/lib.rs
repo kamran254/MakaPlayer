@@ -14,6 +14,7 @@ pub const BAND_LIMIT: f32 = 12.0;
 ///
 /// محدودکنندهٔ آخر نمی‌گذارد صدای تقویت‌شده بشکند.
 const GRAPH: &str = "volume@ride=volume=1,\
+volume@dub=volume=1,\
 highpass@cut=f=20,\
 lowshelf@mud=f=220:g=0,\
 equalizer@speech1=f=1700:t=q:w=0.9:g=0,\

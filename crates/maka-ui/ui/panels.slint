@@ -439,7 +439,7 @@ export component SidePanel {
     property <bool> tuning: root.panel == Panel.sound || root.panel == Panel.picture || root.panel == Panel.enhance;
     property <bool> configuring: root.panel == Panel.keys || root.panel == Panel.phone || root.panel == Panel.bar
         || root.panel == Panel.general || root.panel == Panel.automatic || root.panel == Panel.tv
-        || root.panel == Panel.status;
+        || root.panel == Panel.status || root.panel == Panel.dub;
     property <bool> choosing: root.panel == Panel.tracks || root.panel == Panel.look || root.panel == Panel.audio;
     property <bool> has-footer: root.tuning || root.choosing || root.panel == Panel.playlist || root.panel == Panel.keys
         || root.panel == Panel.bar;
@@ -506,6 +506,7 @@ export component SidePanel {
                     text: root.panel == Panel.playlist ? "فهرست پخش"
                         : root.panel == Panel.tv ? "پخش روی تلویزیون"
                         : root.panel == Panel.suggest ? "پیشنهاد فیلم"
+                        : root.panel == Panel.dub ? "دوبلهٔ فارسی"
                         : root.panel == Panel.who ? "این کی بود؟"
                         : root.panel == Panel.settings ? "همهٔ تنظیمات"
                         : root.panel == Panel.general ? "پنجره و پخش"
@@ -1356,6 +1357,46 @@ export component SidePanel {
                         filled: true;
                         enabled: Player.films.length > 0;
                         clicked => { Player.clear-films(); }
+                    }
+                }
+            }
+
+            if root.panel == Panel.dub: Body {
+                width: 100%;
+                height: 100%;
+                inner: dub.preferred-height;
+                dub := VerticalLayout {
+                    y: 0;
+                    x: root.side;
+                    width: root.width - 2 * root.side;
+                    height: self.preferred-height;
+                    padding-top: 14px * Theme.k;
+                    padding-bottom: 18px * Theme.k;
+                    spacing: 8px * Theme.k;
+                    Switch {
+                        text: "دوبلهٔ فارسی";
+                        note: Player.dub-note;
+                        checked: Player.dub;
+                        toggled => { Player.run("dub"); }
+                    }
+                    Heading { text: "گوینده"; }
+                    Segment {
+                        options: ["خودکار", "مرد", "زن"];
+                        current: Player.dub-voice;
+                        chosen(i) => { Player.choose-dub-voice(i); }
+                    }
+                    Note {
+                        text: "در حالت خودکار، زن یا مرد بودن هر گوینده از صدای خود فیلم حدس زده می‌شود و گاهی اشتباه می‌کند.";
+                    }
+                    Heading { text: "صدای اصلی زیر دوبله"; }
+                    Segment {
+                        options: ["خاموش", "آرام", "شنیدنی"];
+                        current: Player.dub-original;
+                        chosen(i) => { Player.choose-dub-original(i); }
+                    }
+                    Heading { text: "خوب است بدانید"; }
+                    Note {
+                        text: "متن دوبله همان زیرنویس فارسی است؛ اگر فیلم نداشته باشد، زیرنویسش ترجمه می‌شود. دوبله فقط از همین کامپیوتر شنیده می‌شود، نه از گوشی و تلویزیون.";
                     }
                 }
             }

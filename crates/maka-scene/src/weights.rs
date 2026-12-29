@@ -5,7 +5,7 @@ use std::fs;
 use std::io;
 use std::path::{Path, PathBuf};
 
-use crate::matrix::Matrix;
+use maka_matrix::Matrix;
 
 static PLAN: &str = include_str!("../data/weights.txt");
 const SERVER: &str = "https://huggingface.co/onnx-community/siglip2-base-patch32-256-ONNX/resolve/7efccb86b5b6601bfe9e14326e1c11b40b68d44c/onnx";

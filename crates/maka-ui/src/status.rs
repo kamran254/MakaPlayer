@@ -375,7 +375,9 @@ impl PlayerWindow {
             "",
         ));
         lines.push(sound_line(route));
-        let own = tuning.sound == maka_audio::Sound::default() && !settings().clear_speech;
+        let own = tuning.sound == maka_audio::Sound::default()
+            && !settings().clear_speech
+            && !self.is_dubbing();
         lines.push(line(
             "",
             "تغییر صدا",

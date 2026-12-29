@@ -109,6 +109,10 @@ pub struct Settings {
     pub caption_model: String,
     /// زبانی که بیننده آخرین بار برای ترجمهٔ زیرنویس خواسته است؛ خالی یعنی بدون ترجمه.
     pub translate_to: String,
+    /// گویندهٔ دوبله: `auto` از روی صدای اصلی، `man` یا `woman`
+    pub dub_voice: String,
+    /// بلندی صدای اصلی زیر دوبله، به درصد
+    pub dub_original: u32,
     /// بلندی صدا، ۰ تا ۱۰۰؛ برای بار بعد به یاد می‌ماند.
     pub volume: u32,
     /// بزرگ‌نمایی باکیفیت تصویر
@@ -180,14 +184,15 @@ fn is_color(text: &str) -> bool {
 /// بازهٔ مجاز [`Settings::subtitle_size`].
 pub const SUBTITLE_SIZES: std::ops::RangeInclusive<u32> = 50..=200;
 
-/// نسخهٔ چیدمان: ۱ «پیدا کردن صحنه با توصیف» را نداشت.
-const BAR_VERSION: u32 = 2;
+/// نسخهٔ چیدمان: ۱ «پیدا کردن صحنه با توصیف» را نداشت و ۲ «دوبلهٔ فارسی» را.
+const BAR_VERSION: u32 = 3;
 
 /// چیدمان اولیهٔ [`Settings::bar`].
-pub const DEFAULT_BAR: [&str; 11] = [
+pub const DEFAULT_BAR: [&str; 12] = [
     "what-was-said",
     "tracks",
     "audio",
+    "dub",
     "find",
     "find-scene",
     "tune",
@@ -214,6 +219,8 @@ impl Default for Settings {
             clear_speech: false,
             caption_model: "quick".into(),
             translate_to: String::new(),
+            dub_voice: "auto".to_owned(),
+            dub_original: 20,
             volume: 90,
             fine_scaling: false,
             debanding: false,
@@ -296,6 +303,14 @@ impl Settings {
         if let Some(value) = table.get("translate_to").and_then(|v| v.as_str()) {
             settings.translate_to = value.to_owned();
         }
+        if let Some(value) = table.get("dub_voice").and_then(|v| v.as_str()) {
+            settings.dub_voice = value.to_owned();
+        }
+        if let Some(value) = table.get("dub_original").and_then(|v| v.as_integer())
+            && (0..=100).contains(&value)
+        {
+            settings.dub_original = value as u32;
+        }
         if let Some(value) = table.get("films_checked").and_then(|v| v.as_integer())
             && let Ok(value) = u64::try_from(value)
         {
@@ -313,6 +328,12 @@ impl Settings {
                 && let Some(find) = settings.bar.iter().position(|id| id == "find")
             {
                 settings.bar.insert(find + 1, "find-scene".to_owned());
+            }
+            if version.is_none_or(|v| v < 3) && !settings.bar.iter().any(|id| id == "dub") {
+                let beside = |id: &str| settings.bar.iter().position(|b| b == id);
+                if let Some(at) = beside("audio").or_else(|| beside("tracks")) {
+                    settings.bar.insert(at + 1, "dub".to_owned());
+                }
             }
         }
         if let Some(value) = table.get("ai_level").and_then(|v| v.as_str()) {
@@ -516,7 +537,7 @@ mod tests {
     #[test]
     fn an_old_bar_gets_the_new_button_only_once() {
         let old = Settings::from_toml("bar = [\"tracks\", \"find\", \"tune\"]");
-        assert_eq!(old.bar, ["tracks", "find", "find-scene", "tune"]);
+        assert_eq!(old.bar, ["tracks", "dub", "find", "find-scene", "tune"]);
         let removed = Settings {
             bar: vec!["find".into(), "tune".into()],
             ..Settings::default()

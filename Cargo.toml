@@ -3,7 +3,7 @@ resolver = "3"
 members = ["crates/*"]
 
 [workspace.package]
-version = "0.17.0"
+version = "0.18.0"
 edition = "2024"
 license = "MIT"
 authors = ["KamranBahiraee"]
@@ -28,4 +28,10 @@ opt-level = 3
 opt-level = 3
 
 [profile.dev.package.maka-face]
+opt-level = 3
+
+[profile.dev.package.maka-matrix]
+opt-level = 3
+
+[profile.dev.package.maka-voice]
 opt-level = 3

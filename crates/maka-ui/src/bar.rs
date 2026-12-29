@@ -35,10 +35,11 @@ const fn kind(
 }
 
 /// ترتیب این فهرست، ترتیب دکمه‌های خاموش در منو هم هست.
-const KINDS: [Kind; 28] = [
+const KINDS: [Kind; 29] = [
     kind("what-was-said", "say", "چی گفت؟", "چی گفت؟"),
     kind("tracks", "subtitle", "زیرنویس", ""),
     kind("audio", "language", "زبان صدای فیلم", ""),
+    kind("dub", "dub", "دوبلهٔ فارسی", "دوبلهٔ فارسی"),
     kind("find", "find", "پیدا کردن با جمله", "پیدا کردن با جمله"),
     kind("find-scene", "scene", "پیدا کردن صحنه با توصیف", ""),
     kind("tune", "tune", "تنظیم صدا و تصویر", "بهتر ببین، بهتر بشنو"),

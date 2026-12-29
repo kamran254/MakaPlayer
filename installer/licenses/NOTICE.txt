@@ -62,6 +62,22 @@ Scene search by description
     https://www.apache.org/licenses/LICENSE-2.0
   The program that runs it is our own and is part of Maka Player (MIT).
 
+Persian dubbing
+  The voice model is not part of this package. When the viewer asks for dubbing,
+  Pocket TTS Farsi is downloaded from
+    https://huggingface.co/mehdi-hf/pocket-tts-farsi
+  Its publisher states the MIT License. It is a Persian version of Pocket TTS by
+  Kyutai, https://github.com/kyutai-labs/pocket-tts
+  Built into MakaPlayer.exe are its word list and two short recordings that give
+  the man and the woman their voices. Both recordings are synthetic. They were
+  made from speech generated with the "psd_M04" voice of
+    persian-TTS by Ali Fathi  https://huggingface.co/alifthi/persian-TTS
+                                                 CC BY 4.0
+    https://creativecommons.org/licenses/by/4.0/
+  Changes: spoken again by Pocket TTS Farsi, shortened, and raised in pitch for
+  the woman.
+  The program that runs the model is our own and is part of Maka Player (MIT).
+
 Naming the actors of a film
   The face detector is built into MakaPlayer.exe:
     YuNet  https://github.com/opencv/opencv_zoo   MIT (YuNet-MIT.txt)

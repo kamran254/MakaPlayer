@@ -145,6 +145,19 @@ pub struct MpvRenderFrameInfo {
     pub target_time: i64,
 }
 
+/// صدایی که برنامه خودش به mpv می‌دهد؛ `mpv_stream_cb_info` در `mpv/stream_cb.h`
+#[repr(C)]
+pub struct MpvStreamInfo {
+    pub cookie: *mut c_void,
+    pub read: Option<unsafe extern "C" fn(*mut c_void, *mut c_char, u64) -> i64>,
+    pub seek: Option<unsafe extern "C" fn(*mut c_void, i64) -> i64>,
+    pub size: Option<unsafe extern "C" fn(*mut c_void) -> i64>,
+    pub close: Option<Callback>,
+    pub cancel: Option<Callback>,
+}
+
+pub type OpenStream = unsafe extern "C" fn(*mut c_void, *mut c_char, *mut MpvStreamInfo) -> c_int;
+
 macro_rules! api {
     ($($field:ident = $symbol:literal: fn($($arg:ty),*) $(-> $ret:ty)?;)*) => {
         /// جدول تابع‌های libmpv.
@@ -186,6 +199,8 @@ api! {
         fn(*mut MpvHandle, *const c_char, c_int, *mut c_void) -> c_int;
     observe_property = b"mpv_observe_property\0":
         fn(*mut MpvHandle, u64, *const c_char, c_int) -> c_int;
+    stream_cb_add_ro = b"mpv_stream_cb_add_ro\0":
+        fn(*mut MpvHandle, *const c_char, *mut c_void, OpenStream) -> c_int;
     request_log_messages = b"mpv_request_log_messages\0":
         fn(*mut MpvHandle, *const c_char) -> c_int;
     wait_event = b"mpv_wait_event\0": fn(*mut MpvHandle, f64) -> *mut MpvEvent;

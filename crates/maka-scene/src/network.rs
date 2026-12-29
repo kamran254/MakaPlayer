@@ -2,8 +2,8 @@
 
 use std::io;
 
-use crate::matrix::{Matrix, Rounded, is_fast};
 use crate::weights::{Weights, broken};
+use maka_matrix::{Matrix, Rounded, is_fast};
 
 pub const SIZE: usize = 768;
 const HEADS: usize = 12;

@@ -33,6 +33,7 @@ maka-translate = { path = "../maka-translate" }
 maka-face = { path = "../maka-face" }
 maka-films = { path = "../maka-films" }
 maka-tv = { path = "../maka-tv" }
+maka-voice = { path = "../maka-voice" }
 maka-video = { path = "../maka-video" }
 png = "0.18"
 rfd = "0.18"

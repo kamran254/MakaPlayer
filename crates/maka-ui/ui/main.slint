@@ -178,6 +178,7 @@ export component Main inherits Window {
             : id == "tv" ? root.panel == Panel.tv || Player.tv-name != ""
             : id == "web" ? root.panel == Panel.open
             : id == "what-was-said" ? Player.replaying
+            : id == "dub" ? Player.dub || root.panel == Panel.dub
             : id == "clear-speech" ? Player.clear-speech
             : id == "far-view" ? root.is-far
             : id == "next-speed" ? Player.speed != 1 : false;
@@ -186,6 +187,8 @@ export component Main inherits Window {
     function press(id: string) {
         if (id == "audio") {
             root.show-panel(Panel.audio);
+        } else if (id == "dub") {
+            root.show-panel(Panel.dub);
         } else if (id == "tune") {
             root.show-panel(root.is-active(id) ? root.panel : root.last-tuning);
         } else {
@@ -832,16 +835,19 @@ export component Main inherits Window {
                 padding: 24px * Theme.k;
                 spacing: 12px * Theme.k;
                 Text {
-                    text: Player.offer-kind == 3 ? "این کی بود؟" : Player.offer-kind == 2 ? "پیدا کردن صحنه با توصیف" : Player.offer-kind == 1 ? "ترجمهٔ زیرنویس" : "ساختن زیرنویس از صدا";
+                    text: Player.offer-kind == 4 ? "دوبلهٔ فارسی" : Player.offer-kind == 3 ? "این کی بود؟" : Player.offer-kind == 2 ? "پیدا کردن صحنه با توصیف" : Player.offer-kind == 1 ? "ترجمهٔ زیرنویس" : "ساختن زیرنویس از صدا";
                     color: Theme.ink;
                     font-size: Theme.large;
                     font-weight: 700;
                     horizontal-alignment: right;
                 }
                 Note {
-                    text: Player.offer-kind == 3 ? "برای شناختن چهره‌ها، یک بار باید مدلی دانلود شود. بعد، بار اولی که در هر فیلم می‌پرسید، تصویر بازیگران همان فیلم هم از ویکی‌انبار گرفته می‌شود (حدود یک مگابایت). سنجیدن چهره‌ها روی همین کامپیوتر است و تصویر فیلم جایی فرستاده نمی‌شود."
+                    text: Player.offer-kind == 4 ? "برای خواندن حرف‌های فیلم با صدای فارسی، یک بار باید مدلی دانلود شود. بعد از آن اینترنت لازم نیست و چیزی از فیلم از کامپیوتر شما بیرون نمی‌رود."
+                        : Player.offer-kind == 3 ? "برای شناختن چهره‌ها، یک بار باید مدلی دانلود شود. بعد، بار اولی که در هر فیلم می‌پرسید، تصویر بازیگران همان فیلم هم از ویکی‌انبار گرفته می‌شود (حدود یک مگابایت). سنجیدن چهره‌ها روی همین کامپیوتر است و تصویر فیلم جایی فرستاده نمی‌شود."
                         : Player.offer-kind == 2 ? "برای دیدن و شناختن صحنه‌ها، یک بار باید مدلی دانلود شود. بعد از آن اینترنت لازم نیست و تصویر فیلم از کامپیوتر شما بیرون نمی‌رود."
+                        : Player.offer-kind == 1 && Player.dub ? "دوبله از روی متن فارسی خوانده می‌شود، پس زیرنویس این فیلم باید اول به فارسی ترجمه شود. برای این کار یک بار مدل ترجمه دانلود می‌شود و بعد از آن اینترنت لازم نیست."
                         : Player.offer-kind == 1 ? "برای ترجمه، یک بار باید مدل این زبان دانلود شود. بعد از آن اینترنت لازم نیست و متن فیلم از کامپیوتر شما بیرون نمی‌رود."
+                        : Player.dub ? "این فیلم زیرنویس ندارد. برای دوبله، اول حرف‌هایش از روی صدا نوشته و ترجمه می‌شود. برای نوشتن آن‌ها یک بار باید مدلی دانلود شود و بعد از آن اینترنت لازم نیست."
                         : "برای شنیدن حرف‌های فیلم، یک بار باید مدلی دانلود شود. بعد از آن اینترنت لازم نیست و صدای فیلم از کامپیوتر شما بیرون نمی‌رود.";
                 }
                 for entry[i] in Player.offers: Rectangle {

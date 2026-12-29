@@ -19,7 +19,7 @@ struct Page {
     inside: &'static [&'static str],
 }
 
-const PAGES: [Page; 15] = [
+const PAGES: [Page; 16] = [
     Page {
         group: "صدا و تصویر",
         icon: "volume",
@@ -106,6 +106,17 @@ const PAGES: [Page; 15] = [
         note: "زبان و دوبله، زمان صدا",
         panel: Panel::Audio,
         inside: &["زبان صدا و دوبله", "زمان صدا: جلو عقب تاخیر هماهنگ"],
+    },
+    Page {
+        group: "زیرنویس و زبان",
+        icon: "dub",
+        title: "دوبلهٔ فارسی",
+        note: "خواندن حرف‌های فیلم با صدای فارسی",
+        panel: Panel::Dub,
+        inside: &[
+            "صدای مرد یا زن دوبله: گوینده",
+            "بلندی صدای اصلی زیر دوبله: آرام خاموش",
+        ],
     },
     Page {
         group: "کنترل",
