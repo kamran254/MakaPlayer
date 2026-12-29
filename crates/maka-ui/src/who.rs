@@ -16,7 +16,7 @@ use image::codecs::jpeg::JpegEncoder;
 use image::imageops::{FilterType, crop_imm, resize};
 use image::{DynamicImage, ImageFormat, ImageReader, RgbaImage};
 use maka_face::{Face, Finder, Knower, Model, Picture, Print, likeness};
-use maka_films::{Person, cast};
+use maka_films::Person;
 use maka_player::{Player, Thumbnail, glimpses};
 use maka_settings::default_settings_path;
 use md5::{Digest, Md5};
@@ -242,7 +242,7 @@ impl PlayerWindow {
     }
 
     fn know_film(&self, films: &maka_films::Films, number: usize) {
-        let people = Arc::new(cast(number));
+        let people = Arc::new(films.cast(number));
         self.who.film.replace(Some(Known {
             title: titled(&films.get(number)),
             portraits: people.iter().map(saved_portrait).collect(),
@@ -270,7 +270,7 @@ impl PlayerWindow {
     pub fn name_film(&self, words: &str) {
         let Some(films) = films() else { return };
         let Some(number) = films.search(words) else {
-            self.notify("فیلمی با این نام در فهرست نیست. نام اصلی یا انگلیسی‌اش را امتحان کنید.");
+            self.notify("فیلمی با این نام در فهرست نیست. در «پیشنهاد فیلم» می‌توانید آن را در اینترنت پیدا کنید.");
             return;
         };
         self.keep_film_name(words);
@@ -870,7 +870,7 @@ fn any_picture(name: &str) -> String {
     format!("https://commons.wikimedia.org/wiki/Special:FilePath/{name}?width=500")
 }
 
-fn escaped(text: &str) -> String {
+pub fn escaped(text: &str) -> String {
     let mut out = String::new();
     for b in text.bytes() {
         if b.is_ascii_alphanumeric() || b"-_.~".contains(&b) {

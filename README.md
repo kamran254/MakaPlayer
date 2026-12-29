@@ -76,13 +76,13 @@ G or the gear opens every setting in one searchable list; the arrow at the top o
 
 ### پیشنهاد فیلم / Similar films
 
-کلید Q نام چند فیلم خوب را نشان می‌دهد که هم‌ژانر و هم‌سبک فیلم در حال پخش‌اند. فیلم از نام فایل شناخته می‌شود؛ اگر نشد، نامش را فارسی یا انگلیسی بنویسید. فهرست (حدود ۹۰ هزار فیلم و سریال از ویکی‌داده، با فیلم‌های ایرانی، CC0) همراه برنامه است و چیزی به اینترنت فرستاده نمی‌شود، پس فیلم‌های خیلی تازه در آن نیستند.
+کلید Q نام چند فیلم خوب را نشان می‌دهد که هم‌ژانر و هم‌سبک فیلم در حال پخش‌اند. فیلم از نام فایل شناخته می‌شود؛ اگر نشد، نامش را فارسی یا انگلیسی بنویسید. فهرست (حدود ۹۰ هزار فیلم و سریال از ویکی‌داده، با فیلم‌های ایرانی، CC0) همراه برنامه است. اگر فیلم در آن نبود، دکمهٔ «جست‌وجو در اینترنت» آن را در ویکی‌داده پیدا می‌کند: فقط با کلیک شما و فقط نام فیلم فرستاده می‌شود. ژانر، سازنده و بازیگرانش روی کامپیوتر می‌ماند و پیشنهادها همان‌جا حساب می‌شوند.
 
-Q lists good films of the same genre and style as the one playing. The film is recognised from its file name against a bundled list of about 90,000 titles from Wikidata (CC0), Iranian films included; nothing is sent online.
+Q lists good films of the same genre and style as the one playing. The film is recognised from its file name against a bundled list of about 90,000 titles from Wikidata (CC0), Iranian films included. If the film is missing, “search online” looks it up on Wikidata: only when you click, and only the film's name is sent. What it finds is kept on this computer, where the suggestions are computed.
 
-پیشنهادها پیشاپیش حساب شده‌اند: از شباهت داستان‌ها، حال‌وهوا، ژانر، سازنده و رفت‌وآمد خواننده‌های ویکی‌پدیا بین فیلم‌ها. هیچ متنی از ویکی‌پدیا در برنامه نیست.
+پیشنهاد فیلم‌های فهرست پیشاپیش حساب شده‌اند: از شباهت داستان‌ها، حال‌وهوا، ژانر، سازنده و رفت‌وآمد خواننده‌های ویکی‌پدیا بین فیلم‌ها. هیچ متنی از ویکی‌پدیا در برنامه نیست.
 
-The suggestions are computed in advance from similar stories, mood, genre, makers and how Wikipedia readers move between films. No Wikipedia text is included.
+Suggestions for bundled films are computed in advance from similar stories, mood, genre, makers and how Wikipedia readers move between films. No Wikipedia text is included.
 
 نام‌های شلوغ (نام سایت، شماره، سال خورشیدی، فینگلیش) و غلط‌های کوچک هم شناخته می‌شوند. اگر فیلم باز پیدا نشد، نام‌های نزدیک را نشان می‌دهد و انتخاب شما برای همان فایل می‌ماند.
 
@@ -102,9 +102,9 @@ The map marks chapters, speech and titles. Each film's analysis is kept, so next
 
 ### پیدا کردن صحنه با توصیف / Find a scene by describing it
 
-با Shift+F بنویسید چه چیزی در تصویر بود، مثلاً «ماشین قرمز زیر باران»، فارسی یا انگلیسی. برنامه نزدیک‌ترین صحنه‌ها را نشان می‌دهد و با کلیک به همان‌جا می‌رود، حتی اگر کسی حرفی نزده باشد. بار اول مدلی حدود ۲۲۰ مگابایت لازم است؛ حجم و زمان پیش از دانلود گفته و پرسیده می‌شود. فیلم در پس‌زمینه و روی همین کامپیوتر دیده می‌شود و نتیجه برای دفعهٔ بعد می‌ماند. جواب‌ها حدس‌اند و گاهی صحنهٔ بی‌ربطی هم بینشان هست. فقط برای فیلم‌های روی کامپیوتر است.
+با Shift+F (یا دکمهٔ «پیدا کردن صحنه با توصیف» کنار ذره‌بین در نوار پایین) بنویسید چه چیزی در تصویر بود، مثلاً «ماشین قرمز زیر باران»، فارسی یا انگلیسی. برنامه نزدیک‌ترین صحنه‌ها را نشان می‌دهد و با کلیک به همان‌جا می‌رود، حتی اگر کسی حرفی نزده باشد. بار اول مدلی حدود ۲۲۰ مگابایت لازم است؛ حجم و زمان پیش از دانلود گفته و پرسیده می‌شود. فیلم در پس‌زمینه و روی همین کامپیوتر دیده می‌شود و نتیجه برای دفعهٔ بعد می‌ماند. جواب‌ها حدس‌اند و گاهی صحنهٔ بی‌ربطی هم بینشان هست. فقط برای فیلم‌های روی کامپیوتر است.
 
-Press Shift+F and describe what was on screen, in Persian or English. The player shows the closest scenes and jumps to the one you click, even if nobody spoke. The first time it needs a model of about 220 MB and asks before downloading, with the size and expected time. The film is read in the background on this computer and the result is kept. Answers are guesses, best first. Local files only.
+Press Shift+F, or the picture button next to the magnifier, and describe what was on screen, in Persian or English. The player shows the closest scenes and jumps to the one you click, even if nobody spoke. The first time it needs a model of about 220 MB and asks before downloading, with the size and expected time. The film is read in the background on this computer and the result is kept. Answers are guesses, best first. Local files only.
 
 ### حرکت روان‌تر و نور هر صحنه / Smooth motion and light per scene
 

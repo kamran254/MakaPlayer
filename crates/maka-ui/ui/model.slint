@@ -173,6 +173,8 @@ export global Player {
     in property <[SimilarEntry]> similar;
     /// ردیف‌ها نام‌های نزدیک‌اند و باید یکی انتخاب شود.
     in property <bool> similar-choosing;
+    /// نامی که می‌شود در اینترنت دنبالش گشت
+    in property <string> similar-online;
     in property <[TvEntry]> tvs;
     in property <bool> tv-searching;
     in property <string> tv-note;
@@ -273,6 +275,7 @@ export global Player {
     callback suggest-for(string);
     callback similar-copied();
     callback choose-similar(string);
+    callback look-online();
     callback choose-tv(int);
     callback leave-tv();
     callback look-for-tvs();

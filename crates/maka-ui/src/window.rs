@@ -45,6 +45,7 @@ use crate::recap::{Recap, today};
 use crate::seeing::{Seeing, sights_folder};
 use crate::smooth::Smoothing;
 use crate::status::Health;
+use crate::suggest::Lookup;
 use crate::sync::Sync;
 use crate::talk::Talk;
 use crate::titles::Titles;
@@ -117,6 +118,7 @@ pub struct PlayerWindow {
     #[cfg(windows)]
     pub taskbar: crate::taskbar::Taskbar,
     pub seeing: Seeing,
+    pub lookup: Lookup,
     pub who: Who,
     pub playlist: RefCell<Playlist>,
     /// فیلمی که پیش از آماده شدن OpenGL خواسته شده است.
@@ -210,6 +212,7 @@ impl PlayerWindow {
             #[cfg(windows)]
             taskbar: crate::taskbar::Taskbar::default(),
             seeing: Seeing::default(),
+            lookup: Lookup::default(),
             who: Who::default(),
             playlist: RefCell::default(),
             pending: RefCell::new(None),
@@ -752,6 +755,7 @@ impl PlayerWindow {
         model.set_has_log(crate::log::is_on());
         on!(on_suggest_for, |this, words| this.suggest_for(&words));
         on!(on_choose_similar, |this, name| this.choose_similar(&name));
+        on!(on_look_online, |this| this.look_online());
         on!(on_similar_copied, |this| this.similar_copied());
         on!(on_choose_tv, |this, i| tv::choose(&this, i));
         model.on_leave_tv(|| tv::leave(true));
@@ -895,13 +899,14 @@ impl PlayerWindow {
             Action::Picture => self.show_panel(Panel::Picture),
             Action::Enhance => self.show_panel(Panel::Enhance),
             Action::Tracks => self.show_panel(Panel::Tracks),
-            Action::Find => {
-                self.search_scenes(false);
-                self.show_panel(Panel::Find);
-            }
-            Action::FindScene => {
-                self.search_scenes(true);
-                self.show_panel(Panel::Find);
+            Action::Find | Action::FindScene => {
+                let scenes = action == Action::FindScene;
+                // از یکی به دیگری رفتن نباید پنل را ببندد.
+                let turned = self.model().get_scene_search() != scenes;
+                self.search_scenes(scenes);
+                if !(turned && self.ui.get_panel() == Panel::Find) {
+                    self.show_panel(Panel::Find);
+                }
             }
             Action::WhoIsThis if has_file => self.who_is_this(),
             Action::Playlist => self.show_panel(Panel::Playlist),

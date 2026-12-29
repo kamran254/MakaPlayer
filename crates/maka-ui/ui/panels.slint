@@ -473,12 +473,12 @@ export component SidePanel {
                     clicked => { root.show(Panel.tracks); }
                 }
                 if root.panel == Panel.find: Tab {
-                    text: "در تصویر";
+                    text: "توصیف صحنه";
                     current: Player.scene-search;
                     clicked => { Player.search-scenes(true); }
                 }
                 if root.panel == Panel.find: Tab {
-                    text: "در جمله‌ها";
+                    text: "جمله‌ها";
                     current: !Player.scene-search;
                     clicked => { Player.search-scenes(false); }
                 }
@@ -1421,6 +1421,12 @@ export component SidePanel {
                                     wrap: word-wrap;
                                 }
                                 if Player.similar-note != "": Note { text: Player.similar-note; }
+                                if Player.similar-online != "": Button {
+                                    text: "جست‌وجو در اینترنت";
+                                    filled: true;
+                                    clicked => { Player.look-online(); }
+                                }
+                                if Player.similar-online != "": Note { text: "فقط نام «\u{2068}" + Player.similar-online + "\u{2069}» به ویکی‌داده فرستاده می‌شود."; }
                             }
                         }
                         for film in Player.similar: Rectangle {
@@ -1465,7 +1471,7 @@ export component SidePanel {
                         }
                         if Player.similar.length > 0 && !Player.similar-choosing: HorizontalLayout {
                             padding: 10px * Theme.k;
-                            Note { text: "با کلیک، نام فیلم کپی می‌شود. فهرست همراه خود برنامه است و نام فیلم شما جایی فرستاده نمی‌شود."; }
+                            Note { text: "با کلیک، نام فیلم کپی می‌شود. فهرست همراه خود برنامه است و بی‌اجازهٔ شما چیزی به اینترنت فرستاده نمی‌شود."; }
                         }
                     }
                 }
